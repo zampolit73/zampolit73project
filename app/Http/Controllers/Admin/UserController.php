@@ -22,7 +22,7 @@ class UserController extends Controller
 
         return Inertia::render('AdminUsers', [
             'users' => User::query()
-                ->select(['id', 'username', 'role', 'created_at'])
+                ->select(['id', 'username', 'role', 'created_at', 'greeting_name'])
                 ->with('telegramAccount')
                 ->orderByRaw("case when role = 'admin' then 0 else 1 end")
                 ->orderBy('username')
@@ -30,6 +30,7 @@ class UserController extends Controller
                 ->map(fn (User $user) => [
                     'id' => $user->id,
                     'username' => $user->username,
+                    'greeting_name' => $user->greeting_name,
                     'role' => $user->role,
                     'created_at' => $user->created_at,
                     'telegram' => $user->telegramAccount ? [
@@ -85,20 +86,41 @@ class UserController extends Controller
         return redirect()->route('admin.users')->with('user_deleted', $user->username);
     }
 
+    private function greetingRules(): array
+    {
+        return ['nullable', 'string', 'max:40', 'regex:/^[\p{L}\p{M}]+(?:[ \x{2019}\x{0027}-][\p{L}\p{M}]+)*$/u'];
+    }
+
+    public function updateGreeting(Request $request, User $user): RedirectResponse
+    {
+        $data = $request->validate([
+            'greeting_name' => ['present', ...$this->greetingRules()],
+        ], [
+            'greeting_name.regex' => 'Имя должно состоять из букв, допускаются пробел, дефис и апостроф.',
+        ]);
+
+        $user->update(['greeting_name' => $data['greeting_name'] ?? null]);
+
+        return back();
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'username' => ['required', 'string', 'min:3', 'max:255', 'unique:users,username'],
             'password' => ['required', 'confirmed', Password::min(8), 'max:255'],
+            'greeting_name' => $this->greetingRules(),
         ], [
             'username.unique' => 'Пользователь с таким логином уже существует.',
             'password.confirmed' => 'Подтверждение пароля не совпадает.',
+            'greeting_name.regex' => 'Имя должно состоять из букв, допускаются пробел, дефис и апостроф.',
         ]);
 
         User::query()->create([
             'username' => trim($data['username']),
             'password' => Hash::make($data['password']),
             'role' => 'user',
+            'greeting_name' => $data['greeting_name'] ?? null,
         ]);
 
         return back();
