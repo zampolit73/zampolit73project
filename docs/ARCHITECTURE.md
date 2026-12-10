@@ -80,7 +80,8 @@ Authenticated users:
 Admin only:
 
 - `GET /admin/users` — account list / create form / Telegram binding state;
-- `POST /admin/users` — create a `user` account with an initial password;
+- `POST /admin/users` — create a `user` account with an initial password and optional greeting name;
+- `PATCH /admin/users/{user}/greeting` — admin-only edit or clear a greeting name;
 - `POST /admin/users/{user}/telegram-invite` — create a one-time, no-expiry Telegram binding code;
 - `DELETE /admin/users/{user}/telegram-binding` — unlink the current Telegram account;
 - `GET /stas`;
@@ -114,6 +115,7 @@ Important fields:
 
 - `id`;
 - `username` unique;
+- `greeting_name` nullable string (40 chars), independent of login and permissions; shared only with the signed-in user and admin account list;
 - `role`;
 - `password`;
 - remember token;
