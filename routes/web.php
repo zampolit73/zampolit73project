@@ -80,6 +80,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/stas', fn () => Inertia::render('Stas'))->name('stas');
         Route::get('/design-system', fn () => Inertia::render('DesignSystem'))->name('design-system');
         Route::get('/tests', fn () => Inertia::render('Tests'))->name('tests');
+        Route::get('/admin/appearance', [\App\Http\Controllers\Admin\WorkspaceAppearanceController::class, 'index'])->name('admin.appearance');
+        Route::patch('/admin/appearance/staff', [\App\Http\Controllers\Admin\WorkspaceAppearanceController::class, 'updateStaff'])->name('admin.appearance.staff');
+        Route::patch('/admin/appearance/personal', [\App\Http\Controllers\Admin\WorkspaceAppearanceController::class, 'updatePersonal'])->name('admin.appearance.personal');
         Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users');
         Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');
         Route::patch('/admin/users/{user}/greeting', [AdminUserController::class, 'updateGreeting'])->name('admin.users.greeting');

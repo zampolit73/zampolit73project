@@ -7,5 +7,6 @@ window.addEventListener('vite:preloadError', event => {
 });
 
 import '../css/app.css';
+import '../css/workspace-appearance.css';
 import './pwa.js';
 import './inertia-app.js';

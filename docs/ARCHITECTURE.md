@@ -534,3 +534,12 @@ require outbound Telegram connectivity. See `docs/PRODUCTION.md`.
 
 ## IRLIX Sales Hub module
 Closed contact workspace under `/projects/sales-hub`, explicitly granted managers and admins only. Admin XLSX import and filtered export. See [Sales Hub design and acceptance](SALES_HUB.md). Code only; production data must never be committed. Deployment status is verified separately.
+
+
+### Workspace appearance (Design System 2.0, stage 1)
+
+- Admin-only `GET /admin/appearance`, `PATCH /admin/appearance/staff` and `PATCH /admin/appearance/personal`.
+- SQLite singleton `workspace_appearance` stores the shared theme; nullable `users.personal_theme` stores an administrator's own override. Personal updates never target another account. Server resolves the effective theme and validates a fixed four-value allowlist.
+- Inertia shares only effective theme for ordinary users; administrators also see shared and own settings. Guests and invalid preferences resolve to Original.
+- `data-workspace-theme` is attached to navigation and explicitly allowlisted content (Home, Projects, WorkspaceAppearance). No global root token overrides; unadapted module interiors stay original. Preview has its own isolated palette and does not persist until saved.
+- New theme migration is additive; existing application tables, routes, module APIs, permissions and integrations are otherwise unchanged. Functional regression and per-theme visual QA are required before opting additional modules into the allowlist.
