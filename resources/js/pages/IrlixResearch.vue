@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import AppLayout from '../layouts/AppLayout.vue';
-import { isResearchJsonFile } from '../lib/researchJsonFile.js';
+import { isResearchJsonFile, researchJsonFromPaste } from '../lib/researchJsonFile.js';
 
 import analystPrompt from '../../../docs/IRLIX_ANALYST_EXPORT_PROMPT.md?raw';
 
@@ -27,6 +27,8 @@ const props = defineProps({
 const page = usePage();
 const isAdmin = computed(() => page.props.auth?.user?.role === 'admin');
 const fileInput = ref(null);
+const importMode = ref('file');
+const pastedJson = ref('');
 const preview = ref(null);
 const previewError = ref('');
 const repairBusy = ref(false);
@@ -70,7 +72,7 @@ const duplicate = computed(() => {
     ) || null;
 });
 
-async function inspectFile(event) {
+function resetSingleImport() {
     preview.value = null;
     previewError.value = '';
     repairError.value = '';
@@ -81,6 +83,36 @@ async function inspectFile(event) {
     upload.clearErrors();
     upload.reviewed = false;
     upload.replace_existing = false;
+    upload.report_file = null;
+}
+
+function switchImportMode(mode) {
+    if (repairBusy.value || upload.processing || importMode.value === mode) return;
+    resetSingleImport();
+    pastedJson.value = '';
+    importMode.value = mode;
+    if (fileInput.value) fileInput.value.value = '';
+}
+
+function changePastedJson(event) {
+    resetSingleImport();
+    pastedJson.value = event.target.value;
+}
+
+async function repairPastedJson() {
+    if (repairBusy.value || upload.processing) return;
+    resetSingleImport();
+    try {
+        const json = researchJsonFromPaste(pastedJson.value);
+        upload.report_file = new File([json], 'pasted-research.json', { type: 'application/json' });
+        await repairJson();
+    } catch (error) {
+        repairError.value = error.message || 'Не удалось подготовить JSON.';
+    }
+}
+
+async function inspectFile(event) {
+    resetSingleImport();
     upload.report_file = event.target.files?.[0] || null;
     const file = upload.report_file;
     if (!file) return;
@@ -90,6 +122,7 @@ async function inspectFile(event) {
     }
     try {
         const data = JSON.parse(await file.text());
+        if (upload.report_file !== file) return;
         if (data.schema_version !== 1 || !/^[a-z0-9][a-z0-9-]{2,79}$/.test(data.id)
             || !data.company || typeof data.company.name !== 'string' || !data.company.name.trim()
             || typeof data.researched_at !== 'string'
@@ -99,6 +132,7 @@ async function inspectFile(event) {
         }
         preview.value = data;
     } catch (error) {
+        if (upload.report_file !== file) return;
         previewError.value = error.message || 'Не удалось прочитать JSON.';
     }
 }
@@ -107,6 +141,9 @@ async function repairJson() {
     const file = upload.report_file;
     if (!file || repairBusy.value) return;
     upload.clearErrors(); // A previous failed import must not leave stale errors during repair.
+    preview.value = null;
+    upload.reviewed = false;
+    upload.replace_existing = false;
     previewError.value = '';
     repairError.value = '';
     repairMessage.value = '';
@@ -169,14 +206,15 @@ function downloadRepaired() {
 }
 
 function importReport() {
-    if (!preview.value || !upload.report_file || !upload.reviewed) return;
+    if (repairBusy.value || !preview.value || !upload.report_file || !upload.reviewed) return;
     upload.post('/projects/irlix-sales/research/import', {
         preserveScroll: true,
         forceFormData: true,
         onSuccess: (page) => {
             const latest = page.props.importResult;
             if (latest?.id) selectedId.value = latest.id;
-            preview.value = null;
+            resetSingleImport();
+            pastedJson.value = '';
             upload.reset();
             if (fileInput.value) fileInput.value.value = '';
         },
@@ -290,7 +328,7 @@ function formattedDate(date) {
 
                 <div class="research-import-form">
                     <h3>Комплект аналитика для любого ChatGPT</h3>
-                    <p class="research-import-note">Скачай ZIP, распакуй и приложи шаблон и схему к новому чату. Используй промт ниже. GitHub и специальные навыки не нужны.</p>
+                    <p class="research-import-note">Скачай ZIP, распакуй и приложи шаблон и схему к новому чату. Используй промт ниже. Если ChatGPT не может создать файл, скопируй JSON из ответа и вставь сюда. GitHub и специальные навыки не нужны.</p>
                     <div class="research-repair-tools">
                         <a class="research-repair-download" href="/projects/irlix-sales/research/analyst-kit">↓ СКАЧАТЬ КОМПЛЕКТ АНАЛИТИКА (ZIP)</a>
                         <button type="button" class="research-repair-download" @click="copyAnalystPrompt">СКОПИРОВАТЬ УНИВЕРСАЛЬНЫЙ ПРОМТ</button>
@@ -343,13 +381,25 @@ function formattedDate(date) {
                     </button>
                 </form>
 
-                <div class="research-import-note">Один JSON также можно загрузить отдельно:</div>
+                <div class="research-import-note">Один отчёт можно загрузить файлом или вставить текст из любого ChatGPT:</div>
                 <form @submit.prevent="importReport" class="research-import-form">
-                    <label for="research-import-file">1 / Выбери JSON-файл (до 256 КБ)</label>
-                    <input id="research-import-file" ref="fileInput" type="file" accept=".json,application/json" @change="inspectFile">
-                    <div v-if="upload.report_file" class="research-repair-tools">
-                        <button type="button" class="research-import-submit research-repair-button" :disabled="repairBusy || upload.processing" @click="repairJson">
-                            {{ repairBusy ? 'ПРОВЕРЯЕМ ФАЙЛ…' : '✓ ПРОВЕРИТЬ И ИСПРАВИТЬ JSON' }}
+                    <div class="research-repair-tools" role="group" aria-label="Способ импорта" style="flex-wrap:wrap">
+                        <button type="button" class="research-repair-download" :aria-pressed="importMode === 'file'" :disabled="repairBusy || upload.processing" @click="switchImportMode('file')">{{ importMode === 'file' ? '✓ ' : '' }}ЗАГРУЗИТЬ ФАЙЛ</button>
+                        <button type="button" class="research-repair-download" :aria-pressed="importMode === 'paste'" :disabled="repairBusy || upload.processing" @click="switchImportMode('paste')">{{ importMode === 'paste' ? '✓ ' : '' }}ВСТАВИТЬ JSON</button>
+                    </div>
+                    <template v-if="importMode === 'file'">
+                        <label for="research-import-file">1 / Выбери JSON-файл (до 256 КБ)</label>
+                        <input id="research-import-file" ref="fileInput" type="file" accept=".json,application/json" :disabled="repairBusy || upload.processing" @change="inspectFile">
+                    </template>
+                    <template v-else>
+                        <label for="research-import-paste">1 / Вставь JSON из ответа ChatGPT (до 256 КБ)</label>
+                        <p class="research-import-note">Скопируй один полный блок JSON, можно вместе с Markdown-ограждением. Скачивать файл из ChatGPT не нужно.</p>
+                        <textarea id="research-import-paste" :value="pastedJson" @input="changePastedJson" :disabled="repairBusy || upload.processing" rows="9" maxlength="262176" spellcheck="false" placeholder='{"schema_version":1, ...}' style="width:100%;max-width:100%;box-sizing:border-box;resize:vertical;overflow-wrap:anywhere"></textarea>
+                        <button type="button" class="research-repair-download" :disabled="!pastedJson || repairBusy || upload.processing" @click="resetSingleImport(); pastedJson = ''">ОЧИСТИТЬ</button>
+                    </template>
+                    <div v-if="importMode === 'paste' || upload.report_file" class="research-repair-tools">
+                        <button type="button" class="research-import-submit research-repair-button" :disabled="repairBusy || upload.processing || (importMode === 'paste' && !pastedJson.trim())" @click="importMode === 'paste' ? repairPastedJson() : repairJson()">
+                            {{ repairBusy ? 'ПРОВЕРЯЕМ JSON…' : '✓ ПРОВЕРИТЬ И ИСПРАВИТЬ JSON' }}
                         </button>
                         <p class="research-import-note">Проверка безопасна: ничего не сохраняет в базе. Исправляет известные поля и распознаваемые альтернативные структуры, не придумывает источники или факты. Неизвестные поля сверяй с исходником.</p>
                     </div>
@@ -390,7 +440,7 @@ function formattedDate(date) {
                             <input v-model="upload.reviewed" type="checkbox">
                             <span>Я проверил название, ИНН, источники и контакты и разрешаю сохранить этот отчёт в рабочей базе IRLIX.</span>
                         </label>
-                        <button type="submit" class="research-import-submit" :disabled="upload.processing || !upload.reviewed || Boolean(duplicate && !upload.replace_existing)">
+                        <button type="submit" class="research-import-submit" :disabled="repairBusy || upload.processing || !upload.reviewed || Boolean(duplicate && !upload.replace_existing)">
                             {{ upload.processing ? 'ПРОВЕРЯЕМ И СОХРАНЯЕМ…' : duplicate ? 'ОБНОВИТЬ КОМПАНИЮ' : 'СОХРАНИТЬ ИССЛЕДОВАНИЕ' }}
                         </button>
                     </div>
