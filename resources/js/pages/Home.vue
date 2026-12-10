@@ -16,6 +16,7 @@ const quickThemes = [
 ];
 const winterTheme = computed(() => effectiveTheme.value === 'new-year');
 const winterMotion = ref(true);
+const reducedMotion = ref(false);
 const winterMotionKey = computed(() => 'zampolit73.winter-motion.' + (user.value?.id ?? 'guest'));
 const snowflakes = Array.from({length: 18}, (_, i) => ({
     left: ((i * 37 + 11) % 100) + '%',
@@ -60,6 +61,7 @@ const formatDate = (zone) => new Intl.DateTimeFormat('ru-RU', {
 }).format(now.value);
 
 onMounted(() => {
+    reducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     try { winterMotion.value = localStorage.getItem(winterMotionKey.value) !== 'off'; } catch {}
     timer = window.setInterval(() => {
         now.value = new Date();
@@ -142,7 +144,7 @@ onUnmounted(() => {
                     {{ winterTheme ? 'С Новым годом! Удачных сделок и новых возможностей.' : 'Laravel · Vue · PWA · HTTPS' }}
                 </p>
 
-                <button v-if="winterTheme" type="button" class="winter-motion-toggle" :aria-pressed="winterMotion" @click="toggleWinterMotion">
+                <button v-if="winterTheme && !reducedMotion" type="button" class="winter-motion-toggle" :aria-pressed="winterMotion" @click="toggleWinterMotion">
                     {{ winterMotion ? 'Отключить анимацию' : 'Включить анимацию' }}
                 </button>
                 <Link v-if="!user" href="/login" class="home-card__login">Войти</Link>
@@ -183,21 +185,21 @@ onUnmounted(() => {
     .home-theme__actions .home-theme__reset { flex-basis: 100px; }
 }
 
-.home-card.winter-home { isolation: isolate; min-height: 260px; padding-top: 44px; }
+.home-page .home-card.winter-home { isolation: isolate; min-height: 260px; padding-top: 44px; }
 .winter-art { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; background: linear-gradient(115deg, #142b3c 35%, #173b46); }
 .winter-garland { position: absolute; top: 0; left: 0; width: 100%; height: 30px; }
 .winter-art--animated .winter-garland circle { animation: winter-glow 3s ease-in-out infinite alternate; }
 .winter-trees { position: absolute; right: 0; bottom: 0; width: min(37%,260px); height: auto; opacity: .85; }
 .winter-snow { position: absolute; inset: 0; overflow: hidden; }
 .winter-snow i { position: absolute; top: -8px; border-radius: 50%; background: #edf4fa; opacity: .55; animation: winter-fall linear infinite; }
-.winter-home .home-card__title, .winter-home .home-card__description { max-width: 70%; }
+.home-page .winter-home .home-card__title, .home-page .winter-home .home-card__description { max-width: 70%; }
 .winter-motion-toggle { justify-self: start; min-height: 44px; padding: 8px 12px; border: 1px solid var(--ws-line); border-radius: var(--ws-radius); background: var(--ws-surface); color: var(--ws-ink); font-size: 12px; cursor: pointer; }
 .winter-motion-toggle:focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
 @keyframes winter-fall { from { transform: translateY(0); } to { transform: translate(18px, 420px); } }
 @keyframes winter-glow { from { opacity: .55; } to { opacity: 1; } }
 @media (max-width: 520px) {
     .winter-trees { opacity: .27; width: 46%; }
-    .winter-home .home-card__title, .winter-home .home-card__description { max-width: 100%; }
+    .home-page .winter-home .home-card__title, .home-page .winter-home .home-card__description { max-width: 100%; }
     .home-theme__actions .home-theme__reset { flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
