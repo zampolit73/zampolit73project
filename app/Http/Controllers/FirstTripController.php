@@ -43,20 +43,52 @@ class FirstTripController extends Controller
         ], $headers));
     }
 
+    private function sessionMarker(array $record): string
+    {
+        return hash('sha256', $record['password_hash']);
+    }
+
     public function show(Request $request): Response
     {
         $record = $this->readRelease();
         if ($record === null) {
             return $this->privateResponse('Каталог ещё не установлен.', 404);
         }
-        if ($request->getUser() !== 'family'
-            || !is_string($request->getPassword())
-            || !password_verify($request->getPassword(), $record['password_hash'])) {
-            return $this->privateResponse('Требуется семейный доступ.', 401, [
-                'WWW-Authenticate' => 'Basic realm="First Trip", charset="UTF-8"',
-            ]);
+        $marker = $request->session()->get('first_trip.family');
+        if (!is_string($marker) || !hash_equals($this->sessionMarker($record), $marker)) {
+            $token = e(csrf_token());
+            $action = e(route('first-trip.login', [], false));
+            return $this->privateResponse(<<<HTML
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Первая поездка — семейный вход</title>
+<style>body{font:16px/1.6 system-ui;margin:60px auto;max-width:440px;padding:0 24px;color:#20352e;background:#f6f7f3}main{background:white;padding:28px;border:1px solid #dce2dc;border-radius:18px}label,input{display:block;width:100%;box-sizing:border-box}input,button{font:inherit;margin-top:10px;padding:12px;border:1px solid #dce2dc;border-radius:8px}button{width:100%;background:#205d4d;color:white}</style>
+<main><h1>Первая поездка</h1><p>Закрытый семейный каталог. Введите семейный пароль.</p>
+<form method="post" action="{$action}"><input type="hidden" name="_token" value="{$token}">
+<label>Пароль <input type="password" name="password" autocomplete="current-password" required></label><button type="submit">Войти</button></form></main></html>
+HTML, 401);
         }
         return $this->privateResponse($record['html']);
+    }
+
+    public function login(Request $request)
+    {
+        $record = $this->readRelease();
+        $password = $request->input('password');
+        if ($record === null || !is_string($password) || strlen($password) > 64
+            || !password_verify($password, $record['password_hash'])) {
+            $request->session()->forget('first_trip.family');
+            return $this->privateResponse('Неверный пароль. <a href="/pervaya-poezdka">Попробовать снова</a>', 401);
+        }
+        $request->session()->regenerate();
+        $request->session()->put('first_trip.family', $this->sessionMarker($record));
+        return redirect()->route('first-trip.show')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function logout(Request $request)
+    {
+        $request->session()->forget('first_trip.family');
+        $request->session()->regenerate();
+        return redirect()->route('first-trip.show')->header('Cache-Control', 'private, no-store');
     }
 
     public function setup(): Response
@@ -70,7 +102,7 @@ class FirstTripController extends Controller
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Первая поездка — установка</title>
 <style>body{font:16px/1.6 system-ui;margin:40px auto;max-width:650px;padding:0 20px;color:#20352e;background:#f6f7f3}label{display:block;margin:20px 0}input,button{font:inherit}button{background:#205d4d;color:white;border:0;border-radius:8px;padding:12px 18px}a{color:#205d4d}</style>
-<h1>Первая поездка</h1><p>{$status}</p><p>Загрузите утверждённый HTML. Файл будет сохранён вне публичной папки. Логин для семьи: <b>family</b>.</p>
+<h1>Первая поездка</h1><p>{$status}</p><p>Загрузите утверждённый HTML. Файл будет сохранён вне публичной папки. Для входа в каталог используется отдельный семейный пароль.</p>
 <form method="post" action="{$action}" enctype="multipart/form-data">
 <input type="hidden" name="_token" value="{$token}">
 <label>Файл каталога <input type="file" name="catalog" accept=".html,text/html" required></label>
