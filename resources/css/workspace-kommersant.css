@@ -5,7 +5,7 @@
     --kr-danger-bg: #fff0ee; --kr-danger-ink: #a12828;
     color: var(--ws-ink); min-width: 0;
 }
-.content[data-workspace-theme="executive-dark"] .kr-page {
+.content:is([data-workspace-theme="executive-dark"],[data-workspace-theme="new-year"]) .kr-page {
     --kr-success-bg: #1e3b31; --kr-success-ink: #a0e5b5;
     --kr-warning-bg: #40341e; --kr-warning-ink: #ffdf9c;
     --kr-danger-bg: #42252b; --kr-danger-ink: #ffb4b5;
