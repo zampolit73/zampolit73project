@@ -5,6 +5,8 @@ import AppLayout from '../layouts/AppLayout.vue';
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user ?? null);
+const greetingName = computed(() => user.value?.greeting_name?.trim() || '');
+const greetingScale = computed(() => `${Math.min(16, 112 / Math.max(1, [...greetingName.value].length))}vw`);
 const now = ref(new Date());
 let timer = null;
 
@@ -53,7 +55,10 @@ onUnmounted(() => {
                 <p class="home-card__eyebrow">ZAMPOLIT73 / PROJECT</p>
 
                 <h1 id="home-title" class="home-card__title">
-                    ПРИВЕТ,<br>ВАЛЕРА!
+                    <template v-if="greetingName">
+                        Привет,<br><span class="home-greeting-name" :style="{ '--greeting-scale': greetingScale }">{{ greetingName }}!</span>
+                    </template>
+                    <template v-else>Привет!</template>
                 </h1>
 
                 <p class="home-card__brand">ZAMPOLIT73PROJECT</p>
@@ -75,3 +80,10 @@ onUnmounted(() => {
         </main>
     </AppLayout>
 </template>
+
+<style scoped>
+.home-greeting-name {
+    font-size: clamp(24px, var(--greeting-scale), 1em);
+    overflow-wrap: anywhere;
+}
+</style>
