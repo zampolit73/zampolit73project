@@ -29,8 +29,6 @@ class ProjectsRoutesTest extends TestCase
     {
         foreach ([
             '/projects/bmp-to-mip',
-            '/projects/pushkin-fairytales',
-            '/projects/reading-diary',
             '/projects/cio-presentations',
             '/projects/kommersant-ranking',
             '/projects/vacancy-source',
@@ -46,8 +44,6 @@ class ProjectsRoutesTest extends TestCase
         foreach ([
             '/projects',
             '/projects/bmp-to-mip',
-            '/projects/pushkin-fairytales',
-            '/projects/reading-diary',
             '/projects/cio-presentations',
             '/projects/kommersant-ranking',
             '/projects/vacancy-source',
