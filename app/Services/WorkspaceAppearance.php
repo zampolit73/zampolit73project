@@ -9,7 +9,7 @@ final class WorkspaceAppearance
 {
     public const THEMES = ['original', 'corporate-light', 'executive-navy', 'executive-dark'];
 
-    public const QUICK_THEMES = ['corporate-light', 'executive-dark'];
+    public const QUICK_THEMES = ['corporate-light', 'executive-dark', 'original'];
 
     public static function staffTheme(): string
     {
