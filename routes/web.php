@@ -23,6 +23,7 @@ Route::middleware('guest')->group(function () {
 Route::get('/', fn () => Inertia::render('Home'))->name('home');
 
 Route::middleware('auth')->group(function () {
+    Route::patch('/appearance/personal', [\App\Http\Controllers\PersonalAppearanceController::class, 'update'])->name('appearance.personal');
     Route::get('/projects', fn () => Inertia::render('Projects'))->name('projects');
     Route::get('/projects/bmp-to-mip', fn () => Inertia::render('BmpToMip'))->name('projects.bmp-to-mip');
     Route::get('/projects/cio-presentations', [CioPresentationController::class, 'index'])
