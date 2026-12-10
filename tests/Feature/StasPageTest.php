@@ -5,16 +5,15 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class StasPageTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_stas_page_is_admin_only(): void
+    public function test_stas_page_is_retired_for_all_roles(): void
     {
-        $this->get('/stas')->assertRedirect('/login');
+        $this->get('/stas')->assertNotFound();
 
         $user = User::query()->create([
             'username' => 'stas-user',
@@ -22,7 +21,7 @@ class StasPageTest extends TestCase
             'role' => 'user',
         ]);
 
-        $this->actingAs($user)->get('/stas')->assertForbidden();
+        $this->actingAs($user)->get('/stas')->assertNotFound();
 
         $admin = User::query()->create([
             'username' => 'stas-admin',
@@ -32,7 +31,6 @@ class StasPageTest extends TestCase
 
         $this->actingAs($admin)
             ->get('/stas')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('Stas'));
+            ->assertNotFound();
     }
 }
