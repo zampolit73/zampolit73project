@@ -1,0 +1,622 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IRLIX Intelligence v1 — канонический формат экспорта",
+  "description": "Проверяет форму экспортного JSON; сервер дополнительно проверяет ИНН/ID, источники, ограничения и бизнес-правила.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{2,79}$"
+    },
+    "company": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "inn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(?:\\d{10}|\\d{12}|)$"
+        },
+        "website": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https?://"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "industry": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "ogrn": {
+          "type": "string",
+          "maxLength": 15
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "researched_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 6000
+    },
+    "outstaff_demand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assessment": {
+          "enum": [
+            "confirmed",
+            "likely",
+            "unclear",
+            "no_evidence"
+          ]
+        },
+        "explanation": {
+          "type": "string",
+          "maxLength": 3500
+        }
+      },
+      "required": [
+        "assessment"
+      ]
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 220
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          },
+          "finding": {
+            "type": "string",
+            "maxLength": 1800
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "maxItems": 30
+    },
+    "technologies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 90
+      },
+      "maxItems": 35
+    },
+    "contractors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "relationship": {
+            "enum": [
+              "confirmed",
+              "hypothesis"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 800
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "maxItems": 20
+    },
+    "decision_makers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 180,
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "company_unit": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "category": {
+            "enum": [
+              "it_leadership",
+              "engineering",
+              "product",
+              "it_procurement",
+              "it_recruiting",
+              "other"
+            ]
+          },
+          "priority": {
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          },
+          "role_status": {
+            "enum": [
+              "current",
+              "needs_verification",
+              "former"
+            ]
+          },
+          "last_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "responsibility": {
+            "type": "string",
+            "maxLength": 750
+          },
+          "outreach_angle": {
+            "type": "string",
+            "maxLength": 800
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https?://"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          },
+          "work_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email"
+          },
+          "work_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "name",
+          "source_url"
+        ]
+      },
+      "maxItems": 30
+    },
+    "business_contacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "contact_name": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "work_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email"
+          },
+          "work_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 700
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          },
+          "last_checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required": [
+          "source_url"
+        ]
+      },
+      "maxItems": 30
+    },
+    "legal_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "contracting_entity": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1600
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^https?://"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "financials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "year": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "revenue_rub": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "profit_rub": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          }
+        },
+        "required": [
+          "year",
+          "source_url"
+        ]
+      },
+      "maxItems": 12
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          }
+        },
+        "required": [
+          "source_url"
+        ]
+      },
+      "maxItems": 25
+    },
+    "buying_signals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "signal": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "evidence_level": {
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ]
+          },
+          "details": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          }
+        },
+        "required": [
+          "source_url"
+        ]
+      },
+      "maxItems": 25
+    },
+    "tenders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 250
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 110
+          },
+          "number": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "terms": {
+            "type": "string",
+            "maxLength": 1600
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "maxItems": 35
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "maxItems": 20
+    },
+    "procurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "maxItems": 15
+        },
+        "route": {
+          "type": "string",
+          "maxLength": 1800
+        },
+        "requirements": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 250
+          },
+          "maxItems": 25
+        },
+        "unknowns": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 250
+          },
+          "maxItems": 25
+        }
+      }
+    },
+    "sales_assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "grade": {
+          "enum": [
+            "A",
+            "B+",
+            "B",
+            "C",
+            "D"
+          ]
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 1800
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 350
+          },
+          "maxItems": 20
+        },
+        "opportunities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 350
+          },
+          "maxItems": 20
+        }
+      }
+    },
+    "sales_plan": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "step": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 1200
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      },
+      "maxItems": 15
+    },
+    "crm_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recommended_status": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "next_action": {
+          "type": "string",
+          "maxLength": 700
+        },
+        "focus_roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 15
+        }
+      }
+    },
+    "recommendation": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 350
+      },
+      "maxItems": 20
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "company",
+    "researched_at",
+    "outstaff_demand",
+    "evidence"
+  ]
+}
