@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       APP_ENV: testing
@@ -44,6 +44,11 @@ jobs:
           npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.56.1
           npx playwright install --with-deps chromium
           npm run build
+      - name: Remove bundled company reports from disposable checkout
+        run: |
+          if [ -d data/company-reports ]; then
+            find data/company-reports -maxdepth 1 -type f -name '*.json' -delete
+          fi
       - name: Start disposable Laravel application
         run: |
           php artisan key:generate --force
@@ -56,6 +61,12 @@ jobs:
           exit 1
       - name: Browser smoke and appearance regression
         run: node tests/browser/workspace-appearance.mjs
+      - name: Show server diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/workspace-qa-server.log" ]; then
+            tail -n 80 "$RUNNER_TEMP/workspace-qa-server.log"
+          fi
       - name: Preserve screenshots from synthetic environment
         if: always()
         uses: actions/upload-artifact@v4
