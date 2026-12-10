@@ -74,7 +74,7 @@ HTML, 401);
     {
         $record = $this->readRelease();
         $password = $request->input('password');
-        if ($record === null || !is_string($password) || strlen($password) > 64
+        if ($record === null || !is_string($password) || strlen($password) < 16 || strlen($password) > 64
             || !password_verify($password, $record['password_hash'])) {
             $request->session()->forget('first_trip.family');
             return $this->privateResponse('Неверный пароль. <a href="/pervaya-poezdka">Попробовать снова</a>', 401);
@@ -116,7 +116,7 @@ HTML);
     {
         $file = $request->file('catalog');
         $password = $request->input('password');
-        if (!$file || !$file->isValid() || $file->getSize() > 4 * 1024 * 1024
+        if (!$file instanceof \Illuminate\Http\UploadedFile || !$file->isValid() || $file->getSize() > 4 * 1024 * 1024
             || !is_string($password) || !preg_match('/\A[\x21-\x7e]{16,64}\z/D', $password)) {
             return $this->privateResponse('Проверьте файл и пароль (16–64 печатных ASCII-символа без пробелов).', 422);
         }
