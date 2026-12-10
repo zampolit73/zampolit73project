@@ -40,6 +40,8 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:10,1')->name('projects.irlix-sales.research.destroy');
     Route::post('/projects/irlix-sales/research/import-archive', [CompanyResearchController::class, 'importArchive'])
         ->middleware('throttle:5,1')->name('projects.irlix-sales.research.import-archive');
+    Route::get('/projects/irlix-sales/research/analyst-kit', [CompanyResearchController::class, 'analystKit'])
+        ->name('projects.irlix-sales.research.analyst-kit');
     Route::post('/projects/irlix-sales/research/repair', [CompanyResearchController::class, 'repair'])
         ->middleware('throttle:10,1')->name('projects.irlix-sales.research.repair');
 
