@@ -14,7 +14,7 @@ class HandleInertiaRequests extends Middleware
         return array_merge(parent::share($request), [
             'csrfToken' => csrf_token(),
             'auth' => [
-                'user' => $request->user()?->only('id', 'username', 'role'),
+                'user' => $request->user()?->only('id', 'username', 'role', 'greeting_name'),
                 'salesHub' => fn () => $request->user() && ($request->user()->role === 'admin' || \Illuminate\Support\Facades\DB::table('saleshub_access')->where('user_id',$request->user()->id)->exists()),
             ],
             'flash' => [
