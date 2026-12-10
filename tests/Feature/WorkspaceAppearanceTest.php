@@ -83,6 +83,28 @@ class WorkspaceAppearanceTest extends TestCase
         $this->assertSame('executive-dark', $admin->fresh()->personal_theme);
     }
 
+    public function test_new_year_is_optional_for_staff_and_admin_and_does_not_change_others(): void
+    {
+        $manager = $this->account('winter-manager');
+        $colleague = $this->account('winter-colleague');
+        $admin = $this->account('winter-admin', 'admin');
+        $this->actingAs($manager)->from('/')->patch('/appearance/personal', ['theme' => 'new-year'])->assertRedirect('/');
+        $this->assertSame('new-year', $manager->fresh()->personal_theme);
+        $this->assertNull($colleague->fresh()->personal_theme);
+        $this->assertNull($admin->fresh()->personal_theme);
+        $this->assertDatabaseHas('workspace_appearance', ['id' => 1, 'staff_theme' => 'corporate-light']);
+        $this->actingAs($manager->fresh())->get('/projects')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('appearance.effective', 'new-year')->where('appearance.personal', 'new-year'));
+        $this->actingAs($admin)->from('/admin/appearance')->patch('/admin/appearance/personal', ['theme' => 'new-year'])->assertRedirect('/admin/appearance');
+        $this->assertSame('new-year', $admin->fresh()->personal_theme);
+        $this->from('/admin/appearance')->patch('/admin/appearance/staff', ['theme' => 'new-year'])->assertRedirect('/admin/appearance');
+        $this->actingAs($colleague)->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('appearance.effective', 'new-year')->where('appearance.personal', null));
+        $this->from('/')->patch('/appearance/personal', ['theme' => 'corporate-light'])->assertRedirect('/');
+        $this->assertSame('corporate-light', $colleague->fresh()->personal_theme);
+        $this->assertDatabaseHas('workspace_appearance', ['id' => 1, 'staff_theme' => 'new-year']);
+    }
+
     public function test_permissions_invalid_theme_and_original_fallback(): void
     {
         $admin = $this->account('owner', 'admin');
