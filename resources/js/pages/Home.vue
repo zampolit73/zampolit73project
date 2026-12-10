@@ -218,6 +218,6 @@ onUnmounted(() => {
 
 .home-clock--countdown { min-width: 0; }
 .home-page .home-clock--countdown .countdown-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; font-size: clamp(19px, 2.1vw, 30px); line-height: 1.15; letter-spacing: 0; }
-.countdown-days, .countdown-hms { white-space: nowrap; }
+.countdown-days, .countdown-hms { white-space: nowrap; text-transform: none; }
 .home-clock--countdown .home-status__meta { overflow-wrap: anywhere; }
 </style>
