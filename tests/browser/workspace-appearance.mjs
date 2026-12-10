@@ -120,6 +120,7 @@ try {
     const sample=JSON.parse(await readFile('docs/IRLIX_COMPANY_REPORT_EXAMPLE.json','utf8'));
     sample.id='inn-9900000017';
     sample.company.inn='9900000017';
+    sample.company.name='QA — условная компания';
     await admin.getByRole('button',{name:/ВСТАВИТЬ JSON/}).click();
     await admin.locator('#research-import-paste').fill(JSON.stringify(sample));
     await admin.getByRole('button',{name:/ПРОВЕРИТЬ И ИСПРАВИТЬ JSON/}).click();
@@ -128,13 +129,25 @@ try {
     const download=admin.waitForEvent('download');
     await admin.getByRole('button',{name:/СКАЧАТЬ ИСПРАВЛЕННЫЙ JSON/}).click();
     assert.ok((await download).suggestedFilename().endsWith('.json'));
+    await admin.locator('.research-import-preview input[type=checkbox]').last().check();
+    await admin.getByRole('button',{name:'СОХРАНИТЬ ИССЛЕДОВАНИЕ'}).click();
+    await admin.locator('.research-import-result').filter({hasText:sample.company.name}).waitFor();
+    await admin.locator('#research-search').fill(sample.company.name);
+    await admin.locator('.research-list-item').filter({hasText:sample.company.name}).click();
+    const exported=admin.waitForEvent('download');
+    await admin.getByRole('button',{name:/ЭКСПОРТ JSON/}).click();
+    assert.equal((await exported).suggestedFilename(),sample.id+'.json');
+    admin.once('dialog', dialog=>dialog.accept(sample.company.name));
+    await admin.getByRole('button',{name:'УДАЛИТЬ ИССЛЕДОВАНИЕ'}).click();
+    await admin.locator('.research-deleted-result').filter({hasText:sample.company.name}).waitFor();
+    await admin.locator('.research-list-item').filter({hasText:sample.company.name}).waitFor({state:'hidden'});
     await saveTheme(admin,'staff','executive-navy');
     await open(staff,'/','.home-page','executive-navy');
     await open(admin,'/','.home-page','executive-dark');
     const denied=await staff.goto(base+'/admin/appearance');
     assert.equal(denied.status(),403);
     assert.deepEqual(errors,[],'browser JavaScript errors');
-    console.log('PASS viewport cases:',checks,'; personal/staff isolation, preview, validation, repair/download, filter toggle, permissions');
+    console.log('PASS viewport cases:',checks,'; personal/staff isolation, preview, validation, repair/import/export/delete, filter toggle, permissions');
 } finally {
     await browser.close();
 }
