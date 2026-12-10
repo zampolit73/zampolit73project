@@ -11,7 +11,7 @@ class User extends Authenticatable
 {
     use Notifiable;
 
-    protected $fillable = ['username', 'password', 'role'];
+    protected $fillable = ['username', 'password', 'role', 'greeting_name'];
     protected $hidden = ['password', 'remember_token'];
 
     public function vacancyInvestigations(): HasMany
