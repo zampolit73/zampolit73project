@@ -139,6 +139,10 @@ Route::prefix('/projects/sales-hub')->middleware(['auth',\App\Http\Middleware\En
 // Family catalog: independent family credentials, no public catalog assets.
 Route::get('/pervaya-poezdka', [\App\Http\Controllers\FirstTripController::class, 'show'])
     ->middleware('throttle:30,1')->name('first-trip.show');
+Route::post('/pervaya-poezdka/login', [\App\Http\Controllers\FirstTripController::class, 'login'])
+    ->middleware('throttle:8,1')->name('first-trip.login');
+Route::post('/pervaya-poezdka/logout', [\App\Http\Controllers\FirstTripController::class, 'logout'])
+    ->name('first-trip.logout');
 Route::middleware(['auth', \App\Http\Middleware\EnsureUserIsAdmin::class])->group(function () {
     Route::get('/admin/pervaya-poezdka', [\App\Http\Controllers\FirstTripController::class, 'setup'])
         ->name('first-trip.setup');
