@@ -16,6 +16,7 @@ const copiedCode = ref('');
 
 const form = useForm({
     username: '',
+    greeting_name: '',
     password: '',
     password_confirmation: '',
 });
@@ -33,6 +34,35 @@ function createUser() {
             form.reset();
         },
     });
+}
+
+const greetingUserId = ref(null);
+const greetingMessage = ref('');
+const greetingForm = useForm({ greeting_name: '' });
+
+function editGreeting(user) {
+    greetingUserId.value = user.id;
+    greetingMessage.value = '';
+    greetingForm.clearErrors();
+    greetingForm.greeting_name = user.greeting_name || '';
+}
+
+function saveGreeting(user) {
+    if (greetingUserId.value !== user.id || greetingForm.processing) return;
+    greetingForm.patch(`/admin/users/${user.id}/greeting`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            greetingMessage.value = `Приветствие для «${user.username}» сохранено.`;
+            greetingUserId.value = null;
+        },
+    });
+}
+
+function cancelGreeting() {
+    if (greetingForm.processing) return;
+    greetingUserId.value = null;
+    greetingForm.reset();
+    greetingForm.clearErrors();
 }
 
 function generateInvite(user) {
@@ -184,6 +214,13 @@ function formatDate(value) {
                         </label>
 
                         <label>
+                            <span>Имя для приветствия (необязательно)</span>
+                            <input v-model.trim="form.greeting_name" type="text" name="greeting_name"
+                                maxlength="40" autocomplete="off" placeholder="например: Юлия">
+                            <small v-if="form.errors.greeting_name">{{ form.errors.greeting_name }}</small>
+                        </label>
+
+                        <label>
                             <span>Начальный пароль</span>
                             <input
                                 v-model="form.password"
@@ -249,7 +286,13 @@ function formatDate(value) {
                             :key="user.id"
                             class="admin-users-row"
                         >
-                            <strong class="admin-users-row__name">{{ user.username }}</strong>
+                            <div class="admin-users-row__name admin-greeting">
+                                <strong>{{ user.username }}</strong>
+                                <small>Приветствие: {{ user.greeting_name || 'не задано' }}</small>
+                                <button class="telegram-action telegram-action--light" type="button"
+                                    :disabled="greetingForm.processing || actionBusy !== null"
+                                    @click="editGreeting(user)">ИЗМЕНИТЬ ИМЯ</button>
+                            </div>
 
                             <span class="admin-users-row__role">
                                 {{ user.role === 'admin' ? 'Администратор' : 'Пользователь' }}
@@ -329,9 +372,23 @@ function formatDate(value) {
                                     {{ actionBusy === `delete:${user.id}` ? 'УДАЛЯЮ…' : 'УДАЛИТЬ' }}
                                 </button>
                             </div>
+
+                            <form v-if="greetingUserId === user.id" class="admin-users-form admin-greeting-editor" @submit.prevent="saveGreeting(user)">
+                                <label>
+                                    <span>Имя для приветствия пользователя {{ user.username }}</span>
+                                    <input v-model.trim="greetingForm.greeting_name" type="text" maxlength="40"
+                                        :disabled="greetingForm.processing" placeholder="Пусто — Привет!">
+                                    <small v-if="greetingForm.errors.greeting_name" role="alert">{{ greetingForm.errors.greeting_name }}</small>
+                                </label>
+                                <div class="admin-greeting-actions">
+                                    <button type="submit" :disabled="greetingForm.processing">СОХРАНИТЬ ИМЯ</button>
+                                    <button type="button" :disabled="greetingForm.processing" @click="cancelGreeting">ОТМЕНА</button>
+                                </div>
+                            </form>
                         </div>
                     </div>
 
+                    <p v-if="greetingMessage" class="admin-users-delete-success" role="status">{{ greetingMessage }}</p>
                     <p v-if="deletedUser" class="admin-users-delete-success" role="status">
                         Пользователь «{{ deletedUser }}» удалён. Его доступ закрыт, исследования сохранены.
                     </p>
@@ -815,4 +872,10 @@ function formatDate(value) {
         place-items: center;
     }
 }
+ .admin-greeting { display: grid; gap: 5px; min-width: 0; }
+.admin-greeting small { font-size: 10px; font-weight: 600; overflow-wrap: anywhere; }
+.admin-greeting-editor { grid-column: 1 / -1; padding: 12px; border: 2px solid var(--ds-color-black); min-width: 0; }
+.admin-greeting-editor input { box-sizing: border-box; min-width: 0; }
+.admin-greeting-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-greeting-actions button { min-height: 44px; }
 </style>
