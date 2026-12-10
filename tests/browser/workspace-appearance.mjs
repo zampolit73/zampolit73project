@@ -197,6 +197,17 @@ try {
     await staff.locator('.content[data-workspace-theme="executive-navy"]').waitFor();
     assert.equal(await staff.locator('.winter-art').count(),0);
     console.log('PASS New Year personal choice, animation toggle, reduced motion, reset and isolation');
+    await staff.clock.setFixedTime(new Date('2026-12-31T19:59:59Z'));
+    await open(staff,'/','.home-page','executive-navy');
+    assert.equal(await staff.locator('.home-clock').count(),3);
+    assert.equal(await staff.locator('.home-clocks').getByText('Берлин',{exact:false}).count(),0);
+    assert.equal(await staff.locator('.countdown-days').innerText(),'0 дн.');
+    assert.equal(await staff.locator('.countdown-hms').innerText(),'00:00:01');
+    assert.match(await staff.locator('.home-clock--countdown .home-status__meta').innerText(),/01\.01\.2027/);
+    await staff.clock.setFixedTime(new Date('2026-12-31T20:00:00Z'));
+    await staff.locator('.home-clock--countdown .home-status__meta').filter({hasText:'01.01.2028'}).waitFor();
+    assert.equal(await staff.locator('.countdown-days').innerText(),'365 дн.');
+    console.log('PASS Ulyanovsk New Year countdown and automatic year rollover');
     console.log('PASS homepage quick theme switch, persistence, reset and isolation');
     const retiredPaths = ['/projects/pushkin-fairytales', '/projects/reading-diary', '/stas'];
     for (const [browserPage, theme] of [[admin,'executive-dark'],[staff,'executive-navy']]) {
