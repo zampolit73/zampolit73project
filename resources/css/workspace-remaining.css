@@ -6,7 +6,7 @@
     --local-error-bg: #fff0ee; --local-error-ink: #a12828;
     color: var(--ws-ink); min-width: 0;
 }
-.content[data-workspace-theme="executive-dark"] :is(.cio-page,.sales-page,.admin-users-page,.reader-page) {
+.content:is([data-workspace-theme="executive-dark"],[data-workspace-theme="new-year"]) :is(.cio-page,.sales-page,.admin-users-page,.reader-page) {
     --local-ok-bg: #1e3b31; --local-ok-ink: #a0e5b5;
     --local-warn-bg: #40341e; --local-warn-ink: #ffdf9c;
     --local-error-bg: #42252b; --local-error-ink: #ffb4b5;
