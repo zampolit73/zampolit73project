@@ -1,0 +1,123 @@
+/* Stage 4: Vacancy Source presentation only. No selectors outside this page.
+   Original theme continues using the existing scoped Vue styles. */
+.content[data-workspace-theme]:not([data-workspace-theme="original"]) .vacancy-source-page {
+    --vacancy-success-bg: #e5f4ea;
+    --vacancy-success-ink: #235c39;
+    --vacancy-danger-bg: #fff0ee;
+    --vacancy-danger-ink: #a12828;
+    --vacancy-warning-bg: #fff3d9;
+    --vacancy-warning-ink: #795116;
+    color: var(--ws-ink);
+    min-width: 0;
+}
+.content[data-workspace-theme="executive-dark"] .vacancy-source-page {
+    --vacancy-success-bg: #1e3b31;
+    --vacancy-success-ink: #a0e5b5;
+    --vacancy-danger-bg: #42252b;
+    --vacancy-danger-ink: #ffb4b5;
+    --vacancy-warning-bg: #40341e;
+    --vacancy-warning-ink: #ffdf9c;
+}
+.content[data-workspace-theme]:not([data-workspace-theme="original"]) .vacancy-source-page {
+    .vacancy-source-hero { gap: 20px; align-items: center; }
+    .vacancy-source-hero h1 {
+        font-family: Arial, Helvetica, sans-serif;
+        font-size: clamp(30px, 4vw, 54px); font-weight: 750;
+        line-height: 1.12; letter-spacing: -.035em; overflow-wrap: anywhere;
+    }
+    .vacancy-source-eyebrow { color: var(--ws-muted); letter-spacing: .08em; }
+    :is(.vacancy-source-hero__note,.vacancy-panel,.vacancy-history__list,.vacancy-history__empty) {
+        background: var(--ws-surface); color: var(--ws-ink);
+        border: 1px solid var(--ws-line); border-radius: var(--ws-radius);
+        box-shadow: none; min-width: 0;
+    }
+    .vacancy-source-hero__note { border-left: 4px solid var(--ws-accent); }
+    .vacancy-source-hero__note p { color: var(--ws-muted); font-weight: 500; }
+    .vacancy-source-grid { gap: 16px; }
+    .vacancy-panel__head { border-bottom: 1px solid var(--ws-line); }
+    .vacancy-panel__head > span {
+        background: var(--ws-accent); color: var(--ws-on-accent);
+        border-radius: var(--ws-radius); font-family: Arial, Helvetica, sans-serif; font-size: 18px;
+    }
+    .vacancy-panel__head p { color: var(--ws-muted); }
+    .vacancy-panel__head h2 { font-size: 19px; line-height: 1.2; }
+    .vacancy-form label { color: var(--ws-muted); font-size: 12px; letter-spacing: .02em; }
+    .vacancy-form textarea {
+        background: var(--ws-bg); color: var(--ws-ink); border: 1px solid var(--ws-line);
+        border-radius: var(--ws-radius); box-shadow: none; min-width: 0; font-weight: 500;
+    }
+    .vacancy-form textarea::placeholder { color: var(--ws-muted); opacity: 1; }
+    .vacancy-form textarea:focus { box-shadow: none; border-color: var(--ws-accent); }
+    :is(.vacancy-primary,.vacancy-secondary) {
+        border: 1px solid var(--ws-line); border-radius: var(--ws-radius);
+        padding: 10px; min-height: 44px; max-width: 100%; font-size: 12px;
+        font-weight: 650; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere;
+    }
+    .vacancy-primary { color: var(--ws-on-accent); background: var(--ws-accent); border-color: var(--ws-accent); }
+    .vacancy-secondary { color: var(--ws-ink); background: var(--ws-bg); }
+    .vacancy-secondary:hover { border-color: var(--ws-accent); }
+    :is(button,a,textarea):focus-visible { outline: 2px solid var(--ws-accent); outline-offset: 2px; }
+    .vacancy-error { color: var(--vacancy-danger-ink); overflow-wrap: anywhere; }
+    .vacancy-status__top { flex-wrap: wrap; }
+    .vacancy-status__top > span {
+        color: var(--ws-ink); background: var(--ws-bg); border: 1px solid var(--ws-line);
+        border-radius: var(--ws-radius); font-size: 11px;
+    }
+    .vacancy-status__top > span[data-status="completed"] {
+        background: var(--vacancy-success-bg); color: var(--vacancy-success-ink); border-color: var(--vacancy-success-ink);
+    }
+    .vacancy-status__top > span[data-status="failed"] {
+        background: var(--vacancy-danger-bg); color: var(--vacancy-danger-ink); border-color: var(--vacancy-danger-ink);
+    }
+    .vacancy-status__top > span[data-status="cancelled"] {
+        background: var(--vacancy-warning-bg); color: var(--vacancy-warning-ink); border-color: var(--vacancy-warning-ink);
+    }
+    .vacancy-steps { grid-template-columns: repeat(6,minmax(0,1fr)); }
+    .vacancy-step {
+        background: var(--ws-bg); color: var(--ws-muted);
+        border: 1px solid var(--ws-line); border-radius: var(--ws-radius);
+    }
+    .vacancy-step.is-done { color: var(--vacancy-success-ink); background: var(--vacancy-success-bg); border-color: var(--vacancy-success-ink); }
+    .vacancy-step.is-current { color: var(--ws-on-accent); background: var(--ws-accent); border-color: var(--ws-accent); }
+    :is(.vacancy-status__message,.vacancy-empty p) { color: var(--ws-muted); overflow-wrap: anywhere; font-size: 13px; font-weight: 500; }
+    .vacancy-result {
+        color: var(--ws-ink); background: var(--ws-bg); border: 1px solid var(--ws-line);
+        border-radius: var(--ws-radius); overflow-wrap: anywhere;
+    }
+    .vacancy-result p { font-size: 13px; font-weight: 500; }
+    .vacancy-result__section { border-top: 1px solid var(--ws-line); }
+    .vacancy-result__section h3 { color: var(--ws-muted); font-size: 11px; }
+    :is(.vacancy-candidate,.vacancy-source-link) {
+        background: var(--ws-surface); color: var(--ws-ink); border: 1px solid var(--ws-line);
+        border-radius: var(--ws-radius); min-width: 0; overflow-wrap: anywhere;
+    }
+    .vacancy-candidate--vendor { background: var(--ws-bg); }
+    .vacancy-candidate__top { flex-wrap: wrap; }
+    .vacancy-candidate__top span { font-family: Arial, Helvetica, sans-serif; color: var(--ws-accent); font-size: 18px; font-weight: 700; }
+    .vacancy-candidate > small { color: var(--ws-muted); }
+    .vacancy-source-link:hover { box-shadow: none; }
+    a.vacancy-source-link:hover { border-color: var(--ws-accent); }
+    .vacancy-source-link > span {
+        color: var(--ws-ink); background: var(--ws-bg); border-radius: var(--ws-radius);
+    }
+    .vacancy-source-link small { color: var(--ws-muted); opacity: 1; }
+    .vacancy-history { border-top: 1px solid var(--ws-line); }
+    .vacancy-history__head h2 { font-size: 24px; line-height: 1.2; }
+    .vacancy-history__head p,.vacancy-history__head > span { color: var(--ws-muted); }
+    .vacancy-history__row { border-bottom: 1px solid var(--ws-line); min-width: 0; overflow-wrap: anywhere; }
+    .vacancy-history__row:hover { background: var(--ws-bg); }
+    .vacancy-history__id { font-family: Arial, Helvetica, sans-serif; color: var(--ws-accent); font-size: 16px; font-weight: 700; }
+    .vacancy-history__main small,.vacancy-history__status small { color: var(--ws-muted); opacity: 1; }
+}
+@media (max-width: 1050px) {
+    .content[data-workspace-theme]:not([data-workspace-theme="original"]) .vacancy-source-page {
+        .vacancy-source-grid,.vacancy-source-hero { grid-template-columns: minmax(0,1fr); }
+    }
+}
+@media (max-width: 400px) {
+    .content[data-workspace-theme]:not([data-workspace-theme="original"]) .vacancy-source-page {
+        :is(.vacancy-form,.vacancy-status,.vacancy-empty) { padding: 12px; }
+        .vacancy-steps { gap: 3px; }
+        .vacancy-history__row { padding: 10px; grid-template-columns: 40px minmax(0,1fr); }
+    }
+}
