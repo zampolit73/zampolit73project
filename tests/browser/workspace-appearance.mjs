@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import { chromium } from 'playwright';
+
+const base = 'http://127.0.0.1:8765';
+const themes = ['corporate-light', 'executive-navy', 'executive-dark', 'original'];
+const pages = [
+    ['/', '.home-page'], ['/projects', '.projects-page'],
+    ['/admin/appearance', '.appearance-settings'],
+    ['/projects/irlix-sales/research', '.research-page'],
+    ['/projects/sales-hub', '.saleshub'],
+    ['/projects/sales-hub/companies', '.saleshub'],
+    ['/projects/sales-hub/analytics', '.saleshub'],
+    ['/projects/sales-hub/import', '.saleshub'],
+    ['/projects/sales-hub/access', '.saleshub'],
+    ['/projects/vacancy-source', '.vacancy-source-page'],
+    ['/projects/kommersant-ranking', '.kr-page'],
+    ['/projects/cio-presentations', '.cio-page'],
+    ['/projects/irlix-sales', '.sales-page'],
+    ['/admin/users', '.admin-users-page'],
+    ['/admin/telegram-reader', '.reader-page'],
+];
+const browser = await chromium.launch({headless: true});
+const errors = [];
+let checks = 0;
+await mkdir('browser-qa', {recursive:true});
+
+async function context() {
+    const ctx = await browser.newContext({viewport:{width:1440,height:900},serviceWorkers:'block',acceptDownloads:true});
+    await ctx.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    return ctx;
+}
+async function login(ctx, name, password) {
+    const page = await ctx.newPage();
+    page.on('pageerror', error => errors.push(error.message));
+    await page.goto(base + '/login');
+    await page.locator('#username').fill(name);
+    await page.locator('#password').fill(password);
+    await page.locator('button[type=submit]').click();
+    await page.waitForURL(base + '/');
+    await page.locator('.home-page').waitFor();
+    return page;
+}
+async function open(page,path,selector,theme) {
+    const response = await page.goto(base+path);
+    assert.equal(response.status(),200,path);
+    await page.locator(selector).waitFor({state:'visible'});
+    await page.locator('.content[data-workspace-theme="'+theme+'"]').waitFor();
+    await page.locator('.sidebar[data-workspace-theme="'+theme+'"]').waitFor({state:'attached'});
+    await page.evaluate(() => document.fonts.ready);
+}
+async function saveTheme(page, kind, theme) {
+    await page.goto(base+'/admin/appearance');
+    const select = page.locator('#'+kind+'-theme');
+    await select.selectOption(theme);
+    const response = page.waitForResponse(r=>r.url()===base+'/admin/appearance/'+kind && r.request().method()==='PATCH');
+    await select.locator('..').getByRole('button',{name:kind==='personal'?'Сохранить личную тему':'Сохранить общую тему'}).click();
+    assert.ok((await response).status()<400);
+    await page.locator('.appearance-status').waitFor();
+}
+async function checkViewport(page,path,selector,theme,width) {
+    await page.setViewportSize({width,height:900});
+    await open(page,path,selector,theme);
+    const metrics = await page.locator(selector).evaluate(el=>({
+        viewport:document.documentElement.clientWidth,
+        document:document.documentElement.scrollWidth,
+        root:el.getBoundingClientRect().width,
+        parent:el.parentElement.getBoundingClientRect().width,
+    }));
+    // The legacy layout is a baseline, not a new regression. Tables may scroll
+    // inside their own container; new themes must not overflow the document.
+    if(theme!=='original') {
+        assert.ok(metrics.document <= metrics.viewport+2,JSON.stringify({path,theme,width,metrics}));
+        assert.ok(metrics.root <= metrics.parent+2,JSON.stringify({path,theme,width,metrics}));
+    }
+    const key=(path==='/'?'home':path.replaceAll('/','-').slice(1));
+    await page.screenshot({path:'browser-qa/'+theme+'-'+width+'-'+key+'.png',animations:'disabled'});
+    checks++;
+    console.log('PASS',theme,width,path,JSON.stringify(metrics));
+}
+try {
+    const adminContext=await context();
+    const staffContext=await context();
+    const admin=await login(adminContext,'admin','change-me-admin');
+    const staff=await login(staffContext,'user','change-me-user');
+    await saveTheme(admin,'staff','corporate-light');
+    for(const theme of themes) {
+        await admin.setViewportSize({width:1440,height:900});
+        await admin.goto(base+'/admin/appearance');
+        const before=await admin.locator('.content').getAttribute('data-workspace-theme');
+        await admin.locator('#personal-theme').selectOption(theme);
+        await admin.locator('.appearance-preview[data-workspace-theme="'+theme+'"]').waitFor();
+        assert.equal(await admin.locator('.content').getAttribute('data-workspace-theme'),before,'preview persisted unexpectedly');
+        await saveTheme(admin,'personal',theme);
+        await open(staff,'/','.home-page','corporate-light');
+        for(const width of [1440,320]) {
+            for(const [path,selector] of pages) await checkViewport(admin,path,selector,theme,width);
+        }
+        await admin.setViewportSize({width:1440,height:900});
+        await open(admin,'/projects/irlix-sales/research','.research-page',theme);
+        await admin.getByRole('button',{name:/ВСТАВИТЬ JSON/}).click();
+        await admin.locator('#research-import-paste').fill('{');
+        await admin.getByRole('button',{name:/ПРОВЕРИТЬ И ИСПРАВИТЬ JSON/}).click();
+        await admin.locator('.research-import-error').first().waitFor({state:'visible'});
+        await admin.getByRole('button',{name:/ЗАГРУЗИТЬ ФАЙЛ/}).click();
+        await admin.locator('#research-import-file').waitFor({state:'visible'});
+        await open(admin,'/projects/vacancy-source','.vacancy-source-page',theme);
+        assert.ok(await admin.locator('.vacancy-primary').isDisabled(),'empty investigation must not start');
+        await admin.locator('#vacancy-input').fill('Синтетическая тестовая вакансия — запрос не отправлять.');
+        assert.ok(await admin.locator('.vacancy-primary').isEnabled());
+        await open(admin,'/projects/sales-hub','.saleshub',theme);
+        await admin.getByRole('button',{name:'Расширенный поиск'}).click();
+        await admin.locator('.filter-grid.advanced').waitFor();
+        await admin.getByRole('button',{name:'Свернуть'}).click();
+        await admin.locator('.filter-grid.advanced').waitFor({state:'hidden'});
+    }
+    // Complete a safe, real server repair on the versioned synthetic example.
+    await saveTheme(admin,'personal','executive-dark');
+    await open(admin,'/projects/irlix-sales/research','.research-page','executive-dark');
+    const sample=JSON.parse(await readFile('docs/IRLIX_COMPANY_REPORT_EXAMPLE.json','utf8'));
+    sample.id='inn-9900000017';
+    sample.company.inn='9900000017';
+    await admin.getByRole('button',{name:/ВСТАВИТЬ JSON/}).click();
+    await admin.locator('#research-import-paste').fill(JSON.stringify(sample));
+    await admin.getByRole('button',{name:/ПРОВЕРИТЬ И ИСПРАВИТЬ JSON/}).click();
+    await admin.locator('.research-repair-result').waitFor();
+    await admin.locator('.research-import-preview').waitFor();
+    const download=admin.waitForEvent('download');
+    await admin.getByRole('button',{name:/СКАЧАТЬ ИСПРАВЛЕННЫЙ JSON/}).click();
+    assert.ok((await download).suggestedFilename().endsWith('.json'));
+    await saveTheme(admin,'staff','executive-navy');
+    await open(staff,'/','.home-page','executive-navy');
+    await open(admin,'/','.home-page','executive-dark');
+    const denied=await staff.goto(base+'/admin/appearance');
+    assert.equal(denied.status(),403);
+    assert.deepEqual(errors,[],'browser JavaScript errors');
+    console.log('PASS viewport cases:',checks,'; personal/staff isolation, preview, validation, repair/download, filter toggle, permissions');
+} finally {
+    await browser.close();
+}
