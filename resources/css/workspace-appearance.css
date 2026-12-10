@@ -29,6 +29,17 @@
     --ws-active: #30435c; --ws-active-ink: #fff; --ws-on-accent: #111721;
     --ws-radius: 8px;
 }
+[data-workspace-theme="new-year"] {
+    --ws-bg: #0c1928; --ws-surface: #142b3c; --ws-ink: #edf4fa;
+    --ws-muted: #b4c7d8; --ws-line: #40586c; --ws-accent: #e8c57c;
+    --ws-side: #102334; --ws-side-ink: #e6edf6; --ws-side-line: #40586c;
+    --ws-active: #244638; --ws-active-ink: #f1d59c; --ws-on-accent: #15212a;
+    --ws-radius: 8px;
+}
+.sidebar[data-workspace-theme="new-year"] .sidebar__brand::after {
+    content: "NEW YEAR"; display: block; color: var(--ws-accent);
+    font-size: 10px; letter-spacing: .16em; margin-top: 6px;
+}
 .sidebar[data-workspace-theme]:not([data-workspace-theme="original"]) {
     background: var(--ws-side); color: var(--ws-side-ink);
     border-right: 1px solid var(--ws-side-line); box-shadow: none;
