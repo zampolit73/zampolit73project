@@ -5,10 +5,10 @@ assert.equal(WORKSPACE_THEMES.length, 4);
 for (const { id } of WORKSPACE_THEMES) {
     assert.equal(safeTheme(id), id);
     for (const page of ['Home', 'Projects', 'WorkspaceAppearance', 'IrlixResearch',
-        'SalesHub/Leads', 'SalesHub/Companies', 'SalesHub/Analytics', 'SalesHub/Import', 'SalesHub/Access']) {
+        'SalesHub/Leads', 'SalesHub/Companies', 'SalesHub/Analytics', 'SalesHub/Import', 'SalesHub/Access', 'VacancySource']) {
         assert.equal(workspaceContentTheme(page, id), id);
     }
-    for (const page of ['IrlixSales', 'SalesHub', 'VacancySource', 'AdminUsers',
+    for (const page of ['IrlixSales', 'SalesHub', 'AdminUsers',
         'KommersantRanking', 'PushkinFairytales', 'ReadingDiary', 'BmpToMip', 'CioPresentations',
         'SalesHub/Unknown', 'UnknownModule', undefined]) {
         assert.equal(workspaceContentTheme(page, id), 'original');
