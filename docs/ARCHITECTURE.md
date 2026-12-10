@@ -60,8 +60,6 @@ Authenticated users:
 
 - `GET /projects` → `Projects.vue`;
 - `GET /projects/bmp-to-mip` → `BmpToMip.vue`;
-- `GET /projects/pushkin-fairytales` → `PushkinFairytales.vue`;
-- `GET /projects/reading-diary` → `ReadingDiary.vue`;
 - `GET /projects/cio-presentations` → `CioPresentations.vue` with full project functionality for any authenticated user;
 - `GET /projects/kommersant-ranking` → `KommersantRanking.vue`, shared Kommersant manager-ranking workspace;
 - `GET /projects/vacancy-source` → `VacancySource.vue`, personal/team investigation history and launcher;
@@ -84,7 +82,6 @@ Admin only:
 - `PATCH /admin/users/{user}/greeting` — admin-only edit or clear a greeting name;
 - `POST /admin/users/{user}/telegram-invite` — create a one-time, no-expiry Telegram binding code;
 - `DELETE /admin/users/{user}/telegram-binding` — unlink the current Telegram account;
-- `GET /stas`;
 - `GET /design-system`;
 - `GET /tests`;
 
@@ -162,11 +159,8 @@ Pages:
 - `Login.vue`;
 - `DesignSystem.vue`;
 - `Tests.vue` — operational browser tests, currently Web Push;
-- `Stas.vue` — interactive greeting;
 - `Projects.vue` — authenticated project catalog;
 - `BmpToMip.vue` — client-only bulk BMP → Quake 1 MIP converter;
-- `PushkinFairytales.vue` — authenticated interactive living-book animation with local Vue/CSS artwork;
-- `ReadingDiary.vue` — authenticated browser-local reading diary rendered as an interactive bookshelf.
 - `KommersantRanking.vue` — authenticated shared ranking workspace with category tabs, filters, inline LinkedIn editing and assignment actions.
 - `VacancySource.vue` — authenticated vacancy-investigation launcher with live polling and role-aware history.
 
@@ -253,21 +247,6 @@ Stores metadata only:
 Presentation files are not proxied or persisted. Assignment uses a nullable foreign key from `presentations.assigned_to_user_id` to `users.id`; claiming a presentation is performed with a conditional database update so concurrent users cannot overwrite each other. See `docs/CIO_PRESENTATIONS.md`.
 
 
-## Pushkin fairytales project
-
-The authenticated `/projects/pushkin-fairytales` page is a frontend-only visual experiment.
-
-- no database state;
-- no external image assets;
-- no API requests;
-- Vue controls page selection, autoplay and reduced-motion behavior;
-- CSS provides the 3D book opening/page-turning animation and decorative tale miniatures;
-- `prefers-reduced-motion` disables automatic page changes and motion-heavy transitions.
-
-The page is listed as project #03 in `Projects.vue`.
-
-
-
 ## Kommersant ranking project
 
 The authenticated `/projects/kommersant-ranking` page is project #05 and is shared by all authenticated users.
@@ -289,20 +268,6 @@ See `docs/KOMMERSANT_RANKING.md`.
 
 `resources/js/app.js` also handles Vite `vite:preloadError` by reloading the document. This protects long-lived tabs from stale hashed dynamic-import URLs.
 
-
-
-## Reading diary project
-
-The authenticated `/projects/reading-diary` page is project #04.
-
-- frontend-only MVP; no Laravel persistence and no shared user data;
-- data is stored in browser `localStorage` under `zampolit73.reading-diary.v1`;
-- first use starts with the built-in **Сказки Пушкина** book;
-- users can add books, select them from the shelf, assign a 1–5 rating, store a completion date and write a note;
-- custom books can be removed; the built-in Pushkin entry stays on the shelf;
-- the Pushkin entry links to the existing `/projects/pushkin-fairytales` project;
-- the bookshelf/book-cover visuals are CSS-only and require no external assets;
-- responsive layouts include contained horizontal shelf scrolling on small screens.
 
 
 ## Vacancy Source project
