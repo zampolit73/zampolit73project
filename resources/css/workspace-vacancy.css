@@ -25,7 +25,6 @@
         font-size: clamp(30px, 4vw, 54px); font-weight: 750;
         line-height: 1.12; letter-spacing: -.035em; overflow-wrap: anywhere;
     }
-    .vacancy-source-hero h1 br { display: none; }
     .vacancy-source-eyebrow { color: var(--ws-muted); letter-spacing: .08em; }
     :is(.vacancy-source-hero__note,.vacancy-panel,.vacancy-history__list,.vacancy-history__empty) {
         background: var(--ws-surface); color: var(--ws-ink);
