@@ -7,9 +7,9 @@ use Illuminate\Support\Facades\DB;
 
 final class WorkspaceAppearance
 {
-    public const THEMES = ['original', 'corporate-light', 'executive-navy', 'executive-dark'];
+    public const THEMES = ['original', 'corporate-light', 'executive-navy', 'executive-dark', 'new-year'];
 
-    public const QUICK_THEMES = ['corporate-light', 'executive-dark', 'original'];
+    public const QUICK_THEMES = ['corporate-light', 'executive-dark', 'original', 'new-year'];
 
     public static function staffTheme(): string
     {
