@@ -9,6 +9,8 @@ final class WorkspaceAppearance
 {
     public const THEMES = ['original', 'corporate-light', 'executive-navy', 'executive-dark'];
 
+    public const QUICK_THEMES = ['corporate-light', 'executive-dark'];
+
     public static function staffTheme(): string
     {
         $theme = DB::table('workspace_appearance')->where('id', 1)->value('staff_theme');
@@ -21,11 +23,13 @@ final class WorkspaceAppearance
             return ['effective' => 'original'];
         }
         $staff = self::staffTheme();
-        $personal = $user->role === 'admin' && in_array($user->personal_theme, self::THEMES, true)
+        $allowed = $user->role === 'admin' ? self::THEMES : self::QUICK_THEMES;
+        $personal = in_array($user->personal_theme, $allowed, true)
             ? $user->personal_theme : null;
         return [
             'effective' => $personal ?? $staff,
-            ...($user->role === 'admin' ? ['staff' => $staff, 'personal' => $personal] : []),
+            'personal' => $personal,
+            ...($user->role === 'admin' ? ['staff' => $staff] : []),
         ];
     }
 }
