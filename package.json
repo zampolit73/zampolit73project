@@ -5,7 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "test:quake-mip": "node tests/js/quake-mip.mjs",
-    "test:research-json": "node tests/js/research-json-file.mjs"
+    "test:research-json": "node tests/js/research-json-file.mjs && node tests/js/workspace-appearance.mjs"
   },
   "devDependencies": {
     "vite": "^7.0.0",
