@@ -3,11 +3,14 @@ import { computed, ref } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { appLinks } from '../navigation.js';
 import Button from '../components/ui/Button.vue';
+import { safeTheme, workspaceContentTheme } from '../lib/workspaceAppearance.js';
 
 const page = usePage();
 const menuOpen = ref(false);
 const installAvailable = ref(false);
 const user = computed(() => page.props.auth?.user ?? null);
+const theme = computed(() => safeTheme(page.props.appearance?.effective));
+const contentTheme = computed(() => workspaceContentTheme(page.component, theme.value));
 const currentPath = computed(() => page.url.split('?')[0]);
 const links = computed(() => appLinks.filter((link) => {
     if (user.value) {
@@ -29,7 +32,7 @@ if (typeof window !== 'undefined') {
 
 <template>
     <button
-        class="menu-toggle"
+        class="menu-toggle" :data-workspace-theme="theme"
         type="button"
         aria-controls="sidebar"
         :aria-expanded="menuOpen"
@@ -41,7 +44,7 @@ if (typeof window !== 'undefined') {
         <span class="sr-only">{{ menuOpen ? 'Закрыть меню' : 'Открыть меню' }}</span>
     </button>
 
-    <aside id="sidebar" class="sidebar" :class="{ 'is-open': menuOpen }">
+    <aside id="sidebar" class="sidebar" :data-workspace-theme="theme" :class="{ 'is-open': menuOpen }">
         <div class="sidebar__brand">ZAMPOLIT73PROJECT</div>
 
         <nav class="sidebar__nav" aria-label="Основная навигация">
@@ -78,7 +81,7 @@ if (typeof window !== 'undefined') {
         </div>
     </aside>
 
-    <main class="content">
+    <main class="content" :data-workspace-theme="contentTheme">
         <Transition name="page" mode="out-in" appear>
             <div :key="page.component" class="page-transition">
                 <slot />
