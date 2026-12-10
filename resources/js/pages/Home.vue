@@ -11,6 +11,7 @@ const personalTheme = computed(() => page.props.appearance?.personal ?? null);
 const quickThemes = [
     { id: 'corporate-light', label: 'Corporate', icon: 'sun' },
     { id: 'executive-dark', label: 'Dark', icon: 'moon' },
+    { id: 'original', label: 'Original', icon: 'original' },
 ];
 function chooseTheme(theme) {
     if (appearance.processing || personalTheme.value === theme) return;
@@ -72,8 +73,11 @@ onUnmounted(() => {
                         <svg v-if="theme.icon === 'sun'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
                         </svg>
-                        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                        <svg v-else-if="theme.icon === 'moon'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
                             <path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z"/>
+                        </svg>
+                        <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="3" width="18" height="18"/><path d="M3 9h18M9 9v12m3-7h6m-6 3h6"/>
                         </svg>
                         {{ theme.label }}
                     </button>
@@ -138,6 +142,6 @@ onUnmounted(() => {
     .home-theme { padding: 10px; }
     .home-theme__actions { width: 100%; }
     .home-theme__actions button { flex: 1 1 100px; padding: 8px; }
-    .home-theme__actions .home-theme__reset { flex-basis: 100%; }
+    .home-theme__actions .home-theme__reset { flex-basis: 100px; }
 }
 </style>

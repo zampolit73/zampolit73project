@@ -157,6 +157,14 @@ try {
     await staff.locator('.content[data-workspace-theme="corporate-light"]').waitFor();
     await staff.reload();
     await staff.locator('.content[data-workspace-theme="corporate-light"]').waitFor();
+    await staff.locator('.home-theme').getByRole('button',{name:'Original',exact:true}).click();
+    await staff.locator('.content[data-workspace-theme="original"]').waitFor();
+    await open(staff,'/projects','.projects-page','original');
+    await open(staff,'/','.home-page','original');
+    await staff.reload();
+    await staff.locator('.content[data-workspace-theme="original"]').waitFor();
+    assert.equal(await staff.locator('.home-theme').getByRole('button',{name:'Original',exact:true}).getAttribute('aria-pressed'),'true');
+    await open(admin,'/','.home-page','executive-dark');
     await staff.locator('.home-theme').getByRole('button',{name:'Как у команды'}).click();
     await staff.locator('.content[data-workspace-theme="executive-navy"]').waitFor();
     await admin.locator('.home-theme').getByRole('button',{name:'Corporate',exact:true}).click();
