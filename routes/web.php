@@ -82,6 +82,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/tests', fn () => Inertia::render('Tests'))->name('tests');
         Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users');
         Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');
+        Route::patch('/admin/users/{user}/greeting', [AdminUserController::class, 'updateGreeting'])->name('admin.users.greeting');
         Route::delete('/admin/users/{user}', [AdminUserController::class, 'destroy'])->name('admin.users.destroy');
         Route::post('/admin/users/{user}/telegram-invite', [AdminTelegramBindingController::class, 'store'])
             ->name('admin.users.telegram-invite.store');
