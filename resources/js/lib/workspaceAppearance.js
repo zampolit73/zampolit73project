@@ -13,6 +13,6 @@ export function safeTheme(value) {
 // adapted and tested. Only shared navigation is themed across the site.
 export function workspaceContentTheme(component, theme) {
     return ['Home', 'Projects', 'WorkspaceAppearance', 'IrlixResearch',
-        'SalesHub/Leads', 'SalesHub/Companies', 'SalesHub/Analytics', 'SalesHub/Import', 'SalesHub/Access'].includes(component)
+        'SalesHub/Leads', 'SalesHub/Companies', 'SalesHub/Analytics', 'SalesHub/Import', 'SalesHub/Access', 'VacancySource'].includes(component)
         ? safeTheme(theme) : 'original';
 }
