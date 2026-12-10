@@ -38,6 +38,26 @@ class AuthenticationTest extends TestCase
         $this->actingAs($user)->get('/tests')->assertForbidden();
     }
 
+    public function test_retired_personal_pages_are_not_available_to_any_role(): void
+    {
+        $paths = ['/projects/pushkin-fairytales', '/projects/reading-diary', '/stas'];
+        foreach ($paths as $path) {
+            $this->get($path)->assertNotFound();
+        }
+
+        foreach (['user', 'admin'] as $role) {
+            $user = User::query()->create([
+                'username' => 'retirement-test-'.$role,
+                'password' => Hash::make('test-password'),
+                'role' => $role,
+            ]);
+            $this->actingAs($user)->get('/projects')->assertOk();
+            foreach ($paths as $path) {
+                $this->get($path)->assertNotFound();
+            }
+        }
+    }
+
     public function test_user_can_login_and_logout(): void
     {
         $user = User::query()->create([

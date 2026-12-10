@@ -38,12 +38,12 @@ function restoreOriginal() {
             <header>
                 <p class="appearance-eyebrow">DESIGN SYSTEM 2.0 / SAFE SHELL</p>
                 <h1>Оформление</h1>
-                <p>Единый сайт и данные. Общая тема для команды и независимая личная тема администратора.</p>
+                <p>Единый сайт и данные. Тема по умолчанию для команды. Каждый сотрудник может выбрать личную светлую или тёмную тему на главной.</p>
             </header>
             <div class="appearance-panels">
                 <form class="appearance-panel" @submit.prevent="saveStaff">
                     <h2>Общая тема сотрудников</h2>
-                    <p>Применяется ко всем обычным пользователям и администраторам без личного выбора.</p>
+                    <p>Применяется ко всем пользователям без личного выбора.</p>
                     <label for="staff-theme">Тема команды</label>
                     <select id="staff-theme" v-model="staff.theme" :disabled="busy">
                         <option v-for="theme in WORKSPACE_THEMES" :key="theme.id" :value="theme.id">{{ theme.name }}</option>
@@ -82,7 +82,7 @@ function restoreOriginal() {
                         </div>
                     </div>
                 </div>
-                <p>Тема применяется к навигации, главной, каталогу и адаптированным рабочим инструментам. Личные художественные проекты, служебные страницы и утилиты сохраняют собственное оформление.</p>
+                <p>Тема применяется к навигации, главной, каталогу и адаптированным рабочим инструментам. Служебные страницы и утилиты сохраняют собственное оформление.</p>
             </section>
         </section>
     </AppLayout>

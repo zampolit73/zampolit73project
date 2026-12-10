@@ -86,8 +86,6 @@ Persistent state всегда должен оставаться вне release-�
 
 1. `/projects/bmp-to-mip`
 2. `/projects/cio-presentations`
-3. `/projects/pushkin-fairytales`
-4. `/projects/reading-diary`
 5. `/projects/kommersant-ranking`
 6. `/projects/vacancy-source`
 
@@ -275,7 +273,6 @@ Production deploy нельзя считать успешным до полног
 
 - `/admin/users`;
 - `/admin/telegram-reader`;
-- `/stas`;
 - `/design-system`;
 - `/tests`.
 
@@ -344,8 +341,6 @@ Authenticated:
 - `GET /projects`
 - `GET /projects/bmp-to-mip`
 - `GET /projects/cio-presentations`
-- `GET /projects/pushkin-fairytales`
-- `GET /projects/reading-diary`
 - `GET /projects/kommersant-ranking`
 - `GET /projects/vacancy-source`
 - Vacancy Source investigation create/status/cancel routes
@@ -366,7 +361,6 @@ Admin-only:
 - `POST /admin/telegram-reader/submit-password`
 - `POST /admin/telegram-reader/select-folder`
 - `POST /admin/telegram-reader/sync`
-- `GET /stas`
 - `GET /design-system`
 - `GET /tests`
 
@@ -694,100 +688,9 @@ Security / traffic:
 
 ---
 
-# 12. Проект №03 — «Сказки Пушкина»
+# 12–13. Архив личных проектов
 
-Route:
-
-`/projects/pushkin-fairytales`
-
-Проект доступен после авторизации.
-
-Основной файл:
-
-- `resources/js/pages/PushkinFairytales.vue`
-
-Решения:
-
-- frontend-only;
-- без БД;
-- без внешних изображений;
-- без third-party visual libraries;
-- animated 3D book;
-- книга открывается и перелистывает страницы;
-- ручная навигация;
-- autoplay;
-- pause/play;
-- CSS-only illustrations / ornaments;
-- cream/black/red база + dark blue night / muted gold;
-- mobile adaptation;
-- `prefers-reduced-motion` отключает тяжёлые motion effects и autoplay.
-
-Тематические spreads:
-
-- золотая рыбка;
-- царь Салтан;
-- мёртвая царевна;
-- золотой петушок;
-- Балда.
-
-Этот проект используется также как ссылка из предустановленной книги в читательском дневнике.
-
----
-
-# 13. Проект №04 — «Читательский дневник»
-
-Route:
-
-`/projects/reading-diary`
-
-Проект доступен после авторизации, но **данные дневника не привязаны к аккаунту**.
-
-Storage:
-
-- browser `localStorage`;
-- key: `zampolit73.reading-diary.v1`.
-
-То есть:
-
-- сервер не получает записи дневника;
-- БД для дневника нет;
-- разные браузеры/устройства автоматически не синхронизируются;
-- два пользователя в одном и том же browser profile фактически увидят один и тот же localStorage state.
-
-Основной файл:
-
-- `resources/js/pages/ReadingDiary.vue`
-
-UI:
-
-- деревянная книжная полка;
-- интерактивные корешки;
-- карточка выбранной книги;
-- 1–5 stars;
-- дата прочтения;
-- заметка;
-- добавление собственной книги;
-- удаление пользовательской книги;
-- статистика total/rated/average.
-
-Предустановленная книга:
-
-- **Сказки Пушкина**
-- Александр Пушкин
-- starter entry
-- не удаляется
-- изначально без оценки
-- изначально без даты
-- изначально без личной заметки
-- содержит переход в `/projects/pushkin-fairytales`.
-
-Важно: не придумывать пользователю оценку за него.
-
-Docs:
-
-- `docs/READING_DIARY.md`
-
----
+Проекты №03 и №04 удалены из текущего сайта; история исходного кода сохранена в Git. Локальные записи дневника не удаляются из браузеров принудительно.
 
 # 14. Проект №05 — «Рейтинг Коммерсанта»
 

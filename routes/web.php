@@ -23,10 +23,9 @@ Route::middleware('guest')->group(function () {
 Route::get('/', fn () => Inertia::render('Home'))->name('home');
 
 Route::middleware('auth')->group(function () {
+    Route::patch('/appearance/personal', [\App\Http\Controllers\PersonalAppearanceController::class, 'update'])->name('appearance.personal');
     Route::get('/projects', fn () => Inertia::render('Projects'))->name('projects');
     Route::get('/projects/bmp-to-mip', fn () => Inertia::render('BmpToMip'))->name('projects.bmp-to-mip');
-    Route::get('/projects/pushkin-fairytales', fn () => Inertia::render('PushkinFairytales'))->name('projects.pushkin-fairytales');
-    Route::get('/projects/reading-diary', fn () => Inertia::render('ReadingDiary'))->name('projects.reading-diary');
     Route::get('/projects/cio-presentations', [CioPresentationController::class, 'index'])
         ->name('projects.cio-presentations');
     Route::get('/projects/kommersant-ranking', [KommersantRankingController::class, 'index'])
@@ -77,7 +76,6 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::middleware(EnsureUserIsAdmin::class)->group(function () {
-        Route::get('/stas', fn () => Inertia::render('Stas'))->name('stas');
         Route::get('/design-system', fn () => Inertia::render('DesignSystem'))->name('design-system');
         Route::get('/tests', fn () => Inertia::render('Tests'))->name('tests');
         Route::get('/admin/appearance', [\App\Http\Controllers\Admin\WorkspaceAppearanceController::class, 'index'])->name('admin.appearance');

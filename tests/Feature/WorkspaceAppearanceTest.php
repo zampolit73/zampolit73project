@@ -34,7 +34,7 @@ class WorkspaceAppearanceTest extends TestCase
         $this->assertDatabaseHas('workspace_appearance', ['id' => 1, 'staff_theme' => 'corporate-light']);
 
         $this->actingAs($manager)->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->where('appearance.effective', 'corporate-light')->missing('appearance.personal'));
+            ->where('appearance.effective', 'corporate-light')->where('appearance.personal', null));
         $this->actingAs($admin->fresh())->get('/projects')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('appearance.effective', 'executive-dark'));
         $this->from('/admin/appearance')->patch('/admin/appearance/staff', ['theme' => 'executive-navy'])->assertRedirect('/admin/appearance');
@@ -48,6 +48,33 @@ class WorkspaceAppearanceTest extends TestCase
         $this->assertNull($admin->fresh()->personal_theme);
         $this->actingAs($admin->fresh())->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('appearance.effective', 'executive-navy'));
+    }
+
+    public function test_quick_switch_is_self_only_and_supports_reset(): void
+    {
+        $admin = $this->account('owner', 'admin');
+        $manager = $this->account('manager');
+        $colleague = $this->account('colleague');
+        $this->patch('/appearance/personal', ['theme' => 'executive-dark'])->assertRedirect('/login');
+        $this->actingAs($manager)->from('/')->patch('/appearance/personal', [
+            'theme' => 'executive-dark', 'user_id' => $colleague->id,
+        ])->assertRedirect('/');
+        $this->assertSame('executive-dark', $manager->fresh()->personal_theme);
+        $this->assertNull($colleague->fresh()->personal_theme);
+        $this->assertNull($admin->fresh()->personal_theme);
+        $this->assertDatabaseHas('workspace_appearance', ['id' => 1, 'staff_theme' => 'corporate-light']);
+        $this->actingAs($manager->fresh())->get('/projects')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('appearance.effective', 'executive-dark')->where('appearance.personal', 'executive-dark')->missing('appearance.staff'));
+        $this->actingAs($colleague)->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('appearance.effective', 'corporate-light'));
+        $this->actingAs($manager)->from('/')->patch('/appearance/personal', ['theme' => 'executive-navy'])->assertSessionHasErrors('theme');
+        $this->assertSame('executive-dark', $manager->fresh()->personal_theme);
+        $this->from('/')->patch('/appearance/personal', ['theme' => 'corporate-light'])->assertRedirect('/');
+        $this->assertSame('corporate-light', $manager->fresh()->personal_theme);
+        $this->from('/')->patch('/appearance/personal', ['theme' => null])->assertRedirect('/');
+        $this->assertNull($manager->fresh()->personal_theme);
+        $this->actingAs($admin)->from('/')->patch('/appearance/personal', ['theme' => 'executive-dark'])->assertRedirect('/');
+        $this->assertSame('executive-dark', $admin->fresh()->personal_theme);
     }
 
     public function test_permissions_invalid_theme_and_original_fallback(): void
@@ -68,7 +95,8 @@ class WorkspaceAppearanceTest extends TestCase
 
         DB::table('users')->where('id', $manager->id)->update(['personal_theme' => 'executive-dark']);
         $this->actingAs($manager->fresh())->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->where('appearance.effective', 'corporate-light'));
+            ->where('appearance.effective', 'executive-dark'));
+        DB::table('users')->where('id', $manager->id)->update(['personal_theme' => 'original']);
         DB::table('workspace_appearance')->where('id', 1)->update(['staff_theme' => 'invalid']);
         $this->actingAs($manager->fresh())->get('/')->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('appearance.effective', 'original'));

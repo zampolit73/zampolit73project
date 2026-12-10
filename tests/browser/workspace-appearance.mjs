@@ -148,6 +148,33 @@ try {
     await saveTheme(admin,'staff','executive-navy');
     await open(staff,'/','.home-page','executive-navy');
     await open(admin,'/','.home-page','executive-dark');
+    await staff.locator('.home-theme').getByRole('button',{name:'Dark',exact:true}).click();
+    await staff.locator('.content[data-workspace-theme="executive-dark"]').waitFor();
+    await open(staff,'/projects','.projects-page','executive-dark');
+    await open(admin,'/','.home-page','executive-dark');
+    await open(staff,'/','.home-page','executive-dark');
+    await staff.locator('.home-theme').getByRole('button',{name:'Corporate',exact:true}).click();
+    await staff.locator('.content[data-workspace-theme="corporate-light"]').waitFor();
+    await staff.reload();
+    await staff.locator('.content[data-workspace-theme="corporate-light"]').waitFor();
+    await staff.locator('.home-theme').getByRole('button',{name:'Как у команды'}).click();
+    await staff.locator('.content[data-workspace-theme="executive-navy"]').waitFor();
+    await admin.locator('.home-theme').getByRole('button',{name:'Corporate',exact:true}).click();
+    await admin.locator('.content[data-workspace-theme="corporate-light"]').waitFor();
+    await open(staff,'/','.home-page','executive-navy');
+    await admin.locator('.home-theme').getByRole('button',{name:'Dark',exact:true}).click();
+    await admin.locator('.content[data-workspace-theme="executive-dark"]').waitFor();
+    console.log('PASS homepage quick theme switch, persistence, reset and isolation');
+    const retiredPaths = ['/projects/pushkin-fairytales', '/projects/reading-diary', '/stas'];
+    for (const [browserPage, theme] of [[admin,'executive-dark'],[staff,'executive-navy']]) {
+        await open(browserPage,'/projects','.projects-page',theme);
+        for (const path of retiredPaths) {
+            assert.equal(await browserPage.locator('a[href="'+path+'"]').count(),0,'retired link: '+path);
+            const response=await browserPage.request.get(base+path);
+            assert.equal(response.status(),404,'retired route: '+path);
+        }
+    }
+    console.log('PASS retired personal projects absent from menu, catalog and routes');
     const denied=await staff.goto(base+'/admin/appearance');
     assert.equal(denied.status(),403);
     assert.deepEqual(errors,[],'browser JavaScript errors');
