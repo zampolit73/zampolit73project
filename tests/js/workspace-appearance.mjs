@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { WORKSPACE_THEMES, safeTheme, workspaceContentTheme } from '../../resources/js/lib/workspaceAppearance.js';
 
-assert.equal(WORKSPACE_THEMES.length, 4);
+assert.equal(WORKSPACE_THEMES.length, 5);
 for (const { id } of WORKSPACE_THEMES) {
     assert.equal(safeTheme(id), id);
     for (const page of ['Home', 'Projects', 'WorkspaceAppearance', 'IrlixResearch',
