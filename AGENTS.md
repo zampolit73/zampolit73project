@@ -82,7 +82,7 @@ User-facing access model:
 - user: home plus `/projects` and full project functionality;
 - admin: the same project functionality plus site-administration pages/actions.
 
-`/stas`, `/design-system` and `/tests` are admin-only.
+`/design-system` and `/tests` are admin-only.
 CIO presentation source management/scanning and mutation endpoints are available to every authenticated user.
 Push API requires authentication.
 
