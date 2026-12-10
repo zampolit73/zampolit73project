@@ -1,4 +1,6 @@
 /* No :root/body theme overrides. Only elements explicitly opted in by the layout. */
+/* Extra admin navigation must remain reachable even in the original theme. */
+.sidebar[data-workspace-theme] { overflow-y: auto; }
 [data-workspace-theme="original"] {
     --ws-bg: #f0e8d5; --ws-surface: #f7efdc; --ws-ink: #111111;
     --ws-muted: #4a443b; --ws-line: #111111; --ws-accent: #c90f18;
