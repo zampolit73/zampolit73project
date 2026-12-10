@@ -1,4 +1,4 @@
-const CACHE = 'zampolit73-shell-v2';
+const CACHE = 'zampolit73-shell-v3';
 const OFFLINE = '/offline.html';
 const SHELL = ['/', '/login', OFFLINE];
 
