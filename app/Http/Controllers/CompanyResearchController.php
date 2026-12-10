@@ -100,6 +100,38 @@ class CompanyResearchController extends Controller
         ]);
     }
 
+    /** Download only the public, versioned template and instructions, never research data. */
+    public function analystKit(): \Symfony\Component\HttpFoundation\BinaryFileResponse
+    {
+        $files = [
+            'IRLIX_ANALYST_EXPORT_PROMPT.md',
+            'IRLIX_COMPANY_REPORT_SCHEMA.json',
+            'IRLIX_COMPANY_REPORT_EXAMPLE.json',
+        ];
+        $path = tempnam(sys_get_temp_dir(), 'irlix-kit-');
+        abort_if($path === false, 500, 'Не удалось подготовить комплект.');
+        $zip = new ZipArchive();
+        try {
+            if ($zip->open($path, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
+                abort(500, 'Не удалось создать ZIP.');
+            }
+            foreach ($files as $name) {
+                if (!$zip->addFile(base_path('docs/'.$name), $name)) {
+                    $zip->close();
+                    abort(500, 'Не удалось добавить файл комплекта.');
+                }
+            }
+            abort_unless($zip->close(), 500, 'Не удалось завершить ZIP.');
+            return response()->download($path, 'IRLIX-Analyst-Kit-v1.zip', [
+                'Content-Type' => 'application/zip',
+                'Cache-Control' => 'no-store, private',
+            ])->deleteFileAfterSend(true);
+        } catch (\Throwable $exception) {
+            @unlink($path);
+            throw $exception;
+        }
+    }
+
     public function store(Request $request, CompanyResearchImportService $imports, CompanyResearchJsonRepairService $repairer): RedirectResponse
     {
         $request->validate([
@@ -118,7 +150,11 @@ class CompanyResearchController extends Controller
             throw ValidationException::withMessages(['report_file' => 'Не удалось прочитать файл.']);
         }
 
-        $normalized = $repairer->repair($bytes)['report'];
+        $repair = $repairer->repair($bytes);
+        if ($repair['alternative']) {
+            throw ValidationException::withMessages(['report_file' => 'Распознан альтернативный формат. Сначала нажми «Проверить и исправить JSON», проверь предупреждения и сохрани исправленный файл.']);
+        }
+        $normalized = $repair['report'];
         $saved = $imports->save($normalized, $request->user()->id, $request->boolean('replace_existing'));
 
         return redirect()->route('projects.irlix-sales.research')
@@ -187,7 +223,11 @@ class CompanyResearchController extends Controller
                 }
 
                 try {
-                    $report = $repairer->repair($bytes)['report'];
+                    $repair = $repairer->repair($bytes);
+                    if ($repair['alternative']) {
+                        throw ValidationException::withMessages(['report_file' => 'Альтернативный формат: сначала проверь файл отдельно, скачай исправленный JSON и замени его в ZIP.']);
+                    }
+                    $report = $repair['report'];
                 } catch (ValidationException $exception) {
                     $detail = collect($exception->errors())->flatten()->first() ?: 'неверный формат';
                     throw ValidationException::withMessages(['archive' => $name.': '.$detail]);

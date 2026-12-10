@@ -4,6 +4,18 @@ import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import AppLayout from '../layouts/AppLayout.vue';
 import { isResearchJsonFile } from '../lib/researchJsonFile.js';
 
+import analystPrompt from '../../../docs/IRLIX_ANALYST_EXPORT_PROMPT.md?raw';
+
+const promptCopyStatus = ref('');
+async function copyAnalystPrompt() {
+    try {
+        await navigator.clipboard.writeText(analystPrompt);
+        promptCopyStatus.value = 'Промт скопирован.';
+    } catch {
+        promptCopyStatus.value = 'Не удалось скопировать автоматически. Выдели текст промта вручную.';
+    }
+}
+
 const props = defineProps({
     reports: { type: Array, required: true },
     importResult: { type: Object, default: null },
@@ -83,7 +95,7 @@ async function inspectFile(event) {
             || typeof data.researched_at !== 'string'
             || !Array.isArray(data.evidence)
             || !data.outstaff_demand?.assessment) {
-            throw new Error('Необходим формат IRLIX Intelligence версии 1.');
+            throw new Error('Формат отличается от IRLIX Intelligence v1. Нажми «Проверить и исправить JSON»: система распознает известные структуры и покажет, что требует ручной проверки.');
         }
         preview.value = data;
     } catch (error) {
@@ -276,6 +288,20 @@ function formattedDate(date) {
                     <a href="https://github.com/zampolit73/zampolit73project/blob/main/docs/IRLIX_COMPANY_REPORT_EXAMPLE.json" target="_blank" rel="noopener noreferrer">Пример JSON ↗</a>
                 </div>
 
+                <div class="research-import-form">
+                    <h3>Комплект аналитика для любого ChatGPT</h3>
+                    <p class="research-import-note">Скачай ZIP, распакуй и приложи шаблон и схему к новому чату. Используй промт ниже. GitHub и специальные навыки не нужны.</p>
+                    <div class="research-repair-tools">
+                        <a class="research-repair-download" href="/projects/irlix-sales/research/analyst-kit">↓ СКАЧАТЬ КОМПЛЕКТ АНАЛИТИКА (ZIP)</a>
+                        <button type="button" class="research-repair-download" @click="copyAnalystPrompt">СКОПИРОВАТЬ УНИВЕРСАЛЬНЫЙ ПРОМТ</button>
+                    </div>
+                    <p v-if="promptCopyStatus" role="status">{{ promptCopyStatus }}</p>
+                    <details>
+                        <summary>Показать текст промта</summary>
+                        <textarea readonly :value="analystPrompt" rows="8" aria-label="Универсальный промт аналитика" style="width:100%;max-width:100%;box-sizing:border-box;resize:vertical"></textarea>
+                    </details>
+                </div>
+
                 <p v-if="importResult" class="research-import-result" role="status">
                     {{ importResult.changed ? 'Сохранено' : 'Без изменений' }}:
                     <b>{{ importResult.company }}</b>, версия {{ importResult.revision }}. Данные в SQLite, без публикации в GitHub.
@@ -293,7 +319,7 @@ function formattedDate(date) {
                     <label for="research-import-archive">ПАКЕТНЫЙ ИМПОРТ / ZIP (ДО 20 JSON)</label>
                     <p class="research-import-note">
                         Загрузи один ZIP с отдельными файлами .json. Система проверит и исправит известные
-                        названия полей. Если хотя бы один отчёт некорректен, ни одна компания из пакета не изменится.
+                        названия полей. Альтернативную структуру сначала проверь отдельно и замени файлом после исправления. Если хотя бы один отчёт некорректен, ни одна компания из пакета не изменится.
                     </p>
                     <input id="research-import-archive" ref="archiveInput" type="file"
                         accept=".zip,application/zip,application/x-zip-compressed" @change="inspectArchive">
@@ -325,7 +351,7 @@ function formattedDate(date) {
                         <button type="button" class="research-import-submit research-repair-button" :disabled="repairBusy || upload.processing" @click="repairJson">
                             {{ repairBusy ? 'ПРОВЕРЯЕМ ФАЙЛ…' : '✓ ПРОВЕРИТЬ И ИСПРАВИТЬ JSON' }}
                         </button>
-                        <p class="research-import-note">Проверка безопасна: ничего не сохраняет в базе. Исправляет известные названия полей, не придумывает источники или факты.</p>
+                        <p class="research-import-note">Проверка безопасна: ничего не сохраняет в базе. Исправляет известные поля и распознаваемые альтернативные структуры, не придумывает источники или факты. Неизвестные поля сверяй с исходником.</p>
                     </div>
                     <p v-if="repairError" class="research-import-error" role="alert">{{ repairError }}</p>
                     <div v-if="repairMessage" class="research-repair-result" role="status">

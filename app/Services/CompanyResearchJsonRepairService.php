@@ -29,6 +29,11 @@ class CompanyResearchJsonRepairService
         $changes = [];
         $warnings = [];
 
+        $alternative = CompanyResearchAlternativeAdapter::matches($document);
+        if ($alternative) {
+            $document = (new CompanyResearchAlternativeAdapter)->convert($document, $changes, $warnings);
+        }
+
         // Work on the actual arrays, not temporary null-coalescing copies.
         foreach (['evidence', 'tenders', 'projects', 'buying_signals', 'financials', 'contractors', 'sales_plan'] as $section) {
             if (! array_key_exists($section, $document)) {
@@ -205,7 +210,7 @@ class CompanyResearchJsonRepairService
         ];
         $this->warnExtras($document, $known, 'report', $warnings);
 
-        return ['report' => $report, 'changes' => $changes, 'warnings' => $warnings];
+        return ['report' => $report, 'changes' => $changes, 'warnings' => $warnings, 'alternative' => $alternative];
     }
 
     private function alias(array &$row, string $from, string $to, string $path, array &$changes): void

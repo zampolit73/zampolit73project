@@ -319,4 +319,118 @@ class CompanyResearchImportTest extends TestCase
         $this->assertDatabaseCount('company_research_imports', 0);
     }
 
+
+    private function alternativePayload(): array
+    {
+        return [
+            'schema_version' => 'IRLIX Intelligence v1',
+            'schema_compatibility' => ['status' => 'provisional'],
+            'research_metadata' => ['research_date' => '2026-10-23'],
+            'company_identity' => [
+                'selected_entity' => [
+                    'legal_name' => 'Тестовая компания',
+                    'inn' => '7707083893',
+                    'website' => 'https://example.org',
+                    'email' => 'info@example.org',
+                    'identity_sources' => ['https://example.org/legal'],
+                ],
+                'disambiguation' => ['note' => 'Другое юрлицо не исследовано.'],
+            ],
+            'commercial_profile' => [
+                'core_product' => 'Test product',
+                'customer_cases_publicly_named' => [['name' => 'Тест-кейс', 'case' => 'Интеграция', 'source' => 'https://example.org/project']],
+            ],
+            'technology_stack' => ['confirmed' => ['Go'], 'not_confirmed' => ['Kafka']],
+            'demand_signals' => [
+                'direct_evidence_of_buying_it_outstaffing' => ['status' => 'not_found', 'details' => 'Прямых доказательств нет.'],
+                'indirect_signals' => [['signal' => 'Вакансия', 'evidence' => 'Найм', 'source' => 'https://example.org/jobs']],
+            ],
+            'procurement_and_vendor_entry' => ['public_it_tenders_found' => [], 'vendor_channels' => []],
+            'vendors_and_partners' => ['identified_it_outstaffing_vendors' => [], 'identified_external_software_development_vendors' => []],
+            'decision_makers' => [
+                ['name' => 'Тестовый руководитель', 'role' => 'CEO', 'priority' => 1, 'source' => 'https://example.org/legal'],
+                ['name' => null, 'role' => 'CTO', 'public_contact_route' => 'Уточнить'],
+            ],
+            'financials' => ['year' => 2025, 'revenue_rub' => 1000000, 'net_profit_rub' => 100000, 'source' => 'https://example.org/finance'],
+            'sales_assessment' => ['outstaffing_purchase_likelihood' => 'medium', 'recommended_entry_offer' => ['QA']],
+            'outreach_strategy' => ['primary_route' => 'Уточнить потребность'],
+            'research_gaps' => ['Нет подтверждения закупок'],
+            'sources' => [['title' => 'Реквизиты', 'url' => 'https://example.org/legal', 'type' => 'primary']],
+        ];
+    }
+
+    public function test_alternative_research_can_be_repaired_and_reviewed_without_inventing_evidence(): void
+    {
+        $this->actingAs($this->user());
+        $response = $this->postJson('/projects/irlix-sales/research/repair', $this->upload($this->alternativePayload()))
+            ->assertOk()
+            ->assertJsonPath('alternative', true)
+            ->assertJsonPath('report.schema_version', 1)
+            ->assertJsonPath('report.id', 'inn-7707083893')
+            ->assertJsonPath('report.researched_at', '2026-10-23T00:00:00Z')
+            ->assertJsonPath('report.outstaff_demand.assessment', 'no_evidence')
+            ->assertJsonPath('report.financials.0.profit_rub', 100000)
+            ->assertJsonPath('report.buying_signals.0.evidence_level', 'C')
+            ->assertJsonPath('report.decision_makers.0.role_status', 'needs_verification')
+            ->assertJsonCount(1, 'report.decision_makers')
+            ->assertJsonPath('report.technologies.0', 'Go')
+            ->assertJsonPath('report.projects.0.name', 'Тест-кейс');
+        $this->assertNotEmpty($response->json('warnings'));
+        $this->assertDatabaseCount('company_research_imports', 0);
+
+        $this->post('/projects/irlix-sales/research/import', $this->upload($response->json('report')))
+            ->assertRedirect('/projects/irlix-sales/research');
+        $this->assertDatabaseCount('company_research_imports', 1);
+    }
+
+    public function test_raw_alternative_report_requires_review_and_cannot_bypass_via_zip(): void
+    {
+        $this->actingAs($this->user());
+        $this->from('/projects/irlix-sales/research')
+            ->post('/projects/irlix-sales/research/import', $this->upload($this->alternativePayload()))
+            ->assertSessionHasErrors('report_file');
+        $this->from('/projects/irlix-sales/research')
+            ->post('/projects/irlix-sales/research/import-archive', [
+                'archive' => $this->archive(['alternative.json' => $this->alternativePayload()]),
+                'reviewed' => '1',
+            ])->assertSessionHasErrors('archive');
+        $this->assertDatabaseCount('company_research_imports', 0);
+    }
+
+    public function test_alternative_repair_rejects_mixed_layout_and_unsafe_sources(): void
+    {
+        $this->actingAs($this->user());
+        $payload = $this->alternativePayload();
+        $payload['company'] = ['name' => 'Другая организация'];
+        $this->postJson('/projects/irlix-sales/research/repair', $this->upload($payload))
+            ->assertUnprocessable()->assertJsonValidationErrors('report_file');
+
+        $payload = $this->alternativePayload();
+        $payload['sources'][0]['url'] = 'javascript:alert(1)';
+        $this->postJson('/projects/irlix-sales/research/repair', $this->upload($payload))
+            ->assertUnprocessable()->assertJsonValidationErrors('report_file');
+        $this->assertDatabaseCount('company_research_imports', 0);
+    }
+
+    public function test_analyst_kit_is_available_only_to_authenticated_users(): void
+    {
+        $url = '/projects/irlix-sales/research/analyst-kit';
+        $this->get($url)->assertRedirect('/login');
+        $response = $this->actingAs($this->user())->get($url)
+            ->assertOk()->assertDownload('IRLIX-Analyst-Kit-v1.zip');
+        $path = $response->baseResponse->getFile()->getPathname();
+        $zip = new \ZipArchive();
+        try {
+            $this->assertTrue($zip->open($path));
+            $this->assertSame(3, $zip->numFiles);
+            $this->assertNotFalse($zip->getFromName('IRLIX_ANALYST_EXPORT_PROMPT.md'));
+            $schema = json_decode($zip->getFromName('IRLIX_COMPANY_REPORT_SCHEMA.json'), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame(1, $schema['properties']['schema_version']['const']);
+            $this->assertNotFalse($zip->getFromName('IRLIX_COMPANY_REPORT_EXAMPLE.json'));
+            $zip->close();
+        } finally {
+            @unlink($path);
+        }
+    }
+
 }
