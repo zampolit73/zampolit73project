@@ -48,6 +48,10 @@ async function open(page,path,selector,theme) {
     await page.locator('.content[data-workspace-theme="'+theme+'"]').waitFor();
     await page.locator('.sidebar[data-workspace-theme="'+theme+'"]').waitFor({state:'attached'});
     await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => {
+        const el = document.querySelector('.content > .page-transition');
+        return el && !el.classList.contains('page-enter-active') && !el.classList.contains('page-enter-from') && Number(getComputedStyle(el).opacity) >= 0.99;
+    });
 }
 async function saveTheme(page, kind, theme) {
     await page.goto(base+'/admin/appearance');
