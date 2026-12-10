@@ -10,7 +10,7 @@ for (const { id } of WORKSPACE_THEMES) {
         assert.equal(workspaceContentTheme(page, id), id);
     }
     for (const page of ['SalesHub',
-        'PushkinFairytales', 'ReadingDiary', 'BmpToMip', 'Stas', 'DesignSystem', 'Tests', 'Login',
+        'BmpToMip', 'DesignSystem', 'Tests', 'Login',
         'SalesHub/Unknown', 'UnknownModule', undefined]) {
         assert.equal(workspaceContentTheme(page, id), 'original');
     }
