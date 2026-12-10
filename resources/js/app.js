@@ -12,5 +12,6 @@ import '../css/workspace-research.css';
 import '../css/workspace-sales-hub.css';
 import '../css/workspace-vacancy.css';
 import '../css/workspace-kommersant.css';
+import '../css/workspace-remaining.css';
 import './pwa.js';
 import './inertia-app.js';
