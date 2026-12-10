@@ -148,6 +148,16 @@ try {
     await saveTheme(admin,'staff','executive-navy');
     await open(staff,'/','.home-page','executive-navy');
     await open(admin,'/','.home-page','executive-dark');
+    const retiredPaths = ['/projects/pushkin-fairytales', '/projects/reading-diary', '/stas'];
+    for (const [browserPage, theme] of [[admin,'executive-dark'],[staff,'executive-navy']]) {
+        await open(browserPage,'/projects','.projects-page',theme);
+        for (const path of retiredPaths) {
+            assert.equal(await browserPage.locator('a[href="'+path+'"]').count(),0,'retired link: '+path);
+            const response=await browserPage.request.get(base+path);
+            assert.equal(response.status(),404,'retired route: '+path);
+        }
+    }
+    console.log('PASS retired personal projects absent from menu, catalog and routes');
     const denied=await staff.goto(base+'/admin/appearance');
     assert.equal(denied.status(),403);
     assert.deepEqual(errors,[],'browser JavaScript errors');
