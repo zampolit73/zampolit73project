@@ -12,6 +12,6 @@ export function safeTheme(value) {
 // Deny-by-default: module interiors keep their original CSS until explicitly
 // adapted and tested. Only shared navigation is themed across the site.
 export function workspaceContentTheme(component, theme) {
-    return ['Home', 'Projects', 'WorkspaceAppearance'].includes(component)
+    return ['Home', 'Projects', 'WorkspaceAppearance', 'IrlixResearch'].includes(component)
         ? safeTheme(theme) : 'original';
 }
