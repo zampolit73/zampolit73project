@@ -3,6 +3,7 @@ export const WORKSPACE_THEMES = [
     { id: 'executive-navy', name: 'Executive Navy', description: 'Тёмно-синяя навигация, светлая рабочая область' },
     { id: 'executive-dark', name: 'Executive Dark', description: 'Тёмное рабочее пространство' },
     { id: 'original', name: 'Original Zampolit', description: 'Исходный авторский стиль' },
+    { id: 'new-year', name: 'New Year', description: 'Зимний деловой стиль с золотыми акцентами' },
 ];
 
 export function safeTheme(value) {

@@ -14,7 +14,7 @@
     color: var(--ws-ink);
     min-width: 0;
 }
-.content[data-workspace-theme="executive-dark"] .saleshub {
+.content:is([data-workspace-theme="executive-dark"],[data-workspace-theme="new-year"]) .saleshub {
     --hub-success-bg: #1e3b31;
     --hub-success-ink: #a0e5b5;
     --hub-success-line: #507c62;

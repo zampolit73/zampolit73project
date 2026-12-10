@@ -10,7 +10,7 @@
     color: var(--ws-ink);
     min-width: 0;
 }
-.content[data-workspace-theme="executive-dark"] .vacancy-source-page {
+.content:is([data-workspace-theme="executive-dark"],[data-workspace-theme="new-year"]) .vacancy-source-page {
     --vacancy-success-bg: #1e3b31;
     --vacancy-success-ink: #a0e5b5;
     --vacancy-danger-bg: #42252b;

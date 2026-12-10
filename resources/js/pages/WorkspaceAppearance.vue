@@ -36,9 +36,9 @@ function restoreOriginal() {
         <Head title="Оформление" />
         <section class="appearance-settings">
             <header>
-                <p class="appearance-eyebrow">DESIGN SYSTEM 2.0 / SAFE SHELL</p>
+                <p class="appearance-eyebrow">DESIGN SYSTEM 2.1 / SAFE SHELL</p>
                 <h1>Оформление</h1>
-                <p>Единый сайт и данные. Тема по умолчанию для команды. Каждый сотрудник может выбрать личную светлую, тёмную или оригинальную тему на главной.</p>
+                <p>Единый сайт и данные. Тема по умолчанию для команды. Каждый сотрудник может выбрать личную светлую, тёмную, оригинальную или новогоднюю тему на главной.</p>
             </header>
             <div class="appearance-panels">
                 <form class="appearance-panel" @submit.prevent="saveStaff">
