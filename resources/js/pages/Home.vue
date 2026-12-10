@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import AppLayout from '../layouts/AppLayout.vue';
+import { newYearCountdown } from '../lib/newYearCountdown.js';
 
 const page = usePage();
 const user = computed(() => page.props.auth?.user ?? null);
@@ -37,12 +38,12 @@ function chooseTheme(theme) {
 const greetingName = computed(() => user.value?.greeting_name?.trim() || '');
 const greetingScale = computed(() => `${Math.min(16, 112 / Math.max(1, [...greetingName.value].length))}vw`);
 const now = ref(new Date());
+const countdown = computed(() => newYearCountdown(now.value));
 let timer = null;
 
 const clocks = [
     { label: 'Москва', zone: 'Europe/Moscow', number: '01' },
     { label: 'Ульяновск', zone: 'Europe/Ulyanovsk', number: '02' },
-    { label: 'Берлин', zone: 'Europe/Berlin', number: '03' },
 ];
 
 const formatTime = (zone) => new Intl.DateTimeFormat('ru-RU', {
@@ -150,11 +151,19 @@ onUnmounted(() => {
                 <Link v-if="!user" href="/login" class="home-card__login">Войти</Link>
             </section>
 
-            <section class="home-status home-clocks" aria-label="Мировое время">
+            <section class="home-status home-clocks" aria-label="Время и отсчёт до Нового года">
                 <article v-for="clock in clocks" :key="clock.zone" class="home-status__card home-clock">
                     <p class="home-status__label">{{ clock.number }} / {{ clock.label }}</p>
                     <time class="home-status__value home-clock__time">{{ formatTime(clock.zone) }}</time>
                     <p class="home-status__meta">{{ formatDate(clock.zone) }}</p>
+                </article>
+                <article class="home-status__card home-clock home-clock--countdown">
+                    <p class="home-status__label">03 / До Нового года</p>
+                    <div class="home-status__value home-clock__time countdown-value" role="timer" aria-live="off">
+                        <span class="countdown-days">{{ countdown.days }} дн.</span>
+                        <span class="countdown-hms">{{ countdown.hours }}:{{ countdown.minutes }}:{{ countdown.seconds }}</span>
+                    </div>
+                    <p class="home-status__meta">01.01.{{ countdown.year }} · Ульяновск</p>
                 </article>
             </section>
         </main>
@@ -206,4 +215,9 @@ onUnmounted(() => {
     .winter-snow { display: none; }
     .winter-art--animated .winter-garland circle { animation: none; }
 }
+
+.home-clock--countdown { min-width: 0; }
+.home-page .home-clock--countdown .countdown-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; font-size: clamp(19px, 2.1vw, 30px); line-height: 1.15; letter-spacing: 0; }
+.countdown-days, .countdown-hms { white-space: nowrap; }
+.home-clock--countdown .home-status__meta { overflow-wrap: anywhere; }
 </style>
