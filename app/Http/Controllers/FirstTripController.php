@@ -74,7 +74,7 @@ HTML, 401);
     {
         $record = $this->readRelease();
         $password = $request->input('password');
-        if ($record === null || !is_string($password) || strlen($password) < 16 || strlen($password) > 64
+        if ($record === null || !is_string($password) || strlen($password) < 7 || strlen($password) > 64
             || !password_verify($password, $record['password_hash'])) {
             $request->session()->forget('first_trip.family');
             return $this->privateResponse('Неверный пароль. <a href="/pervaya-poezdka">Попробовать снова</a>', 401);
@@ -106,7 +106,7 @@ HTML, 401);
 <form method="post" action="{$action}" enctype="multipart/form-data">
 <input type="hidden" name="_token" value="{$token}">
 <label>Файл каталога <input type="file" name="catalog" accept=".html,text/html" required></label>
-<label>Семейный пароль (16–64 ASCII-символа) <input type="password" name="password" minlength="16" maxlength="64" autocomplete="off" required></label>
+<label>Семейный пароль (7–64 ASCII-символа) <input type="password" name="password" minlength="7" maxlength="64" autocomplete="off" required></label>
 <button type="submit">Установить / обновить каталог</button></form>
 <p><a href="{$url}">Открыть семейный каталог</a></p></html>
 HTML);
@@ -117,8 +117,8 @@ HTML);
         $file = $request->file('catalog');
         $password = $request->input('password');
         if (!$file instanceof \Illuminate\Http\UploadedFile || !$file->isValid() || $file->getSize() > 4 * 1024 * 1024
-            || !is_string($password) || !preg_match('/\A[\x21-\x7e]{16,64}\z/D', $password)) {
-            return $this->privateResponse('Проверьте файл и пароль (16–64 печатных ASCII-символа без пробелов).', 422);
+            || !is_string($password) || !preg_match('/\A[\x21-\x7e]{7,64}\z/D', $password)) {
+            return $this->privateResponse('Проверьте файл и пароль (7–64 печатных ASCII-символа без пробелов).', 422);
         }
         $html = file_get_contents($file->getRealPath());
         $expected = config('first-trip.sha256', self::RELEASE_SHA256);
