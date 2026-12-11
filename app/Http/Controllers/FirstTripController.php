@@ -106,10 +106,11 @@ HTML, 401);
 <p>Каталог перезагружать не нужно. После смены потребуется повторный вход на всех устройствах.</p>
 <form method="post" action="{$change}">
 <input type="hidden" name="_token" value="{$token}">
-<label>Действующий семейный пароль <input type="password" name="current_password" maxlength="64" autocomplete="current-password" required></label>
+<label>Пароль администратора «Замполит73» <input type="password" name="current_password" autocomplete="current-password" required></label>
+<p>Старый семейный пароль не нужен. Новый пароль заменит его и закроет старые семейные сеансы.</p>
 <label>Новый пароль (7–64 ASCII-символа без пробелов) <input type="password" name="new_password" minlength="7" maxlength="64" autocomplete="new-password" required></label>
 <label>Повторите новый пароль <input type="password" name="new_password_confirmation" minlength="7" maxlength="64" autocomplete="new-password" required></label>
-<button type="submit">Сменить пароль</button></form>
+<button type="submit">Сбросить семейный пароль</button></form>
 FORM;
         }
         return $this->privateResponse(<<<HTML
@@ -179,7 +180,7 @@ HTML);
         $current = $request->input('current_password');
         $new = $request->input('new_password');
         $confirmation = $request->input('new_password_confirmation');
-        if (!is_string($current) || strlen($current) > 64
+        if (!is_string($current) || $current === '' || strlen($current) > 1024
             || !is_string($new) || !preg_match('/\A[\x21-\x7e]{7,64}\z/D', $new)
             || !is_string($confirmation) || !hash_equals($new, $confirmation)) {
             return $this->privateResponse('Проверьте новый пароль (7–64 печатных ASCII-символа без пробелов) и его подтверждение.', 422);
@@ -197,8 +198,8 @@ HTML);
             if ($record === null) {
                 return $this->privateResponse('Каталог ещё не установлен.', 404);
             }
-            if (!password_verify($current, $record['password_hash'])) {
-                return $this->privateResponse('Неверный действующий семейный пароль.', 403);
+            if ($request->user()?->role !== 'admin' || !\Illuminate\Support\Facades\Hash::check($current, $request->user()->getAuthPassword())) {
+                return $this->privateResponse('Неверный пароль администратора.', 403);
             }
             $record['password_hash'] = password_hash($new, PASSWORD_BCRYPT);
             $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
