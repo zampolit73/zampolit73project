@@ -98,6 +98,20 @@ HTML, 401);
         $token = e(csrf_token());
         $action = e(route('first-trip.install', [], false));
         $url = e(route('first-trip.show', [], false));
+        $passwordForm = '';
+        if ($record !== null) {
+            $change = e(route('first-trip.password', [], false));
+            $passwordForm = <<<FORM
+<hr><h2>Сменить семейный пароль</h2>
+<p>Каталог перезагружать не нужно. После смены потребуется повторный вход на всех устройствах.</p>
+<form method="post" action="{$change}">
+<input type="hidden" name="_token" value="{$token}">
+<label>Действующий семейный пароль <input type="password" name="current_password" maxlength="64" autocomplete="current-password" required></label>
+<label>Новый пароль (7–64 ASCII-символа без пробелов) <input type="password" name="new_password" minlength="7" maxlength="64" autocomplete="new-password" required></label>
+<label>Повторите новый пароль <input type="password" name="new_password_confirmation" minlength="7" maxlength="64" autocomplete="new-password" required></label>
+<button type="submit">Сменить пароль</button></form>
+FORM;
+        }
         return $this->privateResponse(<<<HTML
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Первая поездка — установка</title>
@@ -108,6 +122,7 @@ HTML, 401);
 <label>Файл каталога <input type="file" name="catalog" accept=".html,text/html" required></label>
 <label>Семейный пароль (7–64 ASCII-символа) <input type="password" name="password" minlength="7" maxlength="64" autocomplete="off" required></label>
 <button type="submit">Установить / обновить каталог</button></form>
+{$passwordForm}
 <p><a href="{$url}">Открыть семейный каталог</a></p></html>
 HTML);
     }
@@ -157,5 +172,50 @@ HTML);
         }
         $url = e(route('first-trip.show', [], false));
         return $this->privateResponse("<h1>Каталог установлен</h1><p><a href=\"{$url}\">Открыть «Первую поездку»</a></p>");
+    }
+
+    public function changePassword(Request $request): Response
+    {
+        $current = $request->input('current_password');
+        $new = $request->input('new_password');
+        $confirmation = $request->input('new_password_confirmation');
+        if (!is_string($current) || strlen($current) > 64
+            || !is_string($new) || !preg_match('/\A[\x21-\x7e]{7,64}\z/D', $new)
+            || !is_string($confirmation) || !hash_equals($new, $confirmation)) {
+            return $this->privateResponse('Проверьте новый пароль (7–64 печатных ASCII-символа без пробелов) и его подтверждение.', 422);
+        }
+        $directory = $this->directory();
+        if (!is_dir($directory)) {
+            return $this->privateResponse('Каталог ещё не установлен.', 404);
+        }
+        $lock = fopen($directory.'/.install.lock', 'c');
+        abort_unless($lock !== false, 503);
+        $tmp = null;
+        try {
+            abort_unless(flock($lock, LOCK_EX), 503);
+            $record = $this->readRelease();
+            if ($record === null) {
+                return $this->privateResponse('Каталог ещё не установлен.', 404);
+            }
+            if (!password_verify($current, $record['password_hash'])) {
+                return $this->privateResponse('Неверный действующий семейный пароль.', 403);
+            }
+            $record['password_hash'] = password_hash($new, PASSWORD_BCRYPT);
+            $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $tmp = tempnam($directory, '.release-');
+            abort_unless($tmp !== false && chmod($tmp, 0600), 503);
+            abort_unless(file_put_contents($tmp, $json) === strlen($json), 503);
+            abort_unless(rename($tmp, $directory.'/release.json'), 503);
+            $tmp = null;
+        } finally {
+            if (is_string($tmp) && is_file($tmp)) {
+                unlink($tmp);
+            }
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        $request->session()->forget('first_trip.family');
+        $url = e(route('first-trip.show', [], false));
+        return $this->privateResponse("<h1>Семейный пароль изменён</h1><p>Войдите с новым паролем на всех устройствах.</p><p><a href=\"{$url}\">Открыть каталог</a></p>");
     }
 }
