@@ -10,6 +10,17 @@ class FirstTripController extends Controller
     // The catalog itself must never be committed to this public repository.
     private const RELEASE_SHA256 = 'f2922c6e48066c0ec67ba4e1ba4b96a290aa56004ed8c0fc66a49d3a823e7ac6';
 
+
+    // Explicit, one-time owner-authorized recovery. Only a digest is committed.
+    private const RECOVERY_ID = 'family-recovery-2026-12-11-01';
+    private const RECOVERY_SHA256 = '6e21d92d2e164e495e0385a00aa5bc2d491f245c9680d6b7abdeda8a8bfc8041';
+    private const RECOVERY_EXPIRES = '2026-12-13T23:59:59Z';
+
+    private function recoveryPending(array $record): bool
+    {
+        return ($record['recovery_id'] ?? null) !== self::RECOVERY_ID;
+    }
+
     private function directory(): string
     {
         return config('first-trip.directory', storage_path('app/private/first-trip'));
@@ -54,6 +65,10 @@ class FirstTripController extends Controller
         if ($record === null) {
             return $this->privateResponse('Каталог ещё не установлен.', 404);
         }
+        if ($this->recoveryPending($record)) {
+            $request->session()->forget('first_trip.family');
+            return $this->privateResponse('<h1>Семейный пароль сброшен</h1><p><a href="/pervaya-poezdka/recovery">Установить новый пароль по одноразовому ключу</a></p>', 401);
+        }
         $marker = $request->session()->get('first_trip.family');
         if (!is_string($marker) || !hash_equals($this->sessionMarker($record), $marker)) {
             $token = e(csrf_token());
@@ -74,7 +89,7 @@ HTML, 401);
     {
         $record = $this->readRelease();
         $password = $request->input('password');
-        if ($record === null || !is_string($password) || strlen($password) < 7 || strlen($password) > 64
+        if ($record === null || $this->recoveryPending($record) || !is_string($password) || strlen($password) < 7 || strlen($password) > 64
             || !password_verify($password, $record['password_hash'])) {
             $request->session()->forget('first_trip.family');
             return $this->privateResponse('Неверный пароль. <a href="/pervaya-poezdka">Попробовать снова</a>', 401);
@@ -151,13 +166,14 @@ HTML);
         try {
             abort_unless(flock($lock, LOCK_EX), 503);
             $old = $this->readRelease();
-            if ($old !== null && !password_verify($password, $old['password_hash'])) {
+            if ($old !== null && ($this->recoveryPending($old) || !password_verify($password, $old['password_hash']))) {
                 return $this->privateResponse('Для обновления требуется действующий семейный пароль.', 403);
             }
             $record = json_encode([
                 'html' => $html,
                 'sha256' => $expected,
                 'password_hash' => $old['password_hash'] ?? password_hash($password, PASSWORD_BCRYPT),
+                'recovery_id' => self::RECOVERY_ID,
             ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $tmp = tempnam($directory, '.release-');
             abort_unless($tmp !== false && chmod($tmp, 0600), 503);
@@ -202,6 +218,7 @@ HTML);
                 return $this->privateResponse('Неверный пароль администратора.', 403);
             }
             $record['password_hash'] = password_hash($new, PASSWORD_BCRYPT);
+            $record['recovery_id'] = self::RECOVERY_ID;
             $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             $tmp = tempnam($directory, '.release-');
             abort_unless($tmp !== false && chmod($tmp, 0600), 503);
@@ -218,5 +235,73 @@ HTML);
         $request->session()->forget('first_trip.family');
         $url = e(route('first-trip.show', [], false));
         return $this->privateResponse("<h1>Семейный пароль изменён</h1><p>Войдите с новым паролем на всех устройствах.</p><p><a href=\"{$url}\">Открыть каталог</a></p>");
+    }
+
+    public function recoveryForm(): Response
+    {
+        $record = $this->readRelease();
+        if ($record === null || !$this->recoveryPending($record)
+            || time() > strtotime(self::RECOVERY_EXPIRES)) {
+            return $this->privateResponse('Одноразовое восстановление недоступно. <a href="/pervaya-poezdka">К каталогу</a>', 404);
+        }
+        $token = e(csrf_token());
+        $action = e(route('first-trip.recover', [], false));
+        return $this->privateResponse(<<<HTML
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Первая поездка — восстановление</title>
+<style>body{font:16px/1.6 system-ui;margin:48px auto;max-width:460px;padding:0 24px;color:#20352e;background:#f6f7f3}main{background:white;padding:28px;border:1px solid #dce2dc;border-radius:18px}label,input{display:block;width:100%;box-sizing:border-box}input,button{font:inherit;margin:8px 0 14px;padding:12px;border:1px solid #dce2dc;border-radius:8px}button{width:100%;background:#205d4d;color:white}</style>
+<main><h1>Новый семейный пароль</h1><p>Введите одноразовый ключ восстановления и задайте пароль. Старый пароль не нужен.</p>
+<form method="post" action="{$action}"><input type="hidden" name="_token" value="{$token}">
+<label>Ключ восстановления <input type="password" name="recovery_key" autocomplete="off" required maxlength="43"></label>
+<label>Новый пароль <input type="password" name="new_password" minlength="7" maxlength="64" autocomplete="new-password" required></label>
+<label>Повторите пароль <input type="password" name="new_password_confirmation" minlength="7" maxlength="64" autocomplete="new-password" required></label>
+<button type="submit">Установить пароль</button></form></main></html>
+HTML);
+    }
+
+    public function recover(Request $request): Response
+    {
+        $key = $request->input('recovery_key');
+        $new = $request->input('new_password');
+        $confirm = $request->input('new_password_confirmation');
+        if (!is_string($new) || !preg_match('/\A[\x21-\x7e]{7,64}\z/D', $new)
+            || !is_string($confirm) || !hash_equals($new, $confirm)) {
+            return $this->privateResponse('Проверьте новый пароль и его подтверждение.', 422);
+        }
+        if (!is_string($key) || strlen($key) !== 43
+            || time() > strtotime(self::RECOVERY_EXPIRES)
+            || !hash_equals(config('first-trip.recovery_digest', self::RECOVERY_SHA256), hash('sha256', $key))) {
+            return $this->privateResponse('Неверный или просроченный ключ восстановления.', 403);
+        }
+        $directory = $this->directory();
+        if (!is_dir($directory)) {
+            return $this->privateResponse('Каталог ещё не установлен.', 404);
+        }
+        $lock = fopen($directory.'/.install.lock', 'c');
+        abort_unless($lock !== false, 503);
+        $tmp = null;
+        try {
+            abort_unless(flock($lock, LOCK_EX), 503);
+            $record = $this->readRelease();
+            if ($record === null || !$this->recoveryPending($record) || time() > strtotime(self::RECOVERY_EXPIRES)) {
+                return $this->privateResponse('Восстановление уже завершено или недоступно.', 410);
+            }
+            $record['password_hash'] = password_hash($new, PASSWORD_BCRYPT);
+            $record['recovery_id'] = self::RECOVERY_ID;
+            $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $tmp = tempnam($directory, '.release-');
+            abort_unless($tmp !== false && chmod($tmp, 0600), 503);
+            abort_unless(file_put_contents($tmp, $json) === strlen($json), 503);
+            abort_unless(rename($tmp, $directory.'/release.json'), 503);
+            $tmp = null;
+        } finally {
+            if (is_string($tmp) && is_file($tmp)) {
+                unlink($tmp);
+            }
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        $request->session()->forget('first_trip.family');
+        return $this->privateResponse('<h1>Пароль установлен</h1><p>Ключ восстановления использован и больше не действует.</p><p><a href="/pervaya-poezdka">Войти с новым паролем</a></p>');
     }
 }
