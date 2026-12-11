@@ -11,7 +11,7 @@ class FirstTripTest extends TestCase
 {
     private string $directory;
     private const HTML = '<!doctype html><h1>private-catalog-fixture</h1>';
-    private const PASSWORD = 'Example-family-password-2026';
+    private const PASSWORD = 'T7!q4Nz';
 
     protected function setUp(): void
     {
@@ -49,7 +49,8 @@ class FirstTripTest extends TestCase
     public function test_admin_install_and_independent_family_access(): void
     {
         $this->actingAs($this->account('admin'));
-        $this->get('/admin/pervaya-poezdka')->assertOk();
+        $this->get('/admin/pervaya-poezdka')->assertOk()->assertSee('minlength="7"', false);
+        $this->post('/admin/pervaya-poezdka', $this->upload(self::HTML, 'A1!b2C'))->assertUnprocessable();
         $this->post('/admin/pervaya-poezdka', $this->upload('incorrect'))->assertUnprocessable();
         $this->assertFileDoesNotExist($this->directory.'/release.json');
         $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
@@ -57,6 +58,7 @@ class FirstTripTest extends TestCase
         $this->assertNotSame(self::PASSWORD, $record['password_hash']);
         $this->assertTrue(password_verify(self::PASSWORD, $record['password_hash']));
         $this->get('/pervaya-poezdka')->assertUnauthorized()->assertDontSee('private-catalog-fixture');
+        $this->post('/pervaya-poezdka/login', ['password' => 'A1!b2C'])->assertUnauthorized();
         $this->post('/pervaya-poezdka/login', ['password' => 'wrong-password-123'])->assertUnauthorized();
         $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertRedirect('/pervaya-poezdka');
         $response = $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
