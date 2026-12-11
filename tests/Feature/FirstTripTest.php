@@ -42,6 +42,7 @@ class FirstTripTest extends TestCase
     {
         $this->get('/pervaya-poezdka')->assertNotFound();
         $this->get('/admin/pervaya-poezdka')->assertRedirect('/login');
+        $this->post('/admin/pervaya-poezdka/password', [])->assertRedirect('/login');
         $this->post('/admin/pervaya-poezdka', $this->upload())->assertRedirect('/login');
         $this->assertFileDoesNotExist($this->directory.'/release.json');
     }
@@ -74,7 +75,35 @@ class FirstTripTest extends TestCase
     {
         $this->actingAs($this->account('user'));
         $this->get('/admin/pervaya-poezdka')->assertForbidden();
+        $this->post('/admin/pervaya-poezdka/password', [])->assertForbidden();
         $this->post('/admin/pervaya-poezdka', $this->upload())->assertForbidden();
         $this->assertFileDoesNotExist($this->directory.'/release.json');
+    }
+
+    public function test_admin_can_rotate_family_password_without_reupload(): void
+    {
+        $this->actingAs($this->account('admin'));
+        $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
+        $path = $this->directory.'/release.json';
+        $old = json_decode(file_get_contents($path), true);
+        $this->get('/admin/pervaya-poezdka')->assertOk()->assertSee('Сменить семейный пароль');
+        $new = 'M8!k2Za';
+        $fields = ['current_password' => self::PASSWORD, 'new_password' => $new, 'new_password_confirmation' => $new];
+        $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['current_password' => 'wrong-password']))->assertForbidden();
+        $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['new_password_confirmation' => 'different']))->assertUnprocessable();
+        $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['new_password' => 'A1!b2C', 'new_password_confirmation' => 'A1!b2C']))->assertUnprocessable();
+        $this->assertSame($old, json_decode(file_get_contents($path), true));
+        $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertRedirect('/pervaya-poezdka');
+        $this->post('/admin/pervaya-poezdka/password', $fields)->assertOk();
+        $record = json_decode(file_get_contents($path), true);
+        $this->assertSame($old['html'], $record['html']);
+        $this->assertSame($old['sha256'], $record['sha256']);
+        $this->assertTrue(password_verify($new, $record['password_hash']));
+        $this->assertFalse(password_verify(self::PASSWORD, $record['password_hash']));
+        $this->withSession(['first_trip.family' => hash('sha256', $old['password_hash'])])
+            ->get('/pervaya-poezdka')->assertUnauthorized()->assertDontSee('private-catalog-fixture');
+        $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertUnauthorized();
+        $this->post('/pervaya-poezdka/login', ['password' => $new])->assertRedirect('/pervaya-poezdka');
+        $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
     }
 }
