@@ -304,4 +304,173 @@ HTML);
         $request->session()->forget('first_trip.family');
         return $this->privateResponse('<h1>Пароль установлен</h1><p>Ключ восстановления использован и больше не действует.</p><p><a href="/pervaya-poezdka">Войти с новым паролем</a></p>');
     }
+
+    private function familySyncAuthorized(Request $request): bool
+    {
+        $record = $this->readRelease();
+        $marker = $request->session()->get('first_trip.family');
+        return $record !== null && !$this->recoveryPending($record)
+            && is_string($marker) && hash_equals($this->sessionMarker($record), $marker);
+    }
+
+    private function syncJson(array $payload, int $status = 200): Response
+    {
+        return $this->privateResponse(json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $status,
+            ['Content-Type' => 'application/json; charset=UTF-8']);
+    }
+
+    private function syncSnapshot(): array
+    {
+        $path = $this->directory().'/family-state.json';
+        if (!is_file($path)) {
+            return ['revision' => 0, 'data' => null, 'updatedAt' => null];
+        }
+        $raw = file_get_contents($path);
+        $snapshot = $raw === false ? null : json_decode($raw, true);
+        abort_unless(is_array($snapshot) && is_int($snapshot['revision'] ?? null)
+            && $snapshot['revision'] > 0 && is_string($snapshot['data'] ?? null)
+            && is_string($snapshot['updatedAt'] ?? null), 503);
+        $snapshot['data'] = json_decode($snapshot['data'], false, 32, JSON_THROW_ON_ERROR);
+        abort_unless($this->validFamilyData($snapshot['data']), 503);
+        return $snapshot;
+    }
+
+    private function syncText(mixed $value, int $limit): bool
+    {
+        return is_string($value) && mb_strlen($value, 'UTF-8') <= $limit;
+    }
+
+    private function syncFields(mixed $object, array $fields): bool
+    {
+        if (!is_object($object)) {
+            return false;
+        }
+        $keys = array_keys(get_object_vars($object));
+        sort($keys);
+        sort($fields);
+        return $keys === $fields;
+    }
+
+    private function syncVotes(mixed $votes): bool
+    {
+        return $this->syncFields($votes, ['a', 'b'])
+            && in_array($votes->a, ['', 'like', 'maybe', 'no'], true)
+            && in_array($votes->b, ['', 'like', 'maybe', 'no'], true);
+    }
+
+    private function validFamilyData(mixed $data): bool
+    {
+        if (!$this->syncFields($data, ['version', 'exact', 'legacyVotes', 'legacyVisits'])
+            || $data->version !== 1 || !is_object($data->exact) || !is_object($data->legacyVotes)
+            || !is_object($data->legacyVisits)
+            || count(get_object_vars($data->exact)) > 49
+            || count(get_object_vars($data->legacyVotes)) > 39
+            || count(get_object_vars($data->legacyVisits)) > 78) {
+            return false;
+        }
+        foreach (get_object_vars($data->exact) as $key => $item) {
+            if (!preg_match('/\A[0-9]{2}(?:\|[^|\x00-\x1f]{1,160}){4}\z/uD', (string) $key)
+                || !$this->syncFields($item, ['votes', 'checks', 'store', 'date', 'serial', 'notes', 'archived'])
+                || !$this->syncVotes($item->votes) || !is_object($item->checks) || !is_bool($item->archived)
+                || !$this->syncText($item->store, 300) || !$this->syncText($item->date, 20)
+                || !$this->syncText($item->serial, 300) || !$this->syncText($item->notes, 4000)) {
+                return false;
+            }
+            foreach (get_object_vars($item->checks) as $check => $value) {
+                if (!in_array($check, ['identity', 'recall', 'shop', 'manual', 'vehicle', 'fit', 'child', 'eli'], true)
+                    || !$this->syncFields($value, ['status', 'note', 'scope', 'date'])
+                    || !in_array($value->status, ['', 'ok', 'fail', 'na'], true)
+                    || !$this->syncText($value->note, 4000) || !$this->syncText($value->scope, 500)
+                    || !$this->syncText($value->date, 40)) {
+                    return false;
+                }
+            }
+        }
+        foreach (get_object_vars($data->legacyVotes) as $key => $votes) {
+            if (!preg_match('/\A[0-9]{2}\z/D', (string) $key) || !$this->syncVotes($votes)) {
+                return false;
+            }
+        }
+        foreach (get_object_vars($data->legacyVisits) as $key => $visit) {
+            if (!preg_match('/\A[0-9]{2}:(belt|iso)\z/D', (string) $key)
+                || !$this->syncFields($visit, ['checks', 'store', 'date', 'config', 'notes'])
+                || !is_object($visit->checks) || !$this->syncText($visit->store, 200)
+                || !$this->syncText($visit->date, 20) || !$this->syncText($visit->config, 200)
+                || !$this->syncText($visit->notes, 4000)) {
+                return false;
+            }
+            foreach (get_object_vars($visit->checks) as $check => $status) {
+                if (!in_array($check, ['manual', 'airbag', 'mount', 'recall', 'child', 'eli', 'shop', 'carry'], true)
+                    || !in_array($status, ['', 'ok', 'fail', 'na'], true)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public function familyState(Request $request): Response
+    {
+        if (!$this->familySyncAuthorized($request)) {
+            return $this->syncJson(['error' => 'family_login_required'], 401);
+        }
+        $lock = fopen($this->directory().'/.install.lock', 'c');
+        abort_unless($lock !== false, 503);
+        try {
+            abort_unless(flock($lock, LOCK_SH), 503);
+            if (!$this->familySyncAuthorized($request)) {
+                return $this->syncJson(['error' => 'family_login_required'], 401);
+            }
+            return $this->syncJson($this->syncSnapshot() + ['csrf' => csrf_token()]);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    public function saveFamilyState(Request $request): Response
+    {
+        if (!$this->familySyncAuthorized($request)) {
+            return $this->syncJson(['error' => 'family_login_required'], 401);
+        }
+        $raw = $request->getContent();
+        if (!$request->isJson() || strlen($raw) > 524288) {
+            return $this->syncJson(['error' => 'invalid_or_large_snapshot'], 422);
+        }
+        $input = json_decode($raw, false, 32);
+        if (!$this->syncFields($input, ['revision', 'data']) || !is_int($input->revision)
+            || $input->revision < 0 || !$this->validFamilyData($input->data)) {
+            return $this->syncJson(['error' => 'invalid_snapshot'], 422);
+        }
+        $directory = $this->directory();
+        $lock = fopen($directory.'/.install.lock', 'c');
+        abort_unless($lock !== false, 503);
+        $tmp = null;
+        try {
+            abort_unless(flock($lock, LOCK_EX), 503);
+            if (!$this->familySyncAuthorized($request)) {
+                return $this->syncJson(['error' => 'family_login_required'], 401);
+            }
+            $old = $this->syncSnapshot();
+            if ($input->revision !== $old['revision']) {
+                return $this->syncJson(['error' => 'revision_conflict', 'revision' => $old['revision']], 409);
+            }
+            $next = ['revision' => $old['revision'] + 1,
+                'data' => json_encode($input->data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                'updatedAt' => now()->toIso8601String()];
+            $json = json_encode($next, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $tmp = tempnam($directory, '.family-');
+            abort_unless($tmp !== false && chmod($tmp, 0600), 503);
+            abort_unless(file_put_contents($tmp, $json) === strlen($json), 503);
+            abort_unless(rename($tmp, $directory.'/family-state.json'), 503);
+            $tmp = null;
+            return $this->syncJson(['revision' => $next['revision'], 'updatedAt' => $next['updatedAt']]);
+        } finally {
+            if (is_string($tmp) && is_file($tmp)) {
+                unlink($tmp);
+            }
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
 }
