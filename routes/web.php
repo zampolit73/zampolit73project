@@ -147,6 +147,10 @@ Route::get('/pervaya-poezdka/family-state', [\App\Http\Controllers\FirstTripCont
     ->middleware('throttle:30,1,first-trip-sync-read')->name('first-trip.family-state');
 Route::post('/pervaya-poezdka/family-state', [\App\Http\Controllers\FirstTripController::class, 'saveFamilyState'])
     ->middleware('throttle:15,1,first-trip-sync-write')->name('first-trip.family-save');
+Route::get('/pervaya-poezdka/update', [\App\Http\Controllers\FirstTripController::class, 'familyUpdateForm'])
+    ->middleware('throttle:20,1,first-trip-update-view')->name('first-trip.family-update');
+Route::post('/pervaya-poezdka/update', [\App\Http\Controllers\FirstTripController::class, 'familyUpdate'])
+    ->middleware('throttle:5,1,first-trip-update-save')->name('first-trip.family-update-save');
 Route::get('/pervaya-poezdka/recovery', [\App\Http\Controllers\FirstTripController::class, 'recoveryForm'])
     ->middleware('throttle:20,1,first-trip-recovery-view')->name('first-trip.recovery');
 Route::post('/pervaya-poezdka/recovery', [\App\Http\Controllers\FirstTripController::class, 'recover'])
