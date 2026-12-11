@@ -1,4 +1,4 @@
-const CACHE = 'zampolit73-shell-v3';
+const CACHE = 'zampolit73-shell-v4';
 const OFFLINE = '/offline.html';
 const SHELL = ['/', '/login', OFFLINE];
 
@@ -20,7 +20,8 @@ self.addEventListener('fetch', event => {
     if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
 
     // Never store the private contact workspace or its JSON/export responses.
-    if (new URL(event.request.url).pathname.startsWith('/projects/sales-hub')) {
+    const pathname = new URL(event.request.url).pathname;
+    if (pathname.startsWith('/projects/sales-hub') || pathname.startsWith('/pervaya-poezdka') || pathname.startsWith('/admin/pervaya-poezdka')) {
         event.respondWith(fetch(event.request, {cache: 'no-store'}));
         return;
     }
