@@ -143,6 +143,10 @@ Route::post('/pervaya-poezdka/login', [\App\Http\Controllers\FirstTripController
     ->middleware('throttle:8,1,first-trip-login')->name('first-trip.login');
 Route::post('/pervaya-poezdka/logout', [\App\Http\Controllers\FirstTripController::class, 'logout'])
     ->name('first-trip.logout');
+Route::get('/pervaya-poezdka/recovery', [\App\Http\Controllers\FirstTripController::class, 'recoveryForm'])
+    ->middleware('throttle:20,1,first-trip-recovery-view')->name('first-trip.recovery');
+Route::post('/pervaya-poezdka/recovery', [\App\Http\Controllers\FirstTripController::class, 'recover'])
+    ->middleware('throttle:5,1,first-trip-recover')->name('first-trip.recover');
 Route::middleware(['auth', \App\Http\Middleware\EnsureUserIsAdmin::class])->group(function () {
     Route::get('/admin/pervaya-poezdka', [\App\Http\Controllers\FirstTripController::class, 'setup'])
         ->name('first-trip.setup');
