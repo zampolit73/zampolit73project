@@ -74,7 +74,7 @@ HTML, 401);
     {
         $record = $this->readRelease();
         $password = $request->input('password');
-        if ($record === null || !is_string($password) || strlen($password) < 16 || strlen($password) > 64
+        if ($record === null || !is_string($password) || strlen($password) < 7 || strlen($password) > 64
             || !password_verify($password, $record['password_hash'])) {
             $request->session()->forget('first_trip.family');
             return $this->privateResponse('Неверный пароль. <a href="/pervaya-poezdka">Попробовать снова</a>', 401);
@@ -98,6 +98,21 @@ HTML, 401);
         $token = e(csrf_token());
         $action = e(route('first-trip.install', [], false));
         $url = e(route('first-trip.show', [], false));
+        $passwordForm = '';
+        if ($record !== null) {
+            $change = e(route('first-trip.password', [], false));
+            $passwordForm = <<<FORM
+<hr><h2>Сменить семейный пароль</h2>
+<p>Каталог перезагружать не нужно. После смены потребуется повторный вход на всех устройствах.</p>
+<form method="post" action="{$change}">
+<input type="hidden" name="_token" value="{$token}">
+<label>Пароль администратора «Замполит73» <input type="password" name="current_password" autocomplete="current-password" required></label>
+<p>Старый семейный пароль не нужен. Новый пароль заменит его и закроет старые семейные сеансы.</p>
+<label>Новый пароль (7–64 ASCII-символа без пробелов) <input type="password" name="new_password" minlength="7" maxlength="64" autocomplete="new-password" required></label>
+<label>Повторите новый пароль <input type="password" name="new_password_confirmation" minlength="7" maxlength="64" autocomplete="new-password" required></label>
+<button type="submit">Сбросить семейный пароль</button></form>
+FORM;
+        }
         return $this->privateResponse(<<<HTML
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Первая поездка — установка</title>
@@ -106,8 +121,9 @@ HTML, 401);
 <form method="post" action="{$action}" enctype="multipart/form-data">
 <input type="hidden" name="_token" value="{$token}">
 <label>Файл каталога <input type="file" name="catalog" accept=".html,text/html" required></label>
-<label>Семейный пароль (16–64 ASCII-символа) <input type="password" name="password" minlength="16" maxlength="64" autocomplete="off" required></label>
+<label>Семейный пароль (7–64 ASCII-символа) <input type="password" name="password" minlength="7" maxlength="64" autocomplete="off" required></label>
 <button type="submit">Установить / обновить каталог</button></form>
+{$passwordForm}
 <p><a href="{$url}">Открыть семейный каталог</a></p></html>
 HTML);
     }
@@ -117,8 +133,8 @@ HTML);
         $file = $request->file('catalog');
         $password = $request->input('password');
         if (!$file instanceof \Illuminate\Http\UploadedFile || !$file->isValid() || $file->getSize() > 4 * 1024 * 1024
-            || !is_string($password) || !preg_match('/\A[\x21-\x7e]{16,64}\z/D', $password)) {
-            return $this->privateResponse('Проверьте файл и пароль (16–64 печатных ASCII-символа без пробелов).', 422);
+            || !is_string($password) || !preg_match('/\A[\x21-\x7e]{7,64}\z/D', $password)) {
+            return $this->privateResponse('Проверьте файл и пароль (7–64 печатных ASCII-символа без пробелов).', 422);
         }
         $html = file_get_contents($file->getRealPath());
         $expected = config('first-trip.sha256', self::RELEASE_SHA256);
@@ -157,5 +173,50 @@ HTML);
         }
         $url = e(route('first-trip.show', [], false));
         return $this->privateResponse("<h1>Каталог установлен</h1><p><a href=\"{$url}\">Открыть «Первую поездку»</a></p>");
+    }
+
+    public function changePassword(Request $request): Response
+    {
+        $current = $request->input('current_password');
+        $new = $request->input('new_password');
+        $confirmation = $request->input('new_password_confirmation');
+        if (!is_string($current) || $current === '' || strlen($current) > 1024
+            || !is_string($new) || !preg_match('/\A[\x21-\x7e]{7,64}\z/D', $new)
+            || !is_string($confirmation) || !hash_equals($new, $confirmation)) {
+            return $this->privateResponse('Проверьте новый пароль (7–64 печатных ASCII-символа без пробелов) и его подтверждение.', 422);
+        }
+        $directory = $this->directory();
+        if (!is_dir($directory)) {
+            return $this->privateResponse('Каталог ещё не установлен.', 404);
+        }
+        $lock = fopen($directory.'/.install.lock', 'c');
+        abort_unless($lock !== false, 503);
+        $tmp = null;
+        try {
+            abort_unless(flock($lock, LOCK_EX), 503);
+            $record = $this->readRelease();
+            if ($record === null) {
+                return $this->privateResponse('Каталог ещё не установлен.', 404);
+            }
+            if ($request->user()?->role !== 'admin' || !\Illuminate\Support\Facades\Hash::check($current, $request->user()->getAuthPassword())) {
+                return $this->privateResponse('Неверный пароль администратора.', 403);
+            }
+            $record['password_hash'] = password_hash($new, PASSWORD_BCRYPT);
+            $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $tmp = tempnam($directory, '.release-');
+            abort_unless($tmp !== false && chmod($tmp, 0600), 503);
+            abort_unless(file_put_contents($tmp, $json) === strlen($json), 503);
+            abort_unless(rename($tmp, $directory.'/release.json'), 503);
+            $tmp = null;
+        } finally {
+            if (is_string($tmp) && is_file($tmp)) {
+                unlink($tmp);
+            }
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        $request->session()->forget('first_trip.family');
+        $url = e(route('first-trip.show', [], false));
+        return $this->privateResponse("<h1>Семейный пароль изменён</h1><p>Войдите с новым паролем на всех устройствах.</p><p><a href=\"{$url}\">Открыть каталог</a></p>");
     }
 }

@@ -148,4 +148,6 @@ Route::middleware(['auth', \App\Http\Middleware\EnsureUserIsAdmin::class])->grou
         ->name('first-trip.setup');
     Route::post('/admin/pervaya-poezdka', [\App\Http\Controllers\FirstTripController::class, 'install'])
         ->middleware('throttle:5,1,first-trip-install')->name('first-trip.install');
+    Route::post('/admin/pervaya-poezdka/password', [\App\Http\Controllers\FirstTripController::class, 'changePassword'])
+        ->middleware('throttle:5,1,first-trip-password')->name('first-trip.password');
 });
