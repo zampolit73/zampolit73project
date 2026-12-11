@@ -107,4 +107,37 @@ class FirstTripTest extends TestCase
         $this->post('/pervaya-poezdka/login', ['password' => $new])->assertRedirect('/pervaya-poezdka');
         $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
     }
+
+    public function test_owner_key_recovers_existing_catalog_once_without_admin_login(): void
+    {
+        $this->actingAs($this->account('admin'));
+        $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
+        $path = $this->directory.'/release.json';
+        $old = json_decode(file_get_contents($path), true);
+        unset($old['recovery_id']);
+        file_put_contents($path, json_encode($old));
+        $this->app['auth']->guard()->logout();
+        $key = str_repeat('k', 43);
+        config(['first-trip.recovery_digest' => hash('sha256', $key)]);
+        $this->withSession(['first_trip.family' => hash('sha256', $old['password_hash'])])
+            ->get('/pervaya-poezdka')->assertUnauthorized()->assertDontSee('private-catalog-fixture');
+        $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertUnauthorized();
+        $this->get('/pervaya-poezdka/recovery')->assertOk();
+        $new = 'J8!m3Qz';
+        $fields = ['recovery_key' => $key, 'new_password' => $new, 'new_password_confirmation' => $new];
+        $this->post('/pervaya-poezdka/recovery', array_replace($fields, ['recovery_key' => str_repeat('x', 43)]))->assertForbidden();
+        $this->post('/pervaya-poezdka/recovery', array_replace($fields, ['new_password_confirmation' => 'wrong']))->assertUnprocessable();
+        $this->assertSame($old, json_decode(file_get_contents($path), true));
+        $this->post('/pervaya-poezdka/recovery', $fields)->assertOk();
+        $record = json_decode(file_get_contents($path), true);
+        $this->assertSame($old['html'], $record['html']);
+        $this->assertSame($old['sha256'], $record['sha256']);
+        $this->assertTrue(password_verify($new, $record['password_hash']));
+        $this->assertFalse(password_verify(self::PASSWORD, $record['password_hash']));
+        $this->post('/pervaya-poezdka/recovery', $fields)->assertStatus(410);
+        $this->assertSame($record, json_decode(file_get_contents($path), true));
+        $this->get('/pervaya-poezdka/recovery')->assertNotFound();
+        $this->post('/pervaya-poezdka/login', ['password' => $new])->assertRedirect('/pervaya-poezdka');
+        $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
+    }
 }
