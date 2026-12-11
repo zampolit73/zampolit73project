@@ -140,4 +140,39 @@ class FirstTripTest extends TestCase
         $this->post('/pervaya-poezdka/login', ['password' => $new])->assertRedirect('/pervaya-poezdka');
         $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
     }
+
+    public function test_family_sync_requires_family_login_and_rejects_stale_revision(): void
+    {
+        $url = '/pervaya-poezdka/family-state';
+        $key = '01|Ремень|fixture|2024|2021–2024';
+        $data = ['version' => 1, 'exact' => (object) [$key => [
+            'votes' => ['a' => 'like', 'b' => ''], 'checks' => (object) [],
+            'store' => '', 'date' => '', 'serial' => '', 'notes' => 'fixture note', 'archived' => false,
+        ]], 'legacyVotes' => (object) [], 'legacyVisits' => (object) []];
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs($this->account('admin'));
+        $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
+        $this->getJson($url)->assertUnauthorized();
+        $this->postJson($url, ['revision' => 0, 'data' => $data])->assertUnauthorized();
+        $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertRedirect('/pervaya-poezdka');
+        $response = $this->getJson($url)->assertOk()->assertJsonPath('revision', 0)->assertJsonPath('data', null);
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->assertIsString($response->json('csrf'));
+        $this->postJson($url, ['revision' => 0, 'data' => $data])->assertOk()->assertJsonPath('revision', 1);
+        $path = $this->directory.'/family-state.json';
+        $first = file_get_contents($path);
+        $this->assertSame(0600, fileperms($path) & 0777);
+        $data['exact']->{$key}['votes']['b'] = 'maybe';
+        $this->postJson($url, ['revision' => 0, 'data' => $data])->assertStatus(409)->assertJsonPath('revision', 1);
+        $this->assertSame($first, file_get_contents($path));
+        $this->postJson($url, ['revision' => 1, 'data' => $data])->assertOk()->assertJsonPath('revision', 2);
+        $this->getJson($url)->assertOk()->assertJsonPath('revision', 2)
+            ->assertJsonPath('data.exact.'.$key.'.votes.b', 'maybe');
+        $data['exact']->{$key}['votes']['a'] = 'invalid';
+        $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnprocessable();
+        $this->getJson($url)->assertJsonPath('revision', 2);
+        $this->post('/pervaya-poezdka/logout')->assertRedirect('/pervaya-poezdka');
+        $this->getJson($url)->assertUnauthorized();
+        $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnauthorized();
+    }
 }
