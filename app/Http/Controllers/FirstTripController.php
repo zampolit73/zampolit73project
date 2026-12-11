@@ -8,7 +8,8 @@ use Illuminate\Http\Response;
 class FirstTripController extends Controller
 {
     // The catalog itself must never be committed to this public repository.
-    private const RELEASE_SHA256 = 'f2922c6e48066c0ec67ba4e1ba4b96a290aa56004ed8c0fc66a49d3a823e7ac6';
+    private const RELEASE_SHA256 = 'f7e87d5fea9848c8275d80fdf4dc2fc8536bbec243a20e756a3a244312d12edb';
+    private const PREVIOUS_SHA256 = 'f2922c6e48066c0ec67ba4e1ba4b96a290aa56004ed8c0fc66a49d3a823e7ac6';
 
 
     // Explicit, one-time owner-authorized recovery. Only a digest is committed.
@@ -472,5 +473,92 @@ HTML);
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    public function familyUpdateForm(Request $request): Response
+    {
+        if (!$this->familySyncAuthorized($request)) {
+            return $this->privateResponse('<h1>Войдите в семейный каталог</h1><p><a href="/pervaya-poezdka">Войти</a></p>', 401);
+        }
+        $record = $this->readRelease();
+        $expected = config('first-trip.sha256', self::RELEASE_SHA256);
+        if (hash_equals($expected, $record['sha256'])) {
+            return $this->privateResponse('<h1>Каталог уже обновлён</h1><p><a href="/pervaya-poezdka">Открыть каталог</a></p>');
+        }
+        if (!hash_equals(config('first-trip.previous_sha256', self::PREVIOUS_SHA256), $record['sha256'])) {
+            return $this->privateResponse('Для этой версии автоматическое обновление не предусмотрено.', 409);
+        }
+        $token = e(csrf_token());
+        $action = e(route('first-trip.family-update-save', [], false));
+        return $this->privateResponse(<<<HTML
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Первая поездка — обновление</title>
+<style>body{font:16px/1.6 system-ui;margin:48px auto;max-width:540px;padding:0 20px;color:#20352e;background:#f6f7f3}main{background:white;padding:26px;border:1px solid #dce2dc;border-radius:18px}input,button{font:inherit;max-width:100%;box-sizing:border-box}button{display:block;margin:20px 0;padding:12px 18px;border:0;border-radius:8px;background:#205d4d;color:white}a{color:#205d4d}</style>
+<main><h1>Обновление каталога 31.6</h1><p>Сохраните резервную копию семейного выбора в текущем каталоге. Затем загрузите утверждённый HTML-файл DR31_6_sync.html. Пароль и серверные семейные записи останутся прежними.</p>
+<p><a href="/pervaya-poezdka">Вернуться в каталог</a></p>
+<form method="post" action="{$action}" enctype="multipart/form-data">
+<input type="hidden" name="_token" value="{$token}">
+<label>Файл каталога <input type="file" name="catalog" accept=".html,text/html" required></label>
+<button type="submit">Установить обновление</button></form></main></html>
+HTML);
+    }
+
+    public function familyUpdate(Request $request): Response
+    {
+        if (!$this->familySyncAuthorized($request)) {
+            return $this->privateResponse('Требуется вход в семейный каталог.', 401);
+        }
+        $file = $request->file('catalog');
+        if (!$file instanceof \Illuminate\Http\UploadedFile || !$file->isValid()
+            || $file->getSize() > 4 * 1024 * 1024) {
+            return $this->privateResponse('Выберите утверждённый HTML-файл (до 4 МиБ).', 422);
+        }
+        $html = file_get_contents($file->getRealPath());
+        $expected = config('first-trip.sha256', self::RELEASE_SHA256);
+        if ($html === false || !hash_equals($expected, hash('sha256', $html))) {
+            return $this->privateResponse('Файл не соответствует утверждённой версии. Каталог не изменён.', 422);
+        }
+        $directory = $this->directory();
+        $lock = fopen($directory.'/.install.lock', 'c');
+        abort_unless($lock !== false, 503);
+        $tmp = null;
+        try {
+            abort_unless(flock($lock, LOCK_EX), 503);
+            if (!$this->familySyncAuthorized($request)) {
+                return $this->privateResponse('Требуется вход в семейный каталог.', 401);
+            }
+            $record = $this->readRelease();
+            if (hash_equals($expected, $record['sha256'])) {
+                return $this->privateResponse('<h1>Каталог уже обновлён</h1><p><a href="/pervaya-poezdka">Открыть каталог</a></p>');
+            }
+            if (!hash_equals(config('first-trip.previous_sha256', self::PREVIOUS_SHA256), $record['sha256'])) {
+                return $this->privateResponse('Для этой версии обновление не предусмотрено.', 409);
+            }
+            // Keep a private, immutable copy of the previous HTML, not its credentials.
+            $archive = $directory.'/catalog-previous-'.$record['sha256'].'.html';
+            if (!is_file($archive)) {
+                $tmp = tempnam($directory, '.archive-');
+                abort_unless($tmp !== false && chmod($tmp, 0600), 503);
+                abort_unless(file_put_contents($tmp, $record['html']) === strlen($record['html']), 503);
+                abort_unless(rename($tmp, $archive), 503);
+                $tmp = null;
+            }
+            abort_unless(hash_equals($record['sha256'], hash_file('sha256', $archive)), 503);
+            $record['html'] = $html;
+            $record['sha256'] = $expected;
+            $json = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            $tmp = tempnam($directory, '.release-');
+            abort_unless($tmp !== false && chmod($tmp, 0600), 503);
+            abort_unless(file_put_contents($tmp, $json) === strlen($json), 503);
+            abort_unless(rename($tmp, $directory.'/release.json'), 503);
+            $tmp = null;
+        } finally {
+            if (is_string($tmp) && is_file($tmp)) {
+                unlink($tmp);
+            }
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        return $this->privateResponse('<h1>Каталог обновлён</h1><p>Пароль и семейные записи сохранены.</p><p><a href="/pervaya-poezdka">Открыть новую версию</a></p>');
     }
 }
