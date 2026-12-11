@@ -88,8 +88,9 @@ class FirstTripTest extends TestCase
         $old = json_decode(file_get_contents($path), true);
         $this->get('/admin/pervaya-poezdka')->assertOk()->assertSee('Сменить семейный пароль');
         $new = 'M8!k2Za';
-        $fields = ['current_password' => self::PASSWORD, 'new_password' => $new, 'new_password_confirmation' => $new];
+        $fields = ['current_password' => 'irrelevant-test-password', 'new_password' => $new, 'new_password_confirmation' => $new];
         $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['current_password' => 'wrong-password']))->assertForbidden();
+        $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['current_password' => self::PASSWORD]))->assertForbidden();
         $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['new_password_confirmation' => 'different']))->assertUnprocessable();
         $this->post('/admin/pervaya-poezdka/password', array_replace($fields, ['new_password' => 'A1!b2C', 'new_password_confirmation' => 'A1!b2C']))->assertUnprocessable();
         $this->assertSame($old, json_decode(file_get_contents($path), true));
