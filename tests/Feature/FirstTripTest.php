@@ -144,7 +144,7 @@ class FirstTripTest extends TestCase
     public function test_family_sync_requires_family_login_and_rejects_stale_revision(): void
     {
         $url = '/pervaya-poezdka/family-state';
-        $key = '01|Ремень|fixture|2024|2021–2024';
+        $key = '01|ISOFIX|Base G|2024|2021–2024';
         $data = ['version' => 1, 'exact' => (object) [$key => [
             'votes' => ['a' => 'like', 'b' => ''], 'checks' => (object) [],
             'store' => '', 'date' => '', 'serial' => '', 'notes' => 'fixture note', 'archived' => false,
@@ -168,6 +168,10 @@ class FirstTripTest extends TestCase
         $this->postJson($url, ['revision' => 1, 'data' => $data])->assertOk()->assertJsonPath('revision', 2);
         $this->getJson($url)->assertOk()->assertJsonPath('revision', 2)
             ->assertJsonPath('data.exact.'.$key.'.votes.b', 'maybe');
+        $unknown = '01|ISOFIX|unknown|2024|2021–2024';
+        $data['exact']->{$unknown} = $data['exact']->{$key};
+        $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnprocessable();
+        unset($data['exact']->{$unknown});
         $data['exact']->{$key}['votes']['a'] = 'invalid';
         $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnprocessable();
         $this->getJson($url)->assertJsonPath('revision', 2);
