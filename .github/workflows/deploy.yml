@@ -844,6 +844,11 @@ jobs:
           local_https_check "https://$APP_DOMAIN/up"
           local_https_check "https://$APP_DOMAIN/site.webmanifest"
           local_https_check "https://$APP_DOMAIN/sw.js"
+          # Private catalog delivery uses a server-only key; no catalog bytes or secrets in logs.
+          $SUDO php8.3 "$RELEASE_DIR/scripts/first-trip-delivery.php" \
+            "$SHARED_DIR/storage/app/private/first-trip" \
+            "/var/lib/zampolit73project/catalog-delivery" \
+            "$RELEASE_DIR/scripts/first-trip-dr31-6.sealed.json"
 
           if [ "$TELEGRAM_SETUP_REQUESTED" -eq 1 ]; then
             echo "Running safe Telegram Bot diagnostics on VPS..."
