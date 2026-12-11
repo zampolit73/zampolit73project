@@ -788,7 +788,7 @@ jobs:
               }
 
               # First Trip: permit the approved catalog upload only on its admin route.
-              location ~ ^/admin/pervaya-poezdka/?\$ {
+              location ~ ^/(admin/pervaya-poezdka|pervaya-poezdka/update)/?\$ {
                   client_max_body_size 5m;
                   access_log off;
                   fastcgi_pass unix:/run/php/php8.3-fpm.sock;

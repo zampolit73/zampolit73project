@@ -140,4 +140,78 @@ class FirstTripTest extends TestCase
         $this->post('/pervaya-poezdka/login', ['password' => $new])->assertRedirect('/pervaya-poezdka');
         $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
     }
+
+    public function test_family_sync_requires_family_login_and_rejects_stale_revision(): void
+    {
+        $url = '/pervaya-poezdka/family-state';
+        $key = '01|ISOFIX|Base G|2024|2021–2024';
+        $data = ['version' => 1, 'exact' => (object) [$key => [
+            'votes' => ['a' => 'like', 'b' => ''], 'checks' => (object) [],
+            'store' => '', 'date' => '', 'serial' => '', 'notes' => 'fixture note', 'archived' => false,
+        ]], 'legacyVotes' => (object) [], 'legacyVisits' => (object) []];
+        $this->getJson($url)->assertUnauthorized();
+        $this->actingAs($this->account('admin'));
+        $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
+        $this->getJson($url)->assertUnauthorized();
+        $this->postJson($url, ['revision' => 0, 'data' => $data])->assertUnauthorized();
+        $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertRedirect('/pervaya-poezdka');
+        $response = $this->getJson($url)->assertOk()->assertJsonPath('revision', 0)->assertJsonPath('data', null);
+        $this->assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        $this->assertIsString($response->json('csrf'));
+        $this->postJson($url, ['revision' => 0, 'data' => $data])->assertOk()->assertJsonPath('revision', 1);
+        $path = $this->directory.'/family-state.json';
+        $first = file_get_contents($path);
+        $this->assertSame(0600, fileperms($path) & 0777);
+        $data['exact']->{$key}['votes']['b'] = 'maybe';
+        $this->postJson($url, ['revision' => 0, 'data' => $data])->assertStatus(409)->assertJsonPath('revision', 1);
+        $this->assertSame($first, file_get_contents($path));
+        $this->postJson($url, ['revision' => 1, 'data' => $data])->assertOk()->assertJsonPath('revision', 2);
+        $this->getJson($url)->assertOk()->assertJsonPath('revision', 2)
+            ->assertJsonPath('data.exact.'.$key.'.votes.b', 'maybe');
+        $unknown = '01|ISOFIX|unknown|2024|2021–2024';
+        $data['exact']->{$unknown} = $data['exact']->{$key};
+        $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnprocessable();
+        unset($data['exact']->{$unknown});
+        $data['exact']->{$key}['votes']['a'] = 'invalid';
+        $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnprocessable();
+        $this->getJson($url)->assertJsonPath('revision', 2);
+        $this->post('/pervaya-poezdka/logout')->assertRedirect('/pervaya-poezdka');
+        $this->getJson($url)->assertUnauthorized();
+        $this->postJson($url, ['revision' => 2, 'data' => $data])->assertUnauthorized();
+    }
+
+    public function test_authenticated_family_can_upgrade_only_approved_bytes_and_preserve_state(): void
+    {
+        $url = '/pervaya-poezdka/update';
+        $new = '<!doctype html><h1>approved-new-fixture</h1>';
+        $this->actingAs($this->account('admin'));
+        $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
+        $path = $this->directory.'/release.json';
+        $old = json_decode(file_get_contents($path), true);
+        config(['first-trip.previous_sha256' => $old['sha256'], 'first-trip.sha256' => hash('sha256', $new)]);
+        $this->get($url)->assertUnauthorized();
+        $this->post($url, ['catalog' => UploadedFile::fake()->createWithContent('catalog.html', $new)])->assertUnauthorized();
+        $this->app['auth']->guard()->logout();
+        $this->post('/pervaya-poezdka/login', ['password' => self::PASSWORD])->assertRedirect('/pervaya-poezdka');
+        $data = ['version' => 1, 'exact' => (object) [], 'legacyVotes' => (object) [], 'legacyVisits' => (object) []];
+        $this->postJson('/pervaya-poezdka/family-state', ['revision' => 0, 'data' => $data])->assertOk();
+        $statePath = $this->directory.'/family-state.json';
+        $state = file_get_contents($statePath);
+        $this->get($url)->assertOk()->assertSee('Установить обновление');
+        $this->post($url, ['catalog' => UploadedFile::fake()->createWithContent('catalog.html', 'wrong')])->assertUnprocessable();
+        $this->assertSame($old, json_decode(file_get_contents($path), true));
+        $this->post($url, ['catalog' => UploadedFile::fake()->createWithContent('catalog.html', $new)])->assertOk();
+        $record = json_decode(file_get_contents($path), true);
+        $this->assertSame($new, $record['html']);
+        $this->assertSame(hash('sha256', $new), $record['sha256']);
+        $this->assertSame($old['password_hash'], $record['password_hash']);
+        $this->assertSame($old['recovery_id'], $record['recovery_id']);
+        $this->assertSame($state, file_get_contents($statePath));
+        $this->assertSame(self::HTML, file_get_contents($this->directory.'/catalog-previous-'.$old['sha256'].'.html'));
+        $this->get('/pervaya-poezdka')->assertOk()->assertSee('approved-new-fixture');
+        $this->get($url)->assertOk()->assertSee('Каталог уже обновлён');
+        $this->post($url, ['catalog' => UploadedFile::fake()->createWithContent('catalog.html', self::HTML)])->assertUnprocessable();
+        $this->assertSame($record, json_decode(file_get_contents($path), true));
+        $this->getJson('/pervaya-poezdka/family-state')->assertOk()->assertJsonPath('revision', 1);
+    }
 }
