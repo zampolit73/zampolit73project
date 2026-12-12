@@ -8,7 +8,7 @@ use Illuminate\Http\Response;
 class FirstTripController extends Controller
 {
     // The catalog itself must never be committed to this public repository.
-    private const RELEASE_SHA256 = 'd488b79be8643541c661264dee152fca5d7672770aa56fe1572348454154f630';
+    private const RELEASE_SHA256 = '6b848059dade6bb4931c47d539d4b182d4bb4be034a8026521c5ccb8796798a9';
     // Hashes of the 49 exact configuration keys from approved catalog 31.6.
     private const FAMILY_KEY_HASHES = [
         'ca2127c8c865e1218eb7d515a7103e9493d8d648525e332787b50c3f8abfa4b5',
@@ -61,7 +61,7 @@ class FirstTripController extends Controller
         '7d96451d0fbb8af3cf270be6ed6ab2e365f58b3e5ad056cd1ad8e2e69c4011ec',
         '06c499a315cebe87b4a83ca7eaaba68d498f9b63bc9465bcbeb870e3f231097c',
     ];
-    private const PREVIOUS_SHA256 = 'f8220f11a2a4b85a70757f4aa4d3bca60287ad6829916f754cdcfea4e6e280e0';
+    private const PREVIOUS_SHA256 = 'd488b79be8643541c661264dee152fca5d7672770aa56fe1572348454154f630';
 
 
     // Explicit, one-time owner-authorized recovery. Only a digest is committed.
