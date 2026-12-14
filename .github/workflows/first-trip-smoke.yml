@@ -1,0 +1,196 @@
+name: First Trip Read-only Smoke
+
+on:
+  workflow_run:
+    workflows: ["CI and Deploy"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/first-trip-smoke.yml'
+
+# No checkout, repository writes, credentials, cookies or deployment.
+permissions: {}
+
+jobs:
+  family-entry:
+    name: Family entry and unauthenticated API
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate anonymous GET responses (no family data)
+        run: |
+          python3 - <<'PY'
+          import http.client
+          import json
+          import ssl
+          import sys
+          from html.parser import HTMLParser
+
+          HOST = "zampolit73.duckdns.org"
+          ENTRY = "/pervaya-poezdka"
+          LIMIT = 65536
+
+          class CheckFailed(Exception):
+              pass
+
+          def require(condition, label):
+              if not condition:
+                  raise CheckFailed(label)
+
+          class LoginForm(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.inside = False
+                  self.password = False
+                  self.csrf_field = False
+                  self.valid = False
+
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag == "form":
+                      self.inside = (
+                          a.get("method", "").lower() == "post"
+                          and a.get("action") == ENTRY + "/login"
+                      )
+                      self.password = False
+                      self.csrf_field = False
+                  if self.inside and tag == "input":
+                      self.password |= (
+                          a.get("type") == "password"
+                          and a.get("name") == "password"
+                      )
+                      self.csrf_field |= (
+                          a.get("type") == "hidden"
+                          and a.get("name") == "_token"
+                      )
+
+              def handle_endtag(self, tag):
+                  if tag == "form":
+                      self.valid |= (
+                          self.inside and self.password and self.csrf_field
+                      )
+                      self.inside = False
+
+          def verify_headers(status, cache, content_type, media):
+              require(status == 401, "expected HTTP 401")
+              directives = {x.strip().lower() for x in cache.split(",")}
+              require("no-store" in directives, "missing no-store")
+              require("private" in directives, "missing private cache directive")
+              require(
+                  content_type.split(";", 1)[0].strip().lower() == media,
+                  "unexpected Content-Type"
+              )
+
+          def verify_login(body):
+              parser = LoginForm()
+              parser.feed(body.decode("utf-8", errors="strict"))
+              parser.close()
+              require(parser.valid, "ordinary login form missing")
+
+          def verify_api(body):
+              require(
+                  json.loads(body) == {"error": "family_login_required"},
+                  "unexpected anonymous API payload"
+              )
+
+          def expect_rejection(fn):
+              try:
+                  fn()
+              except (CheckFailed, ValueError):
+                  return
+              raise CheckFailed("negative fixture accepted")
+
+          def selftest():
+              html = (
+                  b'<form method="post" action="/pervaya-poezdka/login">'
+                  b'<input type="hidden" name="_token" value="synthetic">'
+                  b'<input type="password" name="password"></form>'
+              )
+              api = b'{"error":"family_login_required"}'
+              verify_headers(401, "max-age=0, no-store, private",
+                             "text/html; charset=UTF-8", "text/html")
+              verify_headers(401, "private, no-store",
+                             "application/json", "application/json")
+              verify_login(html)
+              verify_api(api)
+              for status in (200, 302, 404, 500):
+                  expect_rejection(lambda: verify_headers(
+                      status, "private, no-store", "text/html", "text/html"))
+              for cache in ("private", "no-store", "public, max-age=60"):
+                  expect_rejection(lambda: verify_headers(
+                      401, cache, "text/html", "text/html"))
+              expect_rejection(lambda: verify_headers(
+                  401, "private, no-store", "text/html", "application/json"))
+              expect_rejection(lambda: verify_login(
+                  b'<a href="/pervaya-poezdka/recovery">Recovery</a>'))
+              expect_rejection(lambda: verify_login(
+                  html.replace(b'/login', b'/recovery')))
+              expect_rejection(lambda: verify_login(
+                  html.replace(b'name="_token"', b'name="other"')))
+              expect_rejection(lambda: verify_api(b'{"error":"other"}'))
+              expect_rejection(lambda: verify_api(
+                  b'{"error":"family_login_required","data":null}'))
+              expect_rejection(lambda: verify_api(b'not json'))
+              print("Synthetic positive and negative fixtures: PASS")
+
+          def check(path, media, verify_body, label):
+              conn = http.client.HTTPSConnection(
+                  HOST, timeout=12, context=ssl.create_default_context())
+              try:
+                  # Never send Authorization or Cookie; never follow redirects.
+                  conn.request("GET", path, headers={
+                      "Accept": media,
+                      "Cache-Control": "no-cache",
+                      "User-Agent": "FirstTrip-readonly-smoke/1.0",
+                  })
+                  response = conn.getresponse()
+                  # On unexpected status/type/cache headers, do not read body.
+                  verify_headers(
+                      response.status, response.getheader("Cache-Control", ""),
+                      response.getheader("Content-Type", ""), media)
+                  body = response.read(LIMIT + 1)
+                  require(len(body) <= LIMIT, "response exceeds size limit")
+                  verify_body(body)
+                  print(label + ": PASS (401, private, no-store)")
+              finally:
+                  conn.close()
+
+          def main():
+              selftest()
+              checks = (
+                  (ENTRY, "text/html", verify_login, "Family login form"),
+                  (ENTRY + "/family-state", "application/json", verify_api,
+                   "Anonymous family-state rejection"),
+              )
+              failures = 0
+              for path, media, validator, label in checks:
+                  try:
+                      check(path, media, validator, label)
+                  except CheckFailed as exc:
+                      # Only fixed labels, never body, headers or cookies.
+                      print(label + ": FAIL (" + str(exc) + ")")
+                      failures += 1
+                  except Exception as exc:
+                      print(label + ": FAIL (" + type(exc).__name__ + ")")
+                      failures += 1
+              print("Anonymous read-only smoke: " +
+                    str(len(checks) - failures) + "/" + str(len(checks)))
+              return 1 if failures else 0
+
+          try:
+              sys.exit(main())
+          except CheckFailed:
+              print("Synthetic fixtures: FAIL")
+              sys.exit(1)
+          PY
