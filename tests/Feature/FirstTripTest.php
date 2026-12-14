@@ -22,6 +22,7 @@ class FirstTripTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->travelBack();
         if (isset($this->directory)) {
             File::deleteDirectory($this->directory);
         }
@@ -110,6 +111,8 @@ class FirstTripTest extends TestCase
 
     public function test_owner_key_recovers_existing_catalog_once_without_admin_login(): void
     {
+        // Test the one-time recovery flow within its original validity window.
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-13T12:00:00Z'));
         $this->actingAs($this->account('admin'));
         $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
         $path = $this->directory.'/release.json';
@@ -139,6 +142,28 @@ class FirstTripTest extends TestCase
         $this->get('/pervaya-poezdka/recovery')->assertNotFound();
         $this->post('/pervaya-poezdka/login', ['password' => $new])->assertRedirect('/pervaya-poezdka');
         $this->get('/pervaya-poezdka')->assertOk()->assertSee('private-catalog-fixture');
+    }
+
+    public function test_expired_owner_key_cannot_change_existing_catalog(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-14T00:00:00Z'));
+        $this->actingAs($this->account('admin'));
+        $this->post('/admin/pervaya-poezdka', $this->upload())->assertOk();
+        $path = $this->directory.'/release.json';
+        $old = json_decode(file_get_contents($path), true);
+        unset($old['recovery_id']);
+        file_put_contents($path, json_encode($old));
+        $this->app['auth']->guard()->logout();
+        $key = str_repeat('k', 43);
+        config(['first-trip.recovery_digest' => hash('sha256', $key)]);
+
+        $this->get('/pervaya-poezdka/recovery')->assertNotFound();
+        $this->post('/pervaya-poezdka/recovery', [
+            'recovery_key' => $key,
+            'new_password' => 'J8!m3Qz',
+            'new_password_confirmation' => 'J8!m3Qz',
+        ])->assertForbidden();
+        $this->assertSame($old, json_decode(file_get_contents($path), true));
     }
 
     public function test_family_sync_requires_family_login_and_rejects_stale_revision(): void
