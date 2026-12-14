@@ -129,10 +129,48 @@ class FirstTripController extends Controller
             return $this->privateResponse(<<<HTML
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Первая поездка — семейный вход</title>
-<style>body{font:16px/1.6 system-ui;margin:60px auto;max-width:440px;padding:0 24px;color:#20352e;background:#f6f7f3}main{background:white;padding:28px;border:1px solid #dce2dc;border-radius:18px}label,input{display:block;width:100%;box-sizing:border-box}input,button{font:inherit;margin-top:10px;padding:12px;border:1px solid #dce2dc;border-radius:8px}button{width:100%;background:#205d4d;color:white}</style>
-<main><h1>Первая поездка</h1><p>Закрытый семейный каталог. Введите семейный пароль.</p>
+<style>
+*{box-sizing:border-box}
+html{color-scheme:light;background:#f2f5f0}
+body{margin:0;display:grid;min-height:100vh;min-height:100svh;align-items:center;justify-items:center;padding:32px 20px;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#122f2a}
+main{width:min(100%,440px);background:white;border-radius:26px;box-shadow:0 16px 45px #163e3410,0 1px 3px #163e3408;overflow:hidden}
+.land{width:100%;display:block;aspect-ratio:2.55;background:#e8f0e9}
+section{padding:32px 38px 38px}
+h1{display:flex;align-items:center;gap:12px;font-size:29px;letter-spacing:-.05em;margin:0 0 11px;line-height:1.15}
+.sign77{width:38px;height:38px;flex:none}
+p{font-size:15px;color:#4e625b;margin:0 0 25px}
+label,input,button{display:block;width:100%}
+label{font-size:14px;font-weight:600}
+input,button{min-height:50px;border-radius:12px;font:inherit}
+input{margin-top:7px;padding:10px 14px;border:1px solid #c4d4cc;background:white;font-size:17px;color:#122f2a}
+button{margin-top:20px;padding:12px 18px;background:#14584c;color:white;font-weight:600;border:0;cursor:pointer}
+button:hover{background:#0c443b}input:focus-visible,button:focus-visible{outline:3px solid #b05d24;outline-offset:3px}
+@media(max-width:460px){body{padding:18px 15px}main{border-radius:22px}section{padding:26px 23px 29px}h1{font-size:clamp(22px,6.5vw,28px);gap:9px}.sign77{width:32px;height:32px}p{font-size:14px;margin-bottom:20px}}
+@media(max-height:560px){body{padding-block:15px}.land{display:none}section{padding-block:24px}}
+</style>
+<main>
+<svg class="land" viewBox="0 0 560 220" aria-hidden="true" fill="none">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#d9ebe6"/><stop offset=".78" stop-color="#fff0d8"/></linearGradient>
+<linearGradient id="sun" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffbd75"/><stop offset="1" stop-color="#ffdfaf"/></linearGradient>
+<path id="pine" d="M0 -64 6 -42 3 -43 10 -28 5 -30 12 -16 8 -17 15 -4 2 -6 1 0 -1 0 -2 -6 -14 -4 -7 -18 -11 -17 -4 -31 -9 -28 -3 -43 -6 -41Z"/>
+</defs>
+<path fill="url(#sky)" d="M0 0h560v220H0z"/>
+<circle cx="387" cy="82" r="46" fill="url(#sun)"/>
+<g fill="#fffffa" opacity=".75"><path d="M48 58q14-8 28-7 22-25 48-2 20-5 34 9Z"/><path d="M265 37q11-6 23-5 16-14 31 0 12-1 22 5Z"/></g>
+<path fill="#c2d8cc" d="M0 90 64 77Q82 75 110 91L153 113 197 88Q217 77 240 96L277 116 334 92Q353 87 382 101L472 137 560 112V220H0Z"/>
+<path fill="#99bfb2" d="M0 97Q63 74 118 108T246 135Q334 125 407 100T560 74V220H0Z"/>
+<path fill="#729f93" d="M0 93C100 92 128 144 244 148Q354 138 403 128T560 89V220H0Z"/>
+<path fill="#b6d0b7" d="M0 145Q61 124 170 144T353 143 560 144V220H0Z"/>
+<g fill="#588a7a"><use href="#pine" transform="translate(491 160) scale(.64)"/><use href="#pine" transform="translate(514 153) scale(1.2)"/><use href="#pine" transform="translate(539 153) scale(.92)"/><use href="#pine" transform="translate(557 152) scale(1.5)"/><path d="M107 200Q147 180 254 178T449 154Q498 145 560 131V220H107Z"/></g>
+<g fill="#3c7667"><use href="#pine" transform="translate(4 167) scale(1.8)"/><use href="#pine" transform="translate(38 164) scale(1.35)"/><use href="#pine" transform="translate(68 170) scale(1.72)"/><use href="#pine" transform="translate(104 172) scale(.98)"/><use href="#pine" transform="translate(122 175) scale(.65)"/><path d="M0 143Q195 164 271 186L425 220H0Z"/></g>
+<path fill="#f9edd5" d="M321 145C288 148 240 150 282 156 322 162 412 151 396 167 374 179 225 182 206 220H71C114 190 265 184 347 172 451 157 277 166 252 154 240 148 299 146 321 145Z"/>
+<path fill="#245949" d="M560 172Q444 174 316 220H560Z"/>
+</svg>
+<section><h1><svg class="sign77" viewBox="0 0 40 40" fill="none" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#145649"/><circle cx="23.8" cy="11.8" r="4.8" fill="#FFBA70"/><path d="M4 21.8Q13.5 13.8 22 19Q29 22.6 36 17.5" stroke="#EFF8EA" stroke-width="2.35" stroke-linecap="round"/><path d="M18.7 18.5C30 22.8 15 24.2 15.2 28.5C15.4 31.1 18.4 33 22.2 35.2H30.2C25 31.5 19.8 30.8 20.5 28C21.3 24.8 31.5 22.6 21.5 18.5Z" fill="#EFF8EA"/></svg>Первая поездка</h1><p>Введите пароль, чтобы открыть семейный каталог.</p>
 <form method="post" action="{$action}"><input type="hidden" name="_token" value="{$token}">
-<label>Пароль <input type="password" name="password" autocomplete="current-password" required></label><button type="submit">Войти</button></form></main></html>
+<label>Пароль <input type="password" name="password" autocomplete="current-password" required></label><button type="submit">Войти</button></form>
+</section></main></html>
 HTML, 401);
         }
         return $this->privateResponse($record['html']);
