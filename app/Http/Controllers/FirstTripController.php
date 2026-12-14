@@ -294,7 +294,7 @@ HTML);
     {
         $record = $this->readRelease();
         if ($record === null || !$this->recoveryPending($record)
-            || time() > strtotime(self::RECOVERY_EXPIRES)) {
+            || now()->getTimestamp() > strtotime(self::RECOVERY_EXPIRES)) {
             return $this->privateResponse('Одноразовое восстановление недоступно. <a href="/pervaya-poezdka">К каталогу</a>', 404);
         }
         $token = e(csrf_token());
@@ -322,7 +322,7 @@ HTML);
             return $this->privateResponse('Проверьте новый пароль и его подтверждение.', 422);
         }
         if (!is_string($key) || strlen($key) !== 43
-            || time() > strtotime(self::RECOVERY_EXPIRES)
+            || now()->getTimestamp() > strtotime(self::RECOVERY_EXPIRES)
             || !hash_equals(config('first-trip.recovery_digest', self::RECOVERY_SHA256), hash('sha256', $key))) {
             return $this->privateResponse('Неверный или просроченный ключ восстановления.', 403);
         }
@@ -336,7 +336,7 @@ HTML);
         try {
             abort_unless(flock($lock, LOCK_EX), 503);
             $record = $this->readRelease();
-            if ($record === null || !$this->recoveryPending($record) || time() > strtotime(self::RECOVERY_EXPIRES)) {
+            if ($record === null || !$this->recoveryPending($record) || now()->getTimestamp() > strtotime(self::RECOVERY_EXPIRES)) {
                 return $this->privateResponse('Восстановление уже завершено или недоступно.', 410);
             }
             $record['password_hash'] = password_hash($new, PASSWORD_BCRYPT);
