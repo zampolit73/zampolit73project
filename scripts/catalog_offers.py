@@ -49,7 +49,13 @@ def parse(html,url):
         if not 500<=price<=1500000:continue
         title=' '.join(str(obj.get('name') or '').split())[:160]
         if not title:continue
-        found.append(dict(price=price,stock=av.endswith('/InStock'),title=title,version=u))
+        entry=dict(price=price,stock=av.endswith('/InStock'),title=title,version=u)
+        # Accept only an explicit, unambiguous product/offer SKU. Never infer it from the URL.
+        skus={str(s).strip() for s in (obj.get('sku'),o.get('sku')) if s is not None}
+        if len(skus)==1:
+            sku=next(iter(skus))
+            if re.fullmatch(r'[0-9]{6,18}',sku):entry['sku']=sku
+        found.append(entry)
     if len(found)!=1:raise ValueError('no unique matching product')
     return found[0]
 # Daily public product checks. No authentication or customer data in requests.
@@ -95,7 +101,7 @@ def refresh(urls,previous,get=fetch,pause=time.sleep):
             errors=0
             then=previous.get(url) or {}
             fresh['at']=today()
-            if then.get('version')==fresh['version'] and then.get('title')==fresh['title']:
+            if then.get('version')==fresh['version'] and then.get('title')==fresh['title'] and then.get('sku')==fresh.get('sku'):
                 if (then.get('price'),then.get('stock'))!=(fresh['price'],fresh['stock']):
                     fresh.update(was=then.get('price'),before=then.get('stock'),changed=fresh['at'])
                 elif fresh['at']-int(then.get('changed',0))<604800:
