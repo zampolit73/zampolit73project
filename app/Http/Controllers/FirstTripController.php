@@ -9,8 +9,10 @@ class FirstTripController extends Controller
 {
     // The catalog itself must never be committed to this public repository.
     private const RELEASE_SHA256 = '6b848059dade6bb4931c47d539d4b182d4bb4be034a8026521c5ccb8796798a9';
-    // Hashes of the 49 exact configuration keys from approved catalog 31.6.
+    // Hashes of the 51 exact configuration keys from the approved family catalog.
     private const FAMILY_KEY_HASHES = [
+        '410c44e560220ad179992c9e4186dfc39970372214659c3e9c8231577bfbed91',
+        '0869aa4cdf1284abd69435c0a6d5d56859d1e96a37b03db23b53f9caf4d761ce',
         'ca2127c8c865e1218eb7d515a7103e9493d8d648525e332787b50c3f8abfa4b5',
         '300370e1eee810b32cf907a43d649a0b97d08b6ce53c35022f303c41b68e2f94',
         '65d33a11f1f3f9a1e01d13e9fae6baf844103269dc75a2607c2a4748c070dab7',
@@ -454,7 +456,7 @@ HTML);
         if (!$this->syncFields($data, ['version', 'exact', 'legacyVotes', 'legacyVisits'])
             || $data->version !== 1 || !is_object($data->exact) || !is_object($data->legacyVotes)
             || !is_object($data->legacyVisits)
-            || count(get_object_vars($data->exact)) > 49
+            || count(get_object_vars($data->exact)) > 51
             || count(get_object_vars($data->legacyVotes)) > 39
             || count(get_object_vars($data->legacyVisits)) > 78) {
             return false;
