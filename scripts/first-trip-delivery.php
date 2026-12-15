@@ -4,6 +4,9 @@ declare(strict_types=1);
 // CLI only. Called by the existing authorized production deployment, never by HTTP.
 // The Git repository contains public code and, later, a sealed delta, not the private HTML.
 const OLD_SHA = '63c65dbe2d5389c252d5b19a8035784d0735c764cfe2dda59bbdb076240d6007';
+const NEW_SHA = 'a3d0366fe1a03177ef321f18ca3702afc541c740bd8a51fd0facc3fb9f143da2';
+const NEW_SIZE = 2676783;
+const AAD = 'first-trip-delivery:V8.6:' . OLD_SHA . ':' . NEW_SHA;
 
 function ensure(bool $condition, string $reason): void {
     if (!$condition) {
@@ -51,6 +54,13 @@ try {
             && is_string($record['sha256'] ?? null)
             && is_string($record['password_hash'] ?? null)
             && hash_equals($record['sha256'], hash('sha256', $record['html'])), 'catalog integrity check failed');
+        if (hash_equals(NEW_SHA, $record['sha256'])) {
+            if (is_file($keyPath)) {
+                ensure(unlink($keyPath), 'delivery key removal failed');
+            }
+            echo "FIRST_TRIP_DELIVERY=already_installed sha256=" . NEW_SHA . "\n";
+            exit(0);
+        }
         if (!hash_equals(OLD_SHA, $record['sha256'])) {
             echo "FIRST_TRIP_DELIVERY=unexpected_version_no_change\n";
             exit(0);
@@ -73,7 +83,56 @@ try {
             echo "FIRST_TRIP_DELIVERY=awaiting_sealed_delta\n";
             exit(0);
         }
-        throw new RuntimeException('unexpected package during preparation');
+        ensure(is_file($keyPath), 'private delivery key missing');
+        ensure(filesize($envelopePath) <= 256 * 1024, 'sealed delta too large');
+        $envelope = json_decode(file_get_contents($envelopePath), true, 8, JSON_THROW_ON_ERROR);
+        ensure(is_array($envelope) && array_keys($envelope) === ['key', 'nonce', 'tag', 'ciphertext'], 'invalid envelope schema');
+        $private = openssl_pkey_get_private(file_get_contents($keyPath));
+        ensure($private !== false && openssl_private_decrypt(decode($envelope['key']), $aes, $private, OPENSSL_PKCS1_OAEP_PADDING)
+            && strlen($aes) === 32, 'sealed key verification failed');
+        $nonce = decode($envelope['nonce']);
+        $tag = decode($envelope['tag']);
+        ensure(strlen($nonce) === 12 && strlen($tag) === 16, 'invalid AES-GCM parameters');
+        $compressed = openssl_decrypt(decode($envelope['ciphertext']), 'aes-256-gcm', $aes,
+            OPENSSL_RAW_DATA, $nonce, $tag, AAD);
+        ensure(is_string($compressed), 'sealed delta authentication failed');
+        $delta = gzdecode($compressed, 256 * 1024);
+        ensure(is_string($delta), 'delta decompression failed');
+        $ops = json_decode($delta, true, 8, JSON_THROW_ON_ERROR);
+        ensure(is_array($ops) && array_is_list($ops) && count($ops) <= 100, 'invalid delta operations');
+        $html = '';
+        $oldHtml = $record['html'];
+        foreach ($ops as $op) {
+            ensure(is_array($op) && count($op) === 1, 'invalid delta operation');
+            if (isset($op['copy'])) {
+                $copy = $op['copy'];
+                ensure(is_array($copy) && array_is_list($copy) && count($copy) === 2
+                    && is_int($copy[0]) && is_int($copy[1])
+                    && $copy[0] >= 0 && $copy[1] >= 0 && $copy[0] <= strlen($oldHtml)
+                    && $copy[1] <= strlen($oldHtml) - $copy[0], 'invalid delta copy range');
+                $html .= substr($oldHtml, $copy[0], $copy[1]);
+            } else {
+                ensure(is_string($op['add'] ?? null), 'invalid delta insertion');
+                $html .= decode($op['add']);
+            }
+            ensure(strlen($html) <= NEW_SIZE, 'delta output too large');
+        }
+        ensure(strlen($html) === NEW_SIZE && hash_equals(NEW_SHA, hash('sha256', $html)), 'new catalog hash mismatch');
+        $owner = fileowner($path);
+        $group = filegroup($path);
+        ensure(is_int($owner) && is_int($group), 'catalog ownership unavailable');
+        $archive = $directory . '/catalog-previous-' . OLD_SHA . '.html';
+        if (!is_file($archive)) {
+            atomicWrite($archive, $oldHtml, $owner, $group);
+        }
+        ensure(hash_equals(OLD_SHA, hash_file('sha256', $archive)), 'old catalog archive verification failed');
+        $record['html'] = $html;
+        $record['sha256'] = NEW_SHA;
+        atomicWrite($path, json_encode($record, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), $owner, $group);
+        $installed = json_decode(file_get_contents($path), true, 32, JSON_THROW_ON_ERROR);
+        ensure(hash_equals(NEW_SHA, hash('sha256', $installed['html'])) && $installed === $record, 'post-install verification failed');
+        ensure(unlink($keyPath), 'delivery key removal failed');
+        echo "FIRST_TRIP_DELIVERY=installed sha256=" . NEW_SHA . " bytes=" . NEW_SIZE . "\n";
     } finally {
         flock($lock, LOCK_UN);
         fclose($lock);
