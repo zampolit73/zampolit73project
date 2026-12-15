@@ -4,8 +4,8 @@ declare(strict_types=1);
 // CLI only. Called by the existing authorized production deployment, never by HTTP.
 // The Git repository contains public code and, later, a sealed delta, not the private HTML.
 const OLD_SHA = 'ddaffdbd1b1ea62fc1fd231f75cf08b573a41e1591cbe1c602493db70b902210';
-const NEW_SHA = '2f58399aab79324b8f21910200abd9aac2ea635680f30ccede73c03dd2e758ab';
-const NEW_SIZE = 2582639;
+const NEW_SHA = '24b9d70c22512c4740741a7e3adb5bb778eeec8c1adba95cc641ade9848e3a80';
+const NEW_SIZE = 2584262;
 const AAD = 'first-trip-delivery:V8.0:' . OLD_SHA . ':' . NEW_SHA;
 
 function ensure(bool $condition, string $reason): void {
