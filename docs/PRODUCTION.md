@@ -429,3 +429,9 @@ database restoration with an appropriate release.
 
 ## IRLIX Sales Hub module
 Closed contact workspace under `/projects/sales-hub`, explicitly granted managers and admins only. Admin XLSX import and filtered export. See [Sales Hub design and acceptance](SALES_HUB.md). Code only; production data must never be committed. Deployment status is verified separately.
+
+## Обновление предложений магазинов
+
+Для закрытого каталога сервис first-trip-offers.service один раз в сутки в 03:20 UTC проверяет только страницы товаров из списка в утверждённой сборке. Список и кэш offers-v1.json хранятся в закрытом каталоге приложения. Вход и доступ к семейным данным не меняются. Страницы проверяются без авторизации. Запросы ограничены разрешёнными доменами, правилами robots.txt, интервалом и тайм-аутом. Проверка не отправляет в магазин настройки семьи.
+
+Таймер first-trip-offers.timer устанавливается при развёртывании. Для диагностики используйте systemctl status first-trip-offers.timer и journalctl -u first-trip-offers.service. В журнал попадают только счётчики. Для остановки обновлений отключите таймер и остановите сервис. Приложение продолжит показывать дату последней проверки. Устаревшие цены и неподтверждённые остатки не участвуют в автоматическом расчёте. Старую страницу обновляют обычной перезагрузкой.

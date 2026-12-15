@@ -58,6 +58,9 @@ jobs:
       - name: Run PHPUnit
         run: vendor/bin/phpunit
 
+      - name: Test store offer parser with offline fixtures
+        run: python3 -B scripts/test_catalog_offers.py
+
       - name: Verify SQLite backup utility
         run: |
           SOURCE="$RUNNER_TEMP/irlix-backup-source.sqlite"
@@ -844,6 +847,49 @@ jobs:
           local_https_check "https://$APP_DOMAIN/up"
           local_https_check "https://$APP_DOMAIN/site.webmanifest"
           local_https_check "https://$APP_DOMAIN/sw.js"
+          # One-time private catalog delivery, no catalog contents in deployment logs.
+          $SUDO php8.3 "$RELEASE_DIR/scripts/first-trip-delivery.php" \
+            "$SHARED_DIR/storage/app/private/first-trip" \
+            "/var/lib/zampolit73project/catalog-delivery" \
+            "$RELEASE_DIR/scripts/first-trip-v8-0.sealed.json"
+          # All traffic is outbound to supported, public product pages.
+          CATALOG_JOB="first-trip-offers"
+          CATALOG_DIR="$SHARED_DIR/storage/app/private/first-trip"
+          if [ -f "$RELEASE_DIR/scripts/catalog_offers.py" ]; then
+            $SUDO tee "/etc/systemd/system/$CATALOG_JOB.service" >/dev/null <<CATALOG_UNIT
+          [Unit]
+          Description=Refresh timestamped store offers
+          After=network-online.target
+
+          [Service]
+          Type=oneshot
+          User=www-data
+          Group=www-data
+          WorkingDirectory=$BASE_DIR/current
+          ExecStart=/usr/bin/python3 -I -B scripts/catalog_offers.py $CATALOG_DIR --initial
+          TimeoutStartSec=15min
+          NoNewPrivileges=yes
+          ProtectSystem=full
+          PrivateTmp=yes
+          UMask=0077
+          CATALOG_UNIT
+            $SUDO tee "/etc/systemd/system/$CATALOG_JOB.timer" >/dev/null <<CATALOG_TIMER
+          [Unit]
+          Description=Daily store availability check
+
+          [Timer]
+          OnCalendar=*-*-* 03:20:00 UTC
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+          CATALOG_TIMER
+            $SUDO systemctl daemon-reload
+            $SUDO systemctl enable --now "$CATALOG_JOB.timer" >/dev/null
+            $SUDO systemctl is-active --quiet "$CATALOG_JOB.timer"
+            $SUDO systemctl start --no-block "$CATALOG_JOB.service"
+            $SUDO /usr/bin/python3 -I -B "$RELEASE_DIR/scripts/catalog_offers.py" "$CATALOG_DIR" --summary
+          fi
 
           if [ "$TELEGRAM_SETUP_REQUESTED" -eq 1 ]; then
             echo "Running safe Telegram Bot diagnostics on VPS..."

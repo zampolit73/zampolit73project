@@ -175,7 +175,21 @@ button:hover{background:#0c443b}input:focus-visible,button:focus-visible{outline
 </section></main></html>
 HTML, 401);
         }
-        return $this->privateResponse($record['html']);
+        $html = $record['html'];
+        $slot = '<script id="offers8" type="application/json">{}</script>';
+        $file = $this->directory().'/offers-v1.json';
+        if (str_contains($html, $slot) && is_file($file) && filesize($file) < 262144) {
+            $raw = file_get_contents($file);
+            $prices = is_string($raw) ? json_decode($raw, true, 12) : null;
+            if (is_array($prices) && isset($prices['entries']) && is_array($prices['entries'])) {
+                $json = json_encode($prices, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
+                if (is_string($json)) {
+                    $html = str_replace($slot, '<script id="offers8" type="application/json">'.$json.'</script>', $html);
+                }
+            }
+        }
+
+        return $this->privateResponse($html);
     }
 
     public function login(Request $request)
