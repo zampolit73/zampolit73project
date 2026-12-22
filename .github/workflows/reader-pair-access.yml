@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Read the pending window only after both session and prior cycle checks
+      - name: Verify locally installed transport interfaces without opening any connections
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -50,37 +50,11 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1797970500
-          base=Path('/var/lib/bh26-collector')
-          permit=Path('/run/bh26-collector/permit')
-          unit="bh26-collector.service"
-          def active(u):
-              return int(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0)
-          def summary():
-              return [active(u) for u in [unit,'zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service']]
-          def query():
-              p=base/'runs.sqlite'
-              if not p.exists():return None
-              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-              row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
-              db.close()
-              return None if not row else json.loads(row[0] or '{}')
-          def main():
-              os.umask(0o077)
-              if summary()!=[1,1,1] or not 60<time.time()-slot<730:return [99]+summary()
-              record=query()
-              if record is None:
-                  if any(active('bh26-reader-'+s+'.service') for s in ('n','l')):return [98]
-                  with open(permit,'x') as p:p.write(str(slot))
-                  try:
-                      result=subprocess.run(['systemctl','reload',unit],timeout=112,capture_output=True)
-                  finally:
-                      permit.unlink(missing_ok=True)
-                  if result.returncode!=0:return [97]+summary()
-                  record=query()
-              return [summary(),record.get('n',[]),record.get('l',[])] if record else [96]
-          print(json.dumps(main()))
+          import json,stat,os,subprocess
+          p=Path('/opt/zampolit73-telegram-reader-venv/lib/python3.12/site-packages')
+          dirs=list(p.glob('*/tg_ws_proxy.py'))
+          v=dirs[0].read_text() if len(dirs)==1 else ''
+          print(json.dumps([len(dirs),int((p/'proxy/tg_ws_proxy.py').is_file()),int('async def _handle_client(reader, writer, secret: bytes)' in v),int('proxy_config.pool_size' in v),int('fallback_cfproxy' in v),int((p/'proxy/config.py').is_file()),int(Path('/var/lib/bh26-collector/runs.sqlite').exists()),int(Path('/run/bh26-collector/permit').exists()),int(Path('/sys/fs/cgroup/cgroup.controllers').exists())]))
           PYTHON
           echo
