@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Verify guarded collector after finished regular cycle
+      - name: Continue bounded coverage after completed cycle
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAw9HSsJNPbT4+VNuKT/Cw
-          8xNpWil3OgWJt9/Pp58v/FNUHLzbpOteH5my9pWWgetJwiG6z9lKpxERhWb7/gWE
-          Ng8hVqnP4I2eGB6NIzYaBbwKZABomyvnwmXPksLAvUImXvWlHw+nphUnL1kuYI9f
-          TIzjKR7tSs93zrAEAxV9SmPfAKco/5lehJL4H6ihkf+qE8dTAyT0Ne/n+zPEdVoJ
-          Rwg0ueJ+7ZzkkJBBBgWrzXYs47ssvYY4nqAKXwIvgPkXEMxkX0sUczcOTSAn/Wge
-          XXSjpcB0ojDjCG1hKln/6wUgo2MCfV/ULLNvheFK02QKwKRdkFRfmKziVjKMuyRA
-          6W7yxHiPteLrqg/UbXfSStUznlQAGnPtBid2ArrMsCOFIiGCeG9ihBLq/xbyYMdN
-          p5avxZl7DtcrZZWSjfvG2PddLWJbsZFMhtLtEuoLXI8Piv4Rfv++/84iaOCjxFEX
-          5DBKpjyYMJsiyMgoO9cZbfffp6tyoqpSVLbgseZvOBIHAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAquGDHIiZ4/WG+KHU/X3l
+          k+7fSx5xza/drWhE0ZMe2DrglzE6Recw0a2/7ILWIrufm8vmKH8KFOU7cRIDKlw8
+          N8iKr4zsM3XUNZuMK5b3Hg5A/AVl5sYfG2CTemL2rBRLsI6989A7kqay5b77+Ccc
+          4tsIluwmYNioMoQrUU0N8HdPDPiN3DyZ3inXomHDFXVBNbIFdZZDh4xUuAO7+FRW
+          RjA1fGgMyhnBYc/w5DB+0+7PQ9bivGcps5h9tRIyyJHhJrbpuN90A13NPGoa2TcH
+          a2389YuWlxTYr3NoGHpuKM40RCsFTahTWKN8VpkzbtZd9N21jypE2oz9G3Ag1IOx
+          2ZrfLHRWo1bmbkBWtHaMxVN2bAi+SujQwMT4OUrLxu0moIG9caKJTGq7v4DbPIfn
+          NxyjmoDR9HG6Ib0FFNdLieg1ewuZBR9IkGGSiNkqPcNCuGyz5Pl6kcCGuOh6I4V7
+          ygSD5Kna8GxRJTVSLuQm0cv8H39xMqVU+00u1iLmElp7AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1797971400
+          slot=1797972300
           base=Path('/var/lib/bh26-collector')
           permit=Path('/run/bh26-collector/permit')
           unit="bh26-collector.service"
@@ -70,9 +70,18 @@ jobs:
           def main():
               os.umask(0o077)
               if summary()!=[1,1,1] or not 60<time.time()-slot<730:return [99]+summary()
+              import hashlib
+              for name,digest in [('read.py','e84ec7ce938e8842fdf6b6b482798b87d399c9722b0261ec39d999b5eede3fb5'),('gate.py','73bdf13247271c48d09fe7cc27e72836265af5da806e3f3c55610fc4441afaaf')]:
+                  p=Path('/opt/bh26-collector')/name
+                  if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               record=query()
               if record is None:
                   if any(active('bh26-reader-'+s+'.service') for s in ('n','l')):return [98]
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  prior=db.execute("SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 1").fetchone()
+                  resume=db.execute("SELECT resume FROM config WHERE k=1").fetchone()[0]
+                  db.close()
+                  if not prior or not prior[1] or prior[0]>=slot or time.time()<=resume:return [94]
                   with open(permit,'x') as p:p.write(str(slot))
                   try:
                       result=subprocess.run(['systemctl','reload',unit],timeout=112,capture_output=True)
