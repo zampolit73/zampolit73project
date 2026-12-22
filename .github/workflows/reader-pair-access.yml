@@ -1,0 +1,86 @@
+name: Restricted pairing access
+on:
+  push:
+    branches: ['ops/reader-pair-access-2212']
+    paths: ['.github/workflows/reader-pair-access.yml']
+permissions: {}
+jobs:
+  access:
+    if: github.repository == 'zampolit73/zampolit73project' && github.run_attempt == 1
+    timeout-minutes: 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify server key and add one expiring forced command
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PWD: ${{ secrets.VPS_PWD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          test -n "$VPS_HOST" && test -n "$VPS_USER" && test -n "$VPS_PWD" || exit 2
+          trap 'rm -f prompt.sh hosts' EXIT
+          pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
+            timeout 15 ssh-keyscan -4 -T 7 -t ed25519 -H "$VPS_HOST" > hosts 2>/dev/null
+            test "$(wc -l <hosts)" -eq 1
+            test "$(ssh-keygen -lf hosts | awk '{print $2}')" = "$pin" || { echo "HOST_KEY_MISMATCH"; exit 3; }
+          cat > prompt.sh <<'ASKPASS'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PWD"
+          ASKPASS
+          chmod 700 prompt.sh
+          export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
+          timeout 95 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+            -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -Ex 'RESTRICTED_ENTRY_VERIFIED|HISTORY_MATCH|HISTORY_REVIEW|HISTORY_UNKNOWN'
+          import os,stat,sys,hashlib,subprocess,fcntl,time,re
+          from pathlib import Path
+          def require(ok, reason):
+              if not ok: raise SystemExit(reason)
+          def safe(p,directory=False):
+              st=p.lstat()
+              require(st.st_uid==0 and not st.st_mode&0o022 and (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode) and st.st_nlink==1),'unexpected permissions')
+          require(os.getuid()==0 and time.time()<1798142400,'check window or user')
+          for p in ('/opt','/root','/root/.ssh'): safe(Path(p),True)
+          target=Path('/opt/bh26-pair-v1')
+          safe(target)
+          require(hashlib.sha256(target.read_bytes()).hexdigest()=='fd0ae76f2d56fd17f37b781bc1aff0703e29f1c0fd5d96a4ca254ee88c6dfd66','utility changed')
+          require(not any((Path('/var/lib/private')/('bh26-reader-'+a)/'.ready').exists() for a in ('n','l')), 'check saved pairing first')
+          settings=subprocess.check_output(['/usr/sbin/sshd','-T'],stderr=subprocess.DEVNULL).decode().splitlines()
+          require('pubkeyauthentication yes' in settings and 'permittty yes' in settings and 'forcecommand none' in settings and any(x in settings for x in ('permitrootlogin yes','permitrootlogin prohibit-password','permitrootlogin without-password','permitrootlogin forced-commands-only')),'server policy')
+          require(any(x.startswith('authorizedkeysfile ') and '.ssh/authorized_keys' in x.split() for x in settings),'key location')
+          require(not any(x.startswith('acceptenv ') and any(y not in ('LANG','LC_*','COLORTERM','TERM') for y in x.split()[1:]) for x in settings),'env policy')
+          line=b'restrict,pty,expiry-time="20261224200000Z",command="exec /opt/bh26-pair-v1 both" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPKQqLc9AEaDKI1C5pEN+kXrrEqUuTcd++6DPFis0hV BH26'
+          key=line.split(b'ssh-ed25519 ')[1].split()[0]
+          auth=Path('/root/.ssh/authorized_keys')
+          safe(auth)
+          fd=os.open(auth,os.O_RDWR|os.O_APPEND|os.O_NOFOLLOW)
+          with os.fdopen(fd,'a+b',buffering=0) as fp:
+              fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              require(os.path.samestat(os.fstat(fd),auth.lstat()) and os.fstat(fd).st_size<1048576,'file changed')
+              fp.seek(0)
+              old=fp.read()
+              require(key not in old,'key already present')
+              addition=(b'' if not old or old.endswith(b'\n') else b'\n')+line+b'\n'
+              n=fp.write(addition)
+              os.fsync(fd)
+              fp.seek(0)
+              result=fp.read()
+              if n!=len(addition) or result!=old+addition:
+                  if result==old+addition[:n]:
+                      fp.truncate(len(old))
+                      os.fsync(fd)
+                  raise SystemExit('write check failed')
+              print('RESTRICTED_ENTRY_VERIFIED')
+          def ssh_history(start,end):
+              output=subprocess.run(['journalctl','--no-pager','--utc','--since='+start+' 00:00:00 UTC','--until='+end+' 00:00:00 UTC','-o','cat','-g','Accepted publickey','_COMM=sshd'],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=25)
+              return re.findall(rb'Accepted publickey for (\S+) from \S+ .*? (SHA256:[a-zA-Z0-9+/]+)',output.stdout)
+          try:
+              window=ssh_history('2026-12-14','2026-12-18')
+              before=ssh_history('2026-11-28','2026-12-14')
+              print('HISTORY_MATCH' if len(window)==7 and set(window)<=set(before) else 'HISTORY_REVIEW')
+          except Exception:
+              print('HISTORY_UNKNOWN')
+          PYTHON
