@@ -36,7 +36,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -E '^VALIDATION [01 ]+'
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -E '^VALIDATION [0-9 ]+'
 
           import subprocess,pathlib,re,stat,gzip,hashlib
           from pathlib import Path
@@ -50,6 +50,7 @@ jobs:
               if match:return match.groups()
           prior=set()
           window=[]
+          days=[]
           later=set()
           seen=set()
           for p in Path('/var/log').glob('auth.log*'):
@@ -62,10 +63,14 @@ jobs:
                       if day<b'2026-12-14' and day>=b'2026-10-01' and x:prior.add(x)
                       if b'2026-12-14'<=day<b'2026-12-18':
                           window.append(x)
+                          days.append(day)
                           seen.add(day)
                       if day>=b'2026-12-18' and x:later.add(x)
           def same(a,b):
               return a[0]==b[0] and a[2]==b[2]
-          checks=[valid,len(window)==7,all(window),len({x[2] for x in window if x})==1,all(x and x[0]==b'root' and x[2] in fingerprints for x in window),all(x and any(same(x,b) for b in prior) for x in window),all(x and x in prior for x in window),all(x and any(same(x,b) for b in later) for x in window),all(x and x in later for x in window),not bool(seen & {b'2026-12-15',b'2026-12-16'}),all(x[0]==b'root' and x[2] in fingerprints for x in later),hashlib.sha256(Path('/opt/bh26-pair-v1').read_bytes()).hexdigest()=='fd0ae76f2d56fd17f37b781bc1aff0703e29f1c0fd5d96a4ca254ee88c6dfd66']
-          print('VALIDATION',*[int(c) for c in checks])
+          def flags(x):
+              return [x[0]==b'root',x[2] in fingerprints,any(same(x,b) for b in prior),any(same(x,b) for b in later),any(x[1]==b[1] for b in prior)]
+          for i in range(14,18):
+              here=[x for x,d in zip(window,days) if d==('2026-12-%02d'%i).encode()]
+              print('VALIDATION',i,len(here),len(set(x[2] for x in here)),*[sum(flags(x)[j] for x in here) for j in range(5)])
           PYTHON
