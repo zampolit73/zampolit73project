@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Continue guarded reader after confirmed window
+      - name: Prepare isolated read only identity locally and verify certificate
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyJDKTTCIBmzjvL4QwpFD
-          2PrhxlrFOpRKGkEJAHjS4bVyLJvVdPVD7fwEoV5Q5W9nBWm4OBtuQ7I727cUrQlV
-          jPlioM23oOZqukGjaKWxdT4rD0k9AKPFgITi/G+6AgI2kPHTLQSf/n33ODm8dxxP
-          9xkQLJksIXCl43cJwnifI1RN9HkAr8ii8CecdmrJMsDn9uLE9LaRSDrQOMDbW3gE
-          nHBz56efF6MVMlXRPQUzVDvFLP2TI69AQt84Vv20Eeew0vVCj/u5ZG3jm4xIK+F9
-          3cZ7Cfsqje9kNaeyn5QnVFUMuDUlO1kReeTvVym+NVHtQOGqbrAhjtewEy495qTy
-          LHMPJa8NsvOcgSGPQGU8lE/5a3T98SbHdzT3w9no6rI/1VG8eMPyOHVTxHj7RVbX
-          hcHbpkE3lO3A/ZF1jZG426UeU3eCOK+/XVDQ02bcrzDPPkDfwmDKDelkPoedfwGH
-          aLklE5Kc8QhKIF6jgpeIX1KiElL50PBmB0ixZ1pIBBDLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvPIervOFtxLgAi9THJCd
+          45PiPDBkAIY+/vIwHnNYOhPVVFn/lKDCE+Cb50CLNTt0Xwx43tJclvXbBnEafRty
+          dsdppRPZf7zQUpCD7Bzorijt0G+viHuYSWD55y8YLcM+U37cm3oLL9deeiKNjUbS
+          XJCJIk8GBB4PNNYe7y5y/O/gqKj7y7JP70uc8fzB8I5Yq389pZNZukbtp6xFfSw9
+          tzbUhexgVj1jiDe3opoHg1Qzz6gknFykuX38LSZlU/WmpIzQzMAcyqi162WC+dA+
+          pK35sbJavJmW6rp6YE2zZ96Z9+jyy5ZKRSVr8kj+BPIK8+27/3VMBaKl2537KT9p
+          2Qf/OhgeFg9oPjAdxKnS/XzTMDtuQS/d7ynODcgkxPtJRhQllrwx4aW/X1sv8PvW
+          Oa8TXinS5wojuT2z7gv05e7BhTFrbdrFaWX+ZP3HbqWOqLShzPMTfyCyvueljmnF
+          xFt6aIG94wyZhy0SCtbe7ZdIfqd+ExFAXPVeS4l8NZpvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,60 +49,24 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import json,os,subprocess,time,sqlite3,stat
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | fold -w 240 | while read -r part; do printf %s "$part" | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0; echo; done
+          import os,subprocess,stat,base64,time
           from pathlib import Path
-          slot=1797974100
-          base=Path('/var/lib/bh26-collector')
-          permit=Path('/run/bh26-collector/permit')
-          unit="bh26-collector.service"
-          def active(u):
-              return int(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0)
-          def summary():
-              return [active(u) for u in [unit,'zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service']]
-          def query():
-              p=base/'runs.sqlite'
-              if not p.exists():return None
-              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-              row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
-              db.close()
-              return None if not row else json.loads(row[0] or '{}')
-          def main():
-              os.umask(0o077)
-              if summary()!=[1,1,1] or not 60<time.time()-slot<730:return [99]+summary()
-              import hashlib
-              for name,digest in [('read.py','e84ec7ce938e8842fdf6b6b482798b87d399c9722b0261ec39d999b5eede3fb5'),('gate.py','73bdf13247271c48d09fe7cc27e72836265af5da806e3f3c55610fc4441afaaf')]:
-                  p=Path('/opt/bh26-collector')/name
-                  if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
-              record=query()
-              if record is None:
-                  if any(active('bh26-reader-'+s+'.service') for s in ('n','l')):return [98]
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  prior=db.execute("SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 1").fetchone()
-                  resume=db.execute("SELECT resume FROM config WHERE k=1").fetchone()[0]
-                  db.close()
-                  if not prior or not prior[1] or prior[0]>=slot or time.time()<=resume:return [94]
-                  with open(permit,'x') as p:p.write(str(slot))
-                  try:
-                      result=subprocess.run(['systemctl','reload',unit],timeout=112,capture_output=True)
-                  finally:
-                      permit.unlink(missing_ok=True)
-                  if result.returncode!=0:return [97]+summary()
-                  record=query()
-              return [summary(),record.get('n',[]),record.get('l',[])] if record else [96]
-          result=main()
-          if len(result)==3 and isinstance(result[0],list):
-              # Inspect only the existing project configuration. No HTTP requests or config disclosure.
-              import re
-              candidates=[Path('/etc/nginx/sites-enabled')/name for name in ('zampolit73project','zampolit73project.conf','zampolit73.duckdns.org','zampolit73.duckdns.org.conf')]
-              files=[p for p in candidates if p.is_file() and p.resolve().is_relative_to('/etc/nginx') and p.stat().st_size<262144]
-              conf='\n'.join(p.read_text(errors='replace') for p in files)
-              conf=re.sub(r'(?m)#.*','',conf)
-              app=Path('/var/www/zampolit73project/current/routes')
-              routes=[app/n for n in ('api.php','web.php')]
-              defs=[r.read_text(errors='replace') for r in routes if r.is_file() and r.stat().st_size<1048576]
-              result.append([len(defs),int(any(re.search('bh26|bench[-_]?hunter',s,re.I) for s in defs)),active('nginx'),int(bool(files)),int(bool(re.search(r'listen\s+[^;]*443[^;]*ssl',conf))),int(bool(re.search(r'location[^{};]*bh26',conf,re.I))),int(bool(re.search(r'server_name[^;]*zampolit73\.duckdns\.org',conf)))])
-          print(json.dumps(result))
-          
+          os.umask(0o077)
+          assert os.getuid()==0 and time.time()<1799798400
+          p=Path('/var/lib/bh26-bench-identity')
+          key=p/'reader.key'
+          cert=p/'reader.crt'
+          def ssl(*args):
+              return subprocess.run(['/usr/bin/openssl',*args],check=True,capture_output=True).stdout
+          if not p.exists():
+              p.mkdir(mode=0o700)
+              ssl('req','-newkey','rsa:2048','-nodes','-x509','-sha256','-days','20','-subj','/CN=reader','-addext','basicConstraints=critical,CA:FALSE','-addext','keyUsage=critical,digitalSignature','-keyout',key,'-out',cert)
+          for path in (p,key,cert):
+              assert not path.is_symlink() and path.stat().st_uid==0 and not path.stat().st_mode & 0o077
+          assert key.is_file() and cert.is_file() and key.stat().st_nlink==1
+          assert ssl('x509','-in',cert,'-noout','-pubkey')==ssl('pkey','-in',key,'-pubout')
+          public=ssl('x509','-in',cert,'-outform','DER')
+          print(base64.b64encode(public).decode())
           PYTHON
           echo
