@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Complete the pending recovery only once with no internal retry
+      - name: Correlate bridge counters with prior slot activity without network probes
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA7U3sXQbFqOUYYPME18Hw
-          cDR0ewFLZpyMj3vP9JumSEQe4rXGL+Hzi8xkrvjoP+nfvUw4X0VtEf+YoPbgatAf
-          GxZo3s1B3M+xNAmSzmxFECvTJs0HC+TnLOv9OgjBruB48N07kjjWGIKT1VAgP40+
-          L3SB4u86frQZ4TYl073RhcyDAk6MmG9b0yO3elZuqDie2peZXusQpIMv8iv8b++k
-          gRr1QIs/k/yMhJWt1EIXxI0T6x5QRsVF+abXuvavpDGG9W/dOikXAmz6qGqolKxk
-          9qyVNiy0PrzMX/l8AY0SyaVHeKa6+OM5V7imW2nTrsg7T9uyC2lwJJhJFcqm/7C1
-          mXwc5YcYAIeSFtwwZ0Ivgx/GoGNjStgvSoTkYIzKSvn3BGLb+xHChQPHzcid6N25
-          5G0q4I2IyZVjAeyIq1BxIzXz5vZFF8newAbwRUapbngh+y1cy8WXQ2k8FjgLFbmB
-          6zhYBBd3P0FIjHNoXqR2Knipjhgi0d+Qeaxqf9Us7HILAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAkXEFbzRDbaXOiYfui8cS
+          XjOfk69CL5xdmlDOhSphiP/Ux+9rV0x94PGFRYLfTJWPYLdc9UYr8VuOTthrvtLN
+          U6PWm32tnqv5yj//oLQ1/SQkThtXA/J8jqaFLWvcU7oXTVIcAkJD2UcFxxfNUppI
+          041H5Ctl4uz5iPjrb68LpmpLswfEQAPX+yjnokgk90tkgjrQT2gwMpUM2O6kTcy8
+          ezoDis3UR/rUbVvPQfwn1m1wwjt4BjQSyrMYHh32phTrY6WEaGKz4McLHmKD3JdD
+          sIHL6i00QAmfQpWaW4V0Ut6//k1GfmibTicN04wk/gAZlDG2xTnM1G3Mv5HA80cH
+          1PlchdOiYzDJVpYgWKl9ZPvsmfMoOkOzfrkDL7pQBPf3yuwcgxQHkwpfh9sF26PA
+          jxR7qHRei6yMR1o7xk9QtvGra3Oq9KCTZFeBfpSNnBUzFuFM4eGA8ALiOuD2S84G
+          696rVEecUVoGLDj8MRqzZ0m/P0h0w2ZHS0/OM5Pm8k3HAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -50,152 +50,22 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import os,subprocess,sys,json,time,re,hashlib,stat
-          from pathlib import Path
-          source=r'''import os, sys, stat, hashlib, hmac, warnings, logging, asyncio, unicodedata
-          from pathlib import Path
-          from telethon import TelegramClient, connection, functions as F, types as T
-          warnings.filterwarnings("ignore",message="proxy argument will be ignored because python-socks is not installed",category=UserWarning,module="telethon.client.telegrambaseclient")
-          logging.disable(logging.CRITICAL)
-          os.umask(0o077)
-          def ensure(x):
-              if not x: raise RuntimeError('local check failed')
-          async def open_local(slot,scope,read,c):
-              ensure(slot in ('n','l') and os.getuid()!=0 and scope)
-              root=Path('/var/lib/bh26-reader-'+slot)
-              ensure(os.environ['STATE_DIRECTORY']==str(root))
-              ensure(root.stat().st_uid==os.getuid() and stat.S_IMODE(root.stat().st_mode)==0o700)
-              for f in (root/'client.session',root/'.ready'):
-                  ensure(f.is_file() and not f.is_symlink() and f.stat().st_size and f.stat().st_nlink==1)
-          
-              ensure(c['PROXY_HOST']=='127.0.0.1' and c['PROXY_PORT']=='1443')
-              client=TelegramClient(str(root/'client'),int(c['API_ID']),c['API_HASH'],connection=connection.ConnectionTcpMTProxyRandomizedIntermediate,
-                  proxy=('127.0.0.1',1443,c['PROXY_SECRET']),device_model='BH26 '+slot.upper(),system_version='Linux',app_version='1.0',
-                  auto_reconnect=False,connection_retries=0,request_retries=0,flood_sleep_threshold=0,receive_updates=False,catch_up=False,timeout=10)
-              client.session.save_entities=False
-              try:
-                  await client.connect()
-                  user=await client.get_me()
-                  ensure(user and not user.bot)
-                  ident=hmac.new(c['API_HASH'].encode(), ('bh26-account-'+str(user.id)).encode(),hashlib.sha256).hexdigest()
-                  ensure(hmac.compare_digest(ident,(root/'.ready').read_text(encoding='ascii')))
-                  status[0]=1
-                  return await read(client,root)
-              finally:
-                  await client.disconnect()
-          import datetime, json, secrets
-          from telethon.utils import get_peer_id
-          from telethon.errors import FloodWaitError, RPCError
-          slot=sys.argv[1]
-          # No contents, chat names or account IDs are written out. Technical state lives only within this run.
-          status=[0]*16
-          salt=bytes.fromhex(sys.stdin.readline().strip())
-          ensure(len(salt)==32)
-          seen=set()
-          peers={}
-          confirmed=set()
-          forums={}
-          topics=set()
-          covered=set()
-          done=set()
-          sample=None
-          def take(d,m):
-              if not isinstance(m,T.Message) or not m.date or m.id<=0 or get_peer_id(m.peer_id)!=d.id:return None
-              # Channel message IDs are shared. Basic group message IDs may be account-specific.
-              namespace='' if isinstance(d.input_entity,T.InputPeerChannel) else slot
-              ver=m.edit_date or m.date
-              token=hmac.new(salt,f'{namespace}/{d.id}/{m.id}/{int(ver.timestamp())}'.encode(),hashlib.sha256).hexdigest()
-              confirmed.add(d.id)
-              if token in seen:return False
-              seen.add(token)
-              return True
-          async def collect(client,root):
-              global sample
-              if not status[1]:
-                  status[12]=1
-                  n=0
-                  async for d in client.iter_dialogs(limit=500,ignore_migrated=True):
-                      n+=1
-                      if type(d.entity) not in (T.Chat,T.Channel) or getattr(d.entity,'left',False) or getattr(d.entity,'deactivated',False):continue
-                      if type(d.input_entity) not in (T.InputPeerChat,T.InputPeerChannel):continue
-                      peers[d.id]=d
-                      if getattr(d.entity,'forum',False):forums[d.id]=d
-                      if take(d,d.message) is not None and not getattr(d.entity,'forum',False) and sample is None:
-                          sample=d,d.message.id
-                      if sample and (slot=='n' or forums):break
-                  status[1]=0
-              status[12]=3
-              if sample and not status[7]:
-                  d,mid=sample
-                  msg=await client.get_messages(d.input_entity,ids=mid)
-                  status[7]=int(take(d,msg) is False)
-              status[12]=2
-              for d in (reversed(list(forums.values())) if slot=='l' else []):
-                  if d.id in done:continue
-                  await asyncio.sleep(0.4)
-                  try:
-                      page=await client(F.messages.GetForumTopicsRequest(peer=d.input_entity,offset_date=None,offset_id=0,offset_topic=0,limit=100))
-                      byid={m.id:m for m in page.messages if isinstance(m,T.Message)}
-                      for t in page.topics:
-                          if not isinstance(t,T.ForumTopic) or t.id<=0:continue
-                          pair=(d.id,t.id)
-                          topics.add(pair)
-                          m=byid.get(t.top_message)
-                          if not m:continue
-                          reply=getattr(m,'reply_to',None)
-                          top=(getattr(reply,'reply_to_top_id',None) or getattr(reply,'reply_to_msg_id',None)) if reply and getattr(reply,'forum_topic',False) else None
-                          if (top==t.id or (t.id==1 and not top)) and take(d,m) is not None:covered.add(pair)
-                      if len(page.topics)>=100 or getattr(page,'count',0)>len(page.topics):status[14]+=1
-                  except FloodWaitError:raise
-                  except RPCError:status[9]+=1
-                  done.add(d.id)
-                  if covered:break
-              status[12]=4
-          async def run():
-              c={k:os.environ.pop('TELEGRAM_READER_'+k) for k in ('API_ID','API_HASH','PROXY_HOST','PROXY_PORT','PROXY_SECRET')}
-              for attempt in (1,):
-                  status[11]=attempt
-                  try:
-                      await asyncio.wait_for(open_local(slot,True,collect,c),19)
-                      status[10]=0
-                      return
-                  except FloodWaitError:status[10]=1
-                  except asyncio.TimeoutError:status[10]=2
-                  except (ConnectionError,EOFError):status[10]=3
-                  except RPCError:status[10]=4
-                  except Exception as e:
-                      status[10]=5
-                      import traceback
-                      status[15]=next((t.lineno for t in reversed(traceback.extract_tb(e.__traceback__)) if t.filename=='<string>'),0)
-                  return
-          asyncio.run(run())
-          status[2:7]=[len(peers),len(confirmed),len(forums),len(topics),len(covered)]
-          status[8]=len(seen)
-          print(json.dumps([status,sorted(seen)]))
-          '''
-          compile(source,'<string>','exec')
-          SETTINGS='/etc/zampolit73-telegram-reader.env'
-          def once(slot):
-              unit='bh26-reader-'+slot
-              flags = ['DynamicUser=yes', 'StateDirectory=' + unit, 'StateDirectoryMode=0700',
-                       'EnvironmentFile=' + SETTINGS, 'UMask=0077', 'ProtectSystem=strict',
-                       'ProtectHome=yes', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'LimitCORE=0',
-                       'MemoryMax=192M', 'CPUQuota=25%', 'TasksMax=20', 'RuntimeMaxSec=48',
-                       'Restart=no', 'RestrictAddressFamilies=AF_UNIX AF_INET',
-                       'IPAddressDeny=any', 'IPAddressAllow=localhost']
-              cmd=['/usr/bin/systemd-run','--quiet','--wait','--pipe','--collect','--unit='+unit]
-              cmd.extend('--property='+p for p in flags)
-              cmd.extend(['/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',source,slot])
-              out=subprocess.run(cmd,input=key,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=52)
-              if out.returncode:return [0]*10+[6,0,0,0,0,0],set()
-              a,b=json.loads(out.stdout)
-              if len(a)!=16 or any(type(n)!=int or n<0 or n>10000 for n in a) or len(b)>5000 or any(not re.fullmatch('[0-9a-f]{64}',x) for x in b):raise SystemExit(1)
-              return a,set(b)
-          key=os.urandom(32).hex().encode()+b'\n'
-          if 900-int(time.time())%900<135 or time.time()>1797970500:print('[99]')
-          else:
-              l,y=once('l')
-              n,x=once('n') if l[10]!=1 else ([0]*10+[7,0,0,0,0,0],set())
-              print(json.dumps([n,l,len(x&y),len(x|y)]))
+          import subprocess,json,re
+          def journal(unit):
+              return subprocess.check_output(['journalctl','--no-pager','--utc','-o','short-iso','-u',unit,'--since=2026-12-22 20:03:30 UTC','--until=2026-12-22 20:06:00 UTC']).lower().splitlines()
+          rows=journal('zampolit73project-telegram-ws-bridge.service')
+          def per(u):
+              j=journal('bh26-reader-'+u+'.service')
+              a=[x[:19] for x in j if b'started ' in x]
+              b=[x[:19] for x in j if b'deactivated successfully' in x or b'finished ' in x]
+              return [(v,w) for v in a for w in [next((k for k in b if k>=v),v)]]
+          def summary(lines):
+              session=[x for x in lines if b'ws session closed' in x]
+              return [len(session),sum(b'upstream: tcp_reset' in x for x in session),sum(b'(0 pkts) in' in x for x in session),sum(b'pool hit' in x for x in lines),sum(b'handshake' in x or b'429 ' in x for x in lines),sum(b'fallback' in x for x in lines)]
+          out=[summary(rows)]
+          for u in ['l','n']:
+              for v,w in per(u)[:2]:
+                  out.append(summary([x for x in rows if v<=x[:19]<=w]))
+          print(json.dumps(out))
           PYTHON
           echo
