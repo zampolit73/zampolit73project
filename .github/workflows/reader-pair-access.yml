@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Review aggregate bridge diagnostics offline
+      - name: Compare local bridge close counters with previous idle interval
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -50,13 +50,11 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import subprocess,json,os
-          def get(*a):return subprocess.run(a,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12).stdout.lower()
-          bridge='zampolit73project-telegram-ws-bridge.service'
-          def state(u):return int(get('systemctl','is-active',u).strip()==b'active')
+          import subprocess,json,re
           def stats(a,b):
-              rows=get('journalctl','--utc','--since=2026-12-22 '+a+' UTC','--until=2026-12-22 '+b+' UTC','-u',bridge,'--no-pager','-o','cat').splitlines()
-              return [len(rows)]+[sum(any(term in row for term in terms.split()) for row in rows) for terms in (b'timeout timed',b'close disconnect',b'fail error',b'reset eof incomplete',b'429 flood',b'403 forbidden',b'handshake',b'fallback',b'connect',b'pool',b'redirect',b'refus',b'started stopped')]
-          print(json.dumps([[state(u) for u in (bridge,'zampolit73project-telegram-reader.service','bh26-reader-n.service','bh26-reader-l.service')],stats('19:55:00','19:56:25'),stats('19:56:26','19:57:40')]))
+              rows=subprocess.check_output(['journalctl','--no-pager','-o','cat','-u','zampolit73project-telegram-ws-bridge.service','--since=2026-12-22 '+a+' UTC','--until=2026-12-22 '+b+' UTC']).lower().splitlines()
+              rows=[x for x in rows if b'ws session closed' in x]
+              return [len(rows)]+[sum(t in x for x in rows) for t in (b'upstream: tcp_reset',b'upstream: ws_close',b'upstream:',b'client:',b'v0 b (0 pkts)',b'(0 pkts) in',b'(1 pkts) in',b'(2 pkts) in')]+[sum(bool(re.search(rb'in [0-2]\\?\.\ds',x)) for x in rows)]
+          print(json.dumps([stats('19:50:00','19:54:59'),stats('19:55:00','19:56:25'),stats('19:56:26','19:57:40')]))
           PYTHON
           echo
