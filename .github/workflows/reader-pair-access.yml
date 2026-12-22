@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Verify pairing runtime and local bridge without accessing session contents
+      - name: Update only the inactive pairing helper and verify checksum
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -37,13 +37,215 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -Ex '^VALIDATION [0-9 ]+'
+          import hashlib,os,stat,subprocess,tempfile
           from pathlib import Path
+          p=Path('/opt/bh26-pair-v1')
+          new=r'''#!/usr/bin/python3 -I
+          """Local operator only. Two isolated, idle-by-default Telegram client slots."""
+          import asyncio
+          import getpass
+          import hashlib
+          import hmac
+          import logging
+          import os
+          import shutil
           import subprocess
-          p=Path('/opt/zampolit73-telegram-reader-venv/lib/python3.12/site-packages/telethon')
-          conn=(p/'network/connection/tcpmtproxy.py').read_text()
-          base=(p/'client/telegrambaseclient.py').read_text()
-          s=Path('/var/lib/private/bh26-reader-n')
-          j=subprocess.run(['journalctl','--since=-50min','--no-pager','-u','bh26-reader-n.service','-o','cat'],capture_output=True).stdout
-          tcp=Path('/proc/net/tcp').read_text().splitlines()[1:]
-          print('VALIDATION',*[int(v) for v in (s.exists(),(s/'.ready').exists(),(s/'client.session').exists(),(s/'client.session').exists() and (s/'client.session').stat().st_size>0,any(l.split()[1]=='0100007F:05A3' and l.split()[3]=='0A' for l in tcp),'proxy[2]' in conn,'_proxy = proxy' in base,'proxy argument will be ignored' in base,b'status=1/FAILURE' in j,b'Timed out' in j,b'signal' in j,b'INT' in j)])
+          import pwd
+          import stat
+          import sys
+          import warnings
+          from pathlib import Path
+          
+          TOOL = '/opt/bh26-pair-v1'
+          PYTHON = '/opt/zampolit73-telegram-reader-venv/bin/python'
+          SETTINGS = '/etc/zampolit73-telegram-reader.env'
+          SLOTS = ('n', 'l')
+          
+          
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+          
+          
+          def terminal():
+              return all(os.isatty(i) for i in (0, 1, 2))
+          
+          
+          def launch(slot):
+              require(os.getuid() == 0 and terminal(), 'Запустите через sudo в личном терминале.')
+              unit = 'bh26-reader-' + slot
+              try:
+                  pwd.getpwnam(unit)
+              except KeyError:
+                  pass
+              else:
+                  raise SystemExit('Имя службы уже занято. Повторный вход не запускался.')
+              require(Path(TOOL).is_file() and not Path(TOOL).is_symlink(), 'Missing client')
+              require(os.stat(TOOL).st_uid == 0 and not (os.stat(TOOL).st_mode & 0o022), 'Check client ownership')
+              for directory in (Path('/var/lib') / unit, Path('/var/lib/private') / unit):
+                  if directory.is_symlink():
+                      require(directory == Path('/var/lib') / unit and
+                              directory.resolve() == Path('/var/lib/private') / unit, 'Unexpected state link')
+                  elif directory.exists():
+                      require(directory == Path('/var/lib/private') / unit and directory.is_dir() and
+                              (directory / '.owner-v1').is_file(), 'Existing directory is not managed by this tool')
+              flags = ['DynamicUser=yes', 'StateDirectory=' + unit, 'StateDirectoryMode=0700',
+                       'EnvironmentFile=' + SETTINGS, 'UMask=0077', 'ProtectSystem=strict',
+                       'ProtectHome=yes', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'LimitCORE=0',
+                       'MemoryMax=192M', 'CPUQuota=25%', 'TasksMax=20', 'RuntimeMaxSec=240',
+                       'Restart=no', 'RestrictAddressFamilies=AF_UNIX AF_INET',
+                       'IPAddressDeny=any', 'IPAddressAllow=localhost']
+              cmd = ['/usr/bin/systemd-run', '--quiet', '--wait', '--pty', '--collect', '--unit=' + unit]
+              cmd.extend('--property=' + p for p in flags)
+              os.execv(cmd[0], cmd + [PYTHON, '-I', '-B', TOOL, '--local', slot])
+          
+          
+          def show(code,slot):
+              import qrcode
+              qr = qrcode.QRCode(border=4)
+              qr.add_data(code)
+              qr.make(fit=True)
+              matrix = qr.get_matrix()
+              height = len(matrix)
+              size = shutil.get_terminal_size()
+              wide = size.columns > 2*height and size.lines >= height + 3
+              width = height * 2 if wide else height
+              rows = height if wide else (height+1)//2
+              require(size.columns > width and size.lines >= rows + 3,
+                      f'Нужно не менее {height+1} колонок и {(height+1)//2+3} строк. Уменьшите шрифт.')
+              lines=[]
+              if wide:
+                  for row in matrix:
+                      lines.append(''.join(('\033[40m  ' if bit else '\033[47m  ') for bit in row) + '\033[0m')
+              else:
+                  matrix.append([False]*height)
+                  for i in range(0,height,2):
+                      lines.append('\033[30;47m'+''.join(' ▀▄█'[int(a)+2*int(b)] for a,b in zip(matrix[i],matrix[i+1]))+'\033[0m')
+              print('\033[?1049h\033[2J\033[H'+slot.upper()+' | Telegram QR\n'+'\n'.join(lines), flush=True)
+          
+          
+          async def authorize(slot):
+              from telethon import TelegramClient, connection
+              from telethon.errors import SessionPasswordNeededError
+              path = Path('/var/lib/bh26-reader-' + slot)
+              require(terminal() and os.getuid() != 0 and os.environ.get('STATE_DIRECTORY') == str(path),
+                      'Требуется изолированный терминал.')
+              require(path.stat().st_uid == os.getuid() and stat.S_IMODE(path.stat().st_mode) == 0o700,
+                      'Check state directory')
+              (path / '.owner-v1').touch(mode=0o600, exist_ok=True)
+              conf = {k: os.environ.pop('TELEGRAM_READER_' + k)
+                      for k in ('API_ID', 'API_HASH', 'PROXY_HOST', 'PROXY_PORT', 'PROXY_SECRET')}
+              require(conf['PROXY_HOST'] == '127.0.0.1' and conf['PROXY_PORT'] == '1443' and
+                      conf['PROXY_SECRET'] and conf['API_HASH'], 'Локальный транспорт не настроен.')
+              print('Слот ' + slot.upper() + '. Telegram API. Вход создаст отдельный сеанс на этом сервере.')
+              print('Отправка и запросы истории отключены. Проверьте аккаунт на телефоне.')
+              require(input('Для продолжения введите букву слота: ').strip().lower() == slot, 'Отмена.')
+              print('1/4 Подключение через локальный MTProxy…',flush=True)
+              warnings.filterwarnings('ignore',message='proxy argument will be ignored because python-socks is not installed',category=UserWarning,module='telethon.client.telegrambaseclient')
+              client = TelegramClient(str(path / 'client'), int(conf['API_ID']), conf['API_HASH'],
+                  connection=connection.ConnectionTcpMTProxyRandomizedIntermediate,
+                  proxy=('127.0.0.1', 1443, conf['PROXY_SECRET']),
+                  device_model='BH26 ' + slot.upper(), system_version='Linux', app_version='1.0',
+                  auto_reconnect=False, connection_retries=0, request_retries=0, flood_sleep_threshold=0,
+                  timeout=10, catch_up=False)
+              client.session.save_entities = False
+              try:
+                  stage='MTProxy / соединение с Telegram'
+                  await asyncio.wait_for(client.connect(), timeout=20)
+                  stage='проверка входа'
+                  print('2/4 Проверка авторизации…',flush=True)
+                  if not await client.is_user_authorized():
+                      stage='получение QR'
+                      print('3/4 Получение QR для '+slot.upper()+'…',flush=True)
+                      qr = await asyncio.wait_for(client.qr_login(),timeout=20)
+                      try:
+                          try:
+                              stage='сканирование QR'
+                              show(qr.url,slot)
+                              await qr.wait()
+                          finally:
+                              print('\033[0m\033[2J\033[H\033[?1049l', end='', flush=True)
+                      except SessionPasswordNeededError:
+                          stage='облачный пароль'
+                          warnings.simplefilter('error', getpass.GetPassWarning)
+                          await client.sign_in(password=getpass.getpass('Облачный пароль Telegram (только локально): '))
+                  stage='проверка аккаунта'
+                  print('4/4 Проверка аккаунта…',flush=True)
+                  me = await asyncio.wait_for(client.get_me(),timeout=15)
+                  require(me is not None and not me.bot, 'Личный аккаунт не подтверждён.')
+                  marker = hmac.new(conf['API_HASH'].encode(), ('bh26-account-' + str(me.id)).encode(),
+                                    hashlib.sha256).hexdigest()
+                  tmp = path / '.ready.tmp'
+                  tmp.write_text(marker, encoding='ascii')
+                  tmp.replace(path / '.ready')
+                  print(slot.upper() + ' OK. Сеанс сохранён. Чтение чатов не запущено.')
+              except asyncio.TimeoutError:
+                  raise SystemExit('Истёк срок QR.' if stage=='сканирование QR' else 'Тайм-аут: '+stage)
+              except EOFError as exc:
+                  raise SystemExit('Обрыв потока: '+stage+' ('+type(exc).__name__+')')
+              except Exception as exc:
+                  raise SystemExit('Ошибка: '+stage+' ('+type(exc).__name__+')')
+              finally:
+                  await client.disconnect()
+          
+          
+          def main():
+              os.umask(0o077)
+              logging.disable(logging.CRITICAL)
+              args = sys.argv[1:]
+              if args == ['both']:
+                  require(os.getuid() == 0 and terminal(), 'Нужен личный терминал владельца.')
+                  for slot in SLOTS:
+                      rc = subprocess.run([TOOL, slot]).returncode
+                      if rc:
+                          sys.exit(rc)
+                  marks = []
+                  for slot in SLOTS:
+                      marker = Path('/var/lib/private/bh26-reader-' + slot) / '.ready'
+                      require(marker.is_file() and not marker.is_symlink() and marker.stat().st_size == 64,
+                              'Не удалось подтвердить оба входа.')
+                      marks.append(marker.read_bytes())
+                  require(not hmac.compare_digest(*marks), 'В обоих слотах один аккаунт. Нужна проверка.')
+                  print('BOTH OK. Подтверждены два разных аккаунта. Автозапуск выключен.')
+              elif len(args) == 1 and args[0] in SLOTS:
+                  launch(args[0])
+              elif len(args) == 2 and args[0] == '--local' and args[1] in SLOTS:
+                  try:
+                      asyncio.run(authorize(args[1]))
+                  except KeyboardInterrupt:
+                      sys.exit('Вход прерван сигналом Ctrl+C.')
+                  except EOFError:
+                      sys.exit('Терминал закрыл ввод до подтверждения.')
+                  except Exception as exc:
+                      sys.exit('Вход не подтверждён. ' + type(exc).__name__)
+              else:
+                  sys.exit('Usage: sudo /opt/bh26-pair-v1 both')
+          
+          
+          if __name__ == '__main__':
+              main()
+          '''.encode('utf-8')
+          def check(c):
+              if not c:raise SystemExit('Validation failed')
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          check(os.getuid()==0 and p.is_file() and not p.is_symlink() and p.stat().st_uid==0 and stat.S_IMODE(p.stat().st_mode)==0o755)
+          check(digest(p.read_bytes())=='fd0ae76f2d56fd17f37b781bc1aff0703e29f1c0fd5d96a4ca254ee88c6dfd66')
+          check(digest(new)=='e87ccf410e453912bd23c02ecbd630a3d92d176a2d57a6a35fae7491856fa0f8')
+          compile(new,str(p),'exec')
+          for slot in ('n','l'):
+              state=subprocess.check_output(['systemctl','show','--property=ActiveState','--value','bh26-reader-'+slot+'.service']).strip()
+              check(state in (b'inactive',b'failed'))
+          fd,tmp=tempfile.mkstemp(dir='/opt',prefix='.bh26-update-')
+          try:
+              with os.fdopen(fd,'wb') as fp:
+                  fp.write(new)
+                  fp.flush()
+                  os.fchmod(fd,0o755)
+                  os.fsync(fd)
+              check(Path(tmp).read_bytes()==new)
+              os.replace(tmp,p)
+          finally:
+              Path(tmp).unlink(missing_ok=True)
+          check(p.read_bytes()==new and p.stat().st_uid==0 and stat.S_IMODE(p.stat().st_mode)==0o755)
+          print('VALIDATION 1 1 1')
           PYTHON
