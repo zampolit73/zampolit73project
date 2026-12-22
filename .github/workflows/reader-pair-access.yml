@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Continue bounded coverage after completed cycle
+      - name: Continue guarded reader after confirmed window
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAquGDHIiZ4/WG+KHU/X3l
-          k+7fSx5xza/drWhE0ZMe2DrglzE6Recw0a2/7ILWIrufm8vmKH8KFOU7cRIDKlw8
-          N8iKr4zsM3XUNZuMK5b3Hg5A/AVl5sYfG2CTemL2rBRLsI6989A7kqay5b77+Ccc
-          4tsIluwmYNioMoQrUU0N8HdPDPiN3DyZ3inXomHDFXVBNbIFdZZDh4xUuAO7+FRW
-          RjA1fGgMyhnBYc/w5DB+0+7PQ9bivGcps5h9tRIyyJHhJrbpuN90A13NPGoa2TcH
-          a2389YuWlxTYr3NoGHpuKM40RCsFTahTWKN8VpkzbtZd9N21jypE2oz9G3Ag1IOx
-          2ZrfLHRWo1bmbkBWtHaMxVN2bAi+SujQwMT4OUrLxu0moIG9caKJTGq7v4DbPIfn
-          NxyjmoDR9HG6Ib0FFNdLieg1ewuZBR9IkGGSiNkqPcNCuGyz5Pl6kcCGuOh6I4V7
-          ygSD5Kna8GxRJTVSLuQm0cv8H39xMqVU+00u1iLmElp7AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvfNihyxOaQsmZF8s2g+6
+          5WTKr43NV+VYzr1WIWQXcFqoz4syxxhW/i632ZgxB/DqU6V8cHKV4SkMTLX2tqj6
+          M20nm1t8SAcwFJA62ufk5bxs1FwNfeZEUZuBb8/G4KBJc18FyOTwgdxgT4DQToTg
+          QMh04YSjiAeJL6CCfbwM5YMo8hwhikbvcyps8HT/JFuu4tEnlNHPwj6uYCny9s7v
+          HBeDABEE2lMTovKkMUCaBX1AnkwLIG7o3/QyLL4q+qpiD6qH205nLEQ4oNh+byK7
+          tDhmz3Wg5JO7G+kulrsXYrWxDPocjcJHV14otuYkmRQ/bcIYF4srIsJZtbXwvsgG
+          mpdJK3H4RT/hFR3puQwSoipDb3QiFSKjcwTn5AciVeS0hGY08eUtHTAgJ9B2fI1O
+          xTjdurfSOr4lt63X6U1W9UUoJ6fT+F/l8OdLkLkbrprFuQn1S+cdNv3TJVXud+LO
+          QMy9Xc6Vh/qrqSkBUKgTg0qJ06O5lePudL9Ibt3kTHPbAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1797972300
+          slot=1797973200
           base=Path('/var/lib/bh26-collector')
           permit=Path('/run/bh26-collector/permit')
           unit="bh26-collector.service"
