@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvfNihyxOaQsmZF8s2g+6
-          5WTKr43NV+VYzr1WIWQXcFqoz4syxxhW/i632ZgxB/DqU6V8cHKV4SkMTLX2tqj6
-          M20nm1t8SAcwFJA62ufk5bxs1FwNfeZEUZuBb8/G4KBJc18FyOTwgdxgT4DQToTg
-          QMh04YSjiAeJL6CCfbwM5YMo8hwhikbvcyps8HT/JFuu4tEnlNHPwj6uYCny9s7v
-          HBeDABEE2lMTovKkMUCaBX1AnkwLIG7o3/QyLL4q+qpiD6qH205nLEQ4oNh+byK7
-          tDhmz3Wg5JO7G+kulrsXYrWxDPocjcJHV14otuYkmRQ/bcIYF4srIsJZtbXwvsgG
-          mpdJK3H4RT/hFR3puQwSoipDb3QiFSKjcwTn5AciVeS0hGY08eUtHTAgJ9B2fI1O
-          xTjdurfSOr4lt63X6U1W9UUoJ6fT+F/l8OdLkLkbrprFuQn1S+cdNv3TJVXud+LO
-          QMy9Xc6Vh/qrqSkBUKgTg0qJ06O5lePudL9Ibt3kTHPbAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyJDKTTCIBmzjvL4QwpFD
+          2PrhxlrFOpRKGkEJAHjS4bVyLJvVdPVD7fwEoV5Q5W9nBWm4OBtuQ7I727cUrQlV
+          jPlioM23oOZqukGjaKWxdT4rD0k9AKPFgITi/G+6AgI2kPHTLQSf/n33ODm8dxxP
+          9xkQLJksIXCl43cJwnifI1RN9HkAr8ii8CecdmrJMsDn9uLE9LaRSDrQOMDbW3gE
+          nHBz56efF6MVMlXRPQUzVDvFLP2TI69AQt84Vv20Eeew0vVCj/u5ZG3jm4xIK+F9
+          3cZ7Cfsqje9kNaeyn5QnVFUMuDUlO1kReeTvVym+NVHtQOGqbrAhjtewEy495qTy
+          LHMPJa8NsvOcgSGPQGU8lE/5a3T98SbHdzT3w9no6rI/1VG8eMPyOHVTxHj7RVbX
+          hcHbpkE3lO3A/ZF1jZG426UeU3eCOK+/XVDQ02bcrzDPPkDfwmDKDelkPoedfwGH
+          aLklE5Kc8QhKIF6jgpeIX1KiElL50PBmB0ixZ1pIBBDLAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1797973200
+          slot=1797974100
           base=Path('/var/lib/bh26-collector')
           permit=Path('/run/bh26-collector/permit')
           unit="bh26-collector.service"
@@ -90,7 +90,19 @@ jobs:
                   if result.returncode!=0:return [97]+summary()
                   record=query()
               return [summary(),record.get('n',[]),record.get('l',[])] if record else [96]
-          print(json.dumps(main()))
+          result=main()
+          if len(result)==3 and isinstance(result[0],list):
+              # Inspect only the existing project configuration. No HTTP requests or config disclosure.
+              import re
+              candidates=[Path('/etc/nginx/sites-enabled')/name for name in ('zampolit73project','zampolit73project.conf','zampolit73.duckdns.org','zampolit73.duckdns.org.conf')]
+              files=[p for p in candidates if p.is_file() and p.resolve().is_relative_to('/etc/nginx') and p.stat().st_size<262144]
+              conf='\n'.join(p.read_text(errors='replace') for p in files)
+              conf=re.sub(r'(?m)#.*','',conf)
+              app=Path('/var/www/zampolit73project/current/routes')
+              routes=[app/n for n in ('api.php','web.php')]
+              defs=[r.read_text(errors='replace') for r in routes if r.is_file() and r.stat().st_size<1048576]
+              result.append([len(defs),int(any(re.search('bh26|bench[-_]?hunter',s,re.I) for s in defs)),active('nginx'),int(bool(files)),int(bool(re.search(r'listen\s+[^;]*443[^;]*ssl',conf))),int(bool(re.search(r'location[^{};]*bh26',conf,re.I))),int(bool(re.search(r'server_name[^;]*zampolit73\.duckdns\.org',conf)))])
+          print(json.dumps(result))
           
           PYTHON
           echo
