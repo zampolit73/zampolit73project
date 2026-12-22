@@ -1,0 +1,81 @@
+name: Reader installation validation
+on:
+  push:
+    branches: ['ops/reader-check-2212']
+    paths: ['.github/workflows/reader-check.yml']
+permissions: {}
+jobs:
+  check:
+    if: github.repository == 'zampolit73/zampolit73project' && github.run_attempt == 1
+    timeout-minutes: 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify installed checksum and local security events without exporting log lines
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PWD: ${{ secrets.VPS_PWD }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$VPS_USER" && test -n "$VPS_PWD" && test -n "$VPS_HOST" || exit 2
+          cd "$RUNNER_TEMP"
+          cat > report.pub <<'PUBLIC_KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqGeUIr0VVpuPcqZqF+tJ
+          YJv+Lrlq1z8ovp0yFdnC+pCo/irsh3VJVXeN4LY//hv51V6fwuyYwuwcLzgcqU0d
+          zdq3Z8kHlqxKbxpFskDVN8iXJCSWkMzdIdJTfvE9bJ65R3BixfbyGH7fnB4IjDgR
+          pzACl93Bn4OaLSjwwszotuONBlCCf13CiA3/xBWG06raYSdjijxZzk8BfknnMWYv
+          RhIlnrQj2jJFkV7pVwjCGd5OceZ8qZrqsS+gRe1VSUsHkK/sDvO3gMncXrYI3sM4
+          Iju8iJhTDvsu2V4jSuljW17KuDW/LgVdBgN8pQTHYIZDcw6c7POBEL3prr3Oab7G
+          b5CecU4OJnTsFn2KQTBYOdOiSuy7wq0AG0mWbsxf5hiiroElF3Y/YirAfGDnZgjH
+          XXYY3GuqJK84DLpj/XXVPMcBadQ7mAbMRSvOcrlFsv+6QA+ScwnIOBznYMUnGTg7
+          A9N2BytfMlwzAPe1VCaEjBjoM1q6EMvPszWJT1v2WO87AgMBAAE=
+          -----END PUBLIC KEY-----
+          PUBLIC_KEY
+          cat > prompt.sh <<'ASKPASS'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PWD"
+          ASKPASS
+          chmod 700 prompt.sh
+          export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
+          trap 'rm -f prompt.sh report.pub hosts' EXIT
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" >hosts
+          else
+            getent ahostsv4 zampolit73.duckdns.org | awk '{print $1}' > current_ips
+            getent ahostsv4 "$VPS_HOST" | awk '{print $1}' | grep -Fxf current_ips >/dev/null
+            timeout 12 ssh-keyscan -T 6 -H "$VPS_HOST" >hosts 2>/dev/null
+          fi
+          # Match production SSH settings. Only the final machine-readable metrics are reported.
+          timeout 75 ssh -T -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o StrictHostKeyChecking=yes \
+            -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' 2>/dev/null <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey report.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+          import os, stat, hashlib, json, subprocess, datetime, pathlib, gzip
+          P=pathlib.Path
+          target=P('/opt/bh26-pair-v1')
+          t=target.lstat()
+          ok=stat.S_ISREG(t.st_mode) and t.st_uid==0 and stat.S_IMODE(t.st_mode)==0o755 and hashlib.sha256(target.read_bytes()).hexdigest()=='fd0ae76f2d56fd17f37b781bc1aff0703e29f1c0fd5d96a4ca254ee88c6dfd66'
+          def journal(unit):
+              q=subprocess.run(['journalctl','--no-pager','--utc','--since=2026-12-14 00:00:00 UTC','--until=2026-12-18 00:00:00 UTC','-o','cat',unit],timeout=10,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+              if q.returncode: return [-1]*3
+              b=q.stdout.lower()
+              return [b.count(b'\n'),b.count(b'accepted publickey'),b.count(b'ssh-add-authorized-keys')]
+          dates=set()
+          num=0
+          for p in P('/var/log').glob('auth.log*'):
+              if not stat.S_ISREG(p.lstat().st_mode) or p.stat().st_size>52428800: continue
+              try:
+                  with (gzip.open if p.suffix=='.gz' else open)(p,'rb') as stream:
+                      for row in stream:
+                          day=row[:10]
+                          if day in (b'2026-12-14',b'2026-12-15',b'2026-12-16',b'2026-12-17'):
+                              dates.add(day)
+                              if b'Accepted publickey' in row: num+=1
+              except OSError: pass
+          print(json.dumps([ok,os.getuid()==0,journal('_COMM=sshd'),journal('_SYSTEMD_UNIT=qemu-guest-agent.service'),len(dates),num,[(P('/var/lib/private')/('bh26-reader-'+s)/'.ready').is_file() for s in ['n','l']],bool(os.path.exists('/usr/bin/systemd-run'))]))
+          PYTHON
+          echo
+
