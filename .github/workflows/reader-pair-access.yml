@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm restricted roster access from the registered node
+      - name: Stage separate February certificate without activating or altering current identity
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1S/oJvHINHMT4N8G12hh
-          /JksRRR4ScMDddM6Bb2PAIcpATRdQigm7xkP68o/Hl1/5v1pGp5EhFCIuyBj7SNd
-          s/viSFwFLmj9cyPK+JhkpCZYdRaLa0egzWFjRCqxKBbm5xjPYNHa4yav8jCZFU4C
-          W+dp87T4ngrsrqSEZFtjse/bFCLO4MzZEL4Ha4CVDhd8g0V7V7CAG2/PLrWeLzx/
-          CzqPlnprZgWuIzqGTXBm0ru0s02a0szQf6PTG3Y1Yjh5hUS9SgPukkPVwLfyrYSB
-          YUrGTvMUL1WFkTII3bd6lQCWVA5U1cz23U0BcZ7o/g+c9A8wE71sItoO0QZ0RXVy
-          N7F49EjPtM62wDOjqSdgJoT9OQlLBUoZw8txDUibv7/QB3YEA6/0obdmH/oLSDgI
-          iu30mLjrYRk4LVl2BzaPenYY5Yib5f7iLgqDnPL2zD/SEmy1HdH06yM5Dzt6LApu
-          NZenElh/2MojvLf1sSU3D9No1BmH7+ek2ME12uZQO17xAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA/NQXRrFB1TCZHSJBkMtI
+          RPrtoE6XCIPt0ayYcH8vncMY2kF5pchc7LhgDufXCl36/UYF4mL6JaJhCMfHKQK3
+          nz6h+wM0B5p0f4183K6SXdwz0kEEvvZs71UylJGh/QXnn5WfJncurKb56t7AoBBr
+          jPYsw7auM3RIdjsdrczyJaAFG68oXztYIX9We8fnI0+/TwHarHAfsm1Jcu9DCigZ
+          cYbkNydFeRHruzRSnmICcDa0oT5nJt+SYj94B2xvve8ORNQb1+IOxlkCBn9i5NXd
+          utssar3KqtJXzpl1daR0LaSzgnL5wkJwx1lTJUdJcHhCOFXwurbIibxl/BAWu0ra
+          6aEe/5dn20+y0kvRewuUuGqRi5SnKxo+gD/UL8+BwtsuOP/eGiSGEdILWFSmNqsn
+          Sg8Md3hL6tdyIViHnM8OJ23a0aYy8UUxsn1IW2Iz+BSOeM6gRk13YL0pyQHW+CVw
+          8eYkDHQdUySD6xFhXI15h/2xopUsov5LwU6GEI0/9RstAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,57 +49,43 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import os,subprocess,json,base64,time,re,urllib.parse,urllib.error
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | fold -w 240 | while read -r part; do printf %s "$part" | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0; echo; done
+          import os,base64,hashlib,ssl,datetime
           from pathlib import Path
+          from cryptography import x509
+          from cryptography.hazmat.primitives import serialization as ser,hashes
+          from cryptography.hazmat.primitives.asymmetric import rsa
+          from cryptography.x509.oid import NameOID
           os.umask(0o077)
-          import urllib.request,ssl,hashlib
-          email='bh26-bench-reader@irlix-ai-bench-hunter.iam.gserviceaccount.com'
-          kid='fc486da46e3f30fc77743af8d364bf509523b0aa'
-          folder=Path('/var/lib/bh26-bench-identity')
-          def verify():
-              cert=folder/'reader.crt'
-              key=folder/'reader.key'
-              if any(p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o077 for p in (folder,cert,key)):return 2
-              der=ssl.PEM_cert_to_DER_cert(cert.read_text())
-              if hashlib.sha256(der).hexdigest()!='286514a81f244cebc68f735c00aa35ae6e6404ba0347070682d9e4bd12292d87':return 3
-              with urllib.request.urlopen('https://www.googleapis.com/robot/v1/metadata/x509/'+email,timeout=5) as r:
-                  obj=json.load(r)
-              if kid not in obj:return 4
-              def pub(content):
-                  return subprocess.run(['/usr/bin/openssl','x509','-noout','-pubkey'],input=content,capture_output=True,check=True).stdout
-              return [len(obj),int(ssl.PEM_cert_to_DER_cert(obj[kid])==der),int(pub(obj[kid].encode())==pub(cert.read_bytes())),int(pub(obj[kid].encode())==subprocess.run(['/usr/bin/openssl','pkey','-in',key,'-pubout'],capture_output=True,check=True).stdout)]
-          try:verified=verify()
-          except Exception:verified=6
-          assert type(verified)==list and verified[1:]==[1,1,1]
-          path=folder/'roster.id'
-          tmp=folder/'config-once.pem'
-          if not path.exists():
-              value=subprocess.run(['openssl','pkeyutl','-decrypt','-inkey',tmp,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode('X0dl+vJyf9xAGu1h5fDcdvTM3Eqf50Rf9LyUriiNthos6kNzKj4LsxwYNPwJOAxxXyRHPIKwv6l+0gPRk7rTxGer25Otf3Ze7lQineO5jm8Mo4Jphc79m1GOso/JLHMUX2XckFSVjqbiLSYFYEQeGtd5f1g2r5X0uIK+FcxIDMyU9jhBHYbfsN3to9t8JwWOpd8xbLXtFPE6ux3UF1wU9JHnLur14d5WrjkuDdB1QDoSI3ZHzCXdVJzjKPLTOGxLnQVdjQLwwv3SvQTKuixKYui12qRpOGs6zuBErkKVgRXg/o1k9E6PgdrxwJ9pBkAl+h7egO6UdY0rNVitL1bzNQ=='),capture_output=True,check=True).stdout
-              assert re.fullmatch(b'[A-Za-z0-9_-]{35,70}',value)
-              with path.open('xb') as out:out.write(value)
-              tmp.unlink()
-          def enc(v):return base64.urlsafe_b64encode(v).rstrip(b'=')
-          def part(obj):return enc(json.dumps(obj).encode())
-          def check():
-              now=int(time.time())
-              url='https://oauth2.googleapis.com/token'
-              data=part(dict(alg='RS256',typ='JWT',kid=kid))+b'.'+part(dict(iss=email,scope='https://www.googleapis.com/auth/spreadsheets.readonly',aud=url,iat=now,exp=now+600))
-              sig=subprocess.run(['openssl','dgst','-sha256','-sign',folder/'reader.key'],input=data,capture_output=True,check=True).stdout
-              request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+enc(sig))).encode()
-              with urllib.request.urlopen(url,request,timeout=12) as r:access=json.load(r)['access_token']
-              ident=path.read_text()
-              assert re.fullmatch('[A-Za-z0-9_-]{35,70}',ident)
-              url='https://sheets.googleapis.com/v4/spreadsheets/'+ident+'/values/Roster!A1:I'
-              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+access})
-              with urllib.request.urlopen(req,timeout=12) as r:rows=json.load(r)['values']
-              if rows[0]!=["Строка","Направление","Технология","Грейд","Локация","Ограничения","Ставка","Касание","Срез UTC"]:return [91]
-              records=rows[1:]
-              if not records or any(len(r)!=9 for r in records):return [92]
-              if len(set(r[8] for r in records))!=1:return [93]
-              return [200,len(records),len(set(r[0] for r in records)),sum(bool(r[2]) for r in records),sum(bool(r[3]) for r in records),sum(bool(r[6]) for r in records),int(records[0][8]=='2026-12-22T21:42:02Z')]
-          try:print(json.dumps(check()))
-          except urllib.error.HTTPError as e:print(json.dumps([e.code]))
-          except Exception:print('[99]')
+          root=Path('/var/lib/bh26-bench-identity')
+          assert os.getuid()==0
+          for p in (root,root/'reader.crt',root/'reader.key'):
+              assert not p.is_symlink() and p.stat().st_uid==0 and not p.stat().st_mode&0o077
+          def original():
+              return hashlib.sha256(ssl.PEM_cert_to_DER_cert((root/'reader.crt').read_text())).hexdigest()=='286514a81f244cebc68f735c00aa35ae6e6404ba0347070682d9e4bd12292d87'
+          assert original()
+          now=datetime.datetime.now(datetime.timezone.utc)
+          end=datetime.datetime(2027,2,11,19,59,59,tzinfo=datetime.timezone.utc)
+          assert now<datetime.datetime(2027,1,11,tzinfo=datetime.timezone.utc)
+          folder=root/'staged-20270211'
+          key=folder/'reader.key'
+          cert=folder/'reader.crt'
+          if not folder.exists():
+              folder.mkdir(mode=0o700)
+              k=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+              name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,'reader')])
+              c=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
+                  .serial_number(x509.random_serial_number()).not_valid_before(now).not_valid_after(end)
+                  .add_extension(x509.BasicConstraints(ca=False,path_length=None),critical=True)
+                  .add_extension(x509.KeyUsage(True,False,False,False,False,False,False,False,False),critical=True)
+                  .sign(k,hashes.SHA256()))
+              with key.open('xb') as h:h.write(k.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.NoEncryption()))
+              with cert.open('xb') as h:h.write(c.public_bytes(ser.Encoding.PEM))
+          for p in (folder,key,cert):
+              assert not p.is_symlink() and p.stat().st_uid==0 and not p.stat().st_mode&0o077
+          c=x509.load_pem_x509_certificate(cert.read_bytes())
+          assert c.public_key().public_numbers()==ser.load_pem_private_key(key.read_bytes(),password=None).public_key().public_numbers()
+          assert original()
+          print(base64.b64encode(c.public_bytes(ser.Encoding.DER)).decode())
           PYTHON
           echo
