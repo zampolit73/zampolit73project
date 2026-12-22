@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Continue verified window with local review and no delivery
+      - name: Isolate topic failures from ordinary feed continuation
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAiSgKvlDmQjcly9w626bM
-          GtGPWufZS5S6LEdz3dD8diMik1TATVbLtjPvSfEcs8B90vsUWPLUTiTO+HW/F0GN
-          mlMqGo3xfdpyAfc8y2ZOsSCktNtwGOpkfKv975vEsSBgLoTd3x8z/825Gpt6nIrH
-          rnZrtwqfLogMCPAACLwVmPq6mtfM6QckSSOpn1m05kqo518R8ElXvRvLrLYo2AUh
-          I3EOyDgn5xnrzyXMvHJNE7h1Na/dV3xDV2i/OGEOZHIQuUnzi8kspePUv/Vivxnb
-          Se3drtlcB5sV7tun54bbi81L2I9UHkQ/kfwLz9WkIL1G/vlvKrTirpVzKvlziNo/
-          jSPCXUoORgKKZsEAV3sY25gTSjDIMpi4zysaK2T37MJgo3kSkY9ZkB/IJFEqnxJn
-          DZ0z3fG5b20oq/ovCethqG+p0OpE5+B3LxQtBQQrfIEt9tl+7pK0cKRfVzP4nFqE
-          8/3n4FvioD8eGQtm/X7famaghS/3m1bpEBUXTQoTOAhVAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1i9QqhjAgVOa4oNUrifk
+          fArvQLc6SRnPB3QIx1pfpG3fOi+/yeQjL7cOrtPv8G222kVHdZCfAx79SeD3STd8
+          nOj7Bnba5WBaTnNOsprwH1aUkWjKicXlo7IvTsPU7+5By5iCaeapNzgO/6N//1IE
+          3/qinBo/p9mgx2LoIDihM/u2tf5cwMP76cBD7ycIJLCqj45rXYsPlXadRfngXucO
+          vvwMx3kingAJm+QMZcGwQFIffOxwKhLYx94eeBKbidMblM9uBAGtsZbOHhQv9hU0
+          JOlj29eD8iRPqY904SUfiR/4RKp7Kl7xRpy8i69uYlVanWo1kTNJpNwwd7+r+7PW
+          eoEgL1PC6WioQ2DzW/wiewE5HbbQnO7ioletvTjrBiLdEd6PoIWUTOwEpF+7Z2f9
+          3tsyJUYDg0ORzEypOrzGyiVQPn2SaVUPsjwo6ToUhb6evE4ug4gyheVa4RpJActC
+          uCsW9PGOcRtefdhDX5ha21FBA8rKNQdDe+eIPR1NalTlAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -47,63 +47,56 @@ jobs:
           ASKPASS
           chmod 700 prompt.sh
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
-          timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+          timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1797976800
-          base=Path('/var/lib/bh26-collector')
-          permit=Path('/run/bh26-collector/permit')
-          unit="bh26-collector.service"
-          def active(u):
-              return int(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0)
-          def summary():
-              return [active(u) for u in [unit,'zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service']]
-          def query():
-              p=base/'runs.sqlite'
-              if not p.exists():return None
-              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-              row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
-              db.close()
-              return None if not row else json.loads(row[0] or '{}')
-          def main():
-              os.umask(0o077)
-              if summary()!=[1,1,1] or not 60<time.time()-slot<670:return [99]+summary()
-              import hashlib
-              for name,digest in [('read3.py','3584654addb6891b8a9004a6611ecdedeb7af27023ddb49d6da6526efe25d933'),('gate.py','e7db0325de7f2129f6f4f7be6bce81013a4d57d74e3a52dbf35ffce2c7236378'),('selection3.py','516ca03afdc6b93cf4c4f0c9bd5d893619dbeab9e666aa5f365b7d9148c8e147')]:
-                  p=Path('/opt/bh26-collector')/name
-                  if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
-              record=query()
-              if record is None:
-                  if any(active('bh26-reader-'+s+'.service') for s in ('n','l')):return [98]
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  prior=db.execute("SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 1").fetchone()
-                  resume=db.execute("SELECT resume FROM config WHERE k=1").fetchone()[0]
-                  db.close()
-                  if not prior or not prior[1] or prior[0]>=slot or time.time()<=resume:return [94]
-                  selection=permit.parent/'selection'
-                  if selection.exists() or selection.is_symlink() or permit.exists():return [93]
-                  import fcntl
-                  guard=open(base/'dispatch.lock','a')
-                  fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                  if query() is not None or selection.exists():return [92]
-                  try:
-                      ready=subprocess.run(['/usr/bin/python3','-I','-B','/opt/bh26-collector/selection3.py',str(slot)],capture_output=True,timeout=40)
-                      if ready.returncode or not selection.exists():return [91]+summary()
-                      if time.time()-slot>=715 or summary()!=[1,1,1]:return [90]+summary()
-                      with open(permit,'x') as p:p.write(str(slot))
-                      try:
-                          result=subprocess.run(['systemctl','reload',unit],timeout=112,capture_output=True)
-                      finally:
-                          permit.unlink(missing_ok=True)
-                  finally:
-                      selection.unlink(missing_ok=True)
-                  if result.returncode!=0:return [97]+summary()
-                  record=query()
-              return [summary(),record.get('n',[]),record.get('l',[])] if record else [96]
-          print(json.dumps(main()))
+          import json,subprocess,os,hashlib,tempfile,fcntl
+          os.umask(0o077)
+          folder=Path('/opt/bh26-collector')
+          old={'read3.py':'3584654addb6891b8a9004a6611ecdedeb7af27023ddb49d6da6526efe25d933','gate.py':'e7db0325de7f2129f6f4f7be6bce81013a4d57d74e3a52dbf35ffce2c7236378','selection3.py':'516ca03afdc6b93cf4c4f0c9bd5d893619dbeab9e666aa5f365b7d9148c8e147'}
+          new={'read3.py':"import os, sys, stat, hashlib, hmac, warnings, logging, asyncio, unicodedata\nfrom pathlib import Path\nfrom telethon import TelegramClient, connection, functions as F, types as T\nlogging.disable(logging.CRITICAL)\nos.umask(0o077)\ndef ensure(x):\n    if not x: raise RuntimeError('local check failed')\nasync def open_local(slot,scope,read,c):\n    ensure(slot in ('n','l') and os.getuid()!=0 and scope)\n    root=Path('/var/lib/bh26-reader-'+slot)\n    ensure(os.environ['STATE_DIRECTORY']==str(root))\n    ensure(root.stat().st_uid==os.getuid() and stat.S_IMODE(root.stat().st_mode)==0o700)\n    for f in (root/'client.session',root/'.ready'):\n        ensure(f.is_file() and not f.is_symlink() and f.stat().st_size and f.stat().st_nlink==1)\n\n    for k in list(os.environ):\n        if k.startswith('TELEGRAM_READER_'):os.environ.pop(k)\n    from proxy import tg_ws_proxy as bridge\n    from proxy.config import proxy_config\n    proxy_config.fallback_cfproxy=False\n    proxy_config.cfproxy_worker_domains=[]\n    proxy_config.cfproxy_user_domains=[]\n    proxy_config.pool_size=0\n    proxy_config.host='127.0.0.1'\n    proxy_config.proxy_protocol=False\n    bridge.ws_pool.reset()\n    bridge.cf_worker_pool.reset()\n    secret=os.urandom(16)\n    live=set()\n    async def connection_task(r,w):\n        current=asyncio.current_task()\n        live.add(current)\n        try:\n            await bridge._handle_client(r,w,secret)\n        except Exception:\n            pass\n        finally:\n            live.discard(current)\n            w.close()\n    warnings.filterwarnings('ignore',message='proxy argument will be ignored because python-socks is not installed',category=UserWarning,module='telethon.client.telegrambaseclient')\n    server=await asyncio.start_server(connection_task,'127.0.0.1',0,backlog=1)\n    try:\n        port=server.sockets[0].getsockname()[1]\n        client=TelegramClient(str(root/'client'),int(c['API_ID']),c['API_HASH'],connection=connection.ConnectionTcpMTProxyRandomizedIntermediate,proxy=('127.0.0.1',port,secret.hex()),device_model='BH26 '+slot.upper(),system_version='Linux',app_version='1.0',\n            auto_reconnect=False,connection_retries=0,request_retries=0,flood_sleep_threshold=0,receive_updates=False,catch_up=False,timeout=10)\n        client.session.save_entities=False\n        try:\n            status[12]=4\n            await client.connect()\n            status[12]=5\n            user=await client.get_me()\n            ensure(user and not user.bot)\n            ident=hmac.new(c['API_HASH'].encode(), ('bh26-account-'+str(user.id)).encode(),hashlib.sha256).hexdigest()\n            ensure(hmac.compare_digest(ident,(root/'.ready').read_text(encoding='ascii')))\n            status[0]=1\n            return await read(client,root)\n        finally:\n            await client.disconnect()\n    finally:\n        server.close()\n        await server.wait_closed()\n        pending=list(live)\n        for t in pending:t.cancel()\n        if pending:await asyncio.gather(*pending,return_exceptions=True)\nimport datetime, json, secrets\nfrom telethon.utils import get_peer_id\nfrom telethon.errors import FloodWaitError, RPCError\nslot=sys.argv[1]\nimport sqlite3, time\nfrom contextlib import closing\nfrom telethon.errors import FloodWaitError\n# Default interval retained only for unfinished archive work.\nuntil=1797969600\nsince=until-86400\nstatus=[0]*28\nrunkey=bytes.fromhex(sys.stdin.readline().strip())\nensure(len(runkey)==32)\ntags=set()\nstarted=time.monotonic()\nimport re\ntarget,pool=json.loads(sys.stdin.readline())\nensure(1797969600<target<1799798400 and target%900==0 and target<=time.time())\nensure(0<len(pool)<=500 and all(len(r)==3 for r in pool))\ndef label(s):\n    return ' '.join(unicodedata.normalize('NFKC',s).casefold().replace('ё','е').split())\ntechs={\n    'python':r'python|питон', 'java':r'java|джава', 'js':r'javascript|typescript|js|ts|react|vue|angular|node\\.?js',\n    'php':r'php|laravel|symfony','go':r'golang|go(?:\\s+developer)?',\n    'net':r'c#|\\.net|asp\\.net|dotnet','android':r'android|kotlin','ios':r'ios|swift',\n    'devops':r'devops|девопс|sre','qa':r'qa|тестировщик\\w*|aqa|тестировани\\w*',\n    'sa':r'системн\\w* аналитик\\w*|system analyst|са','ba':r'бизнес[- ]аналитик\\w*|business analyst|ба',\n    '1c':r'1[сc]', 'cpp':r'c\\+\\+','data':r'data engineer|инженер данных|dwh',\n    'flutter':r'flutter|dart','scala':r'scala','rust':r'rust'\n}\ndef families(s):\n    return {k for k,v in techs.items() if re.search(r'(?<![\\w.])(?:'+v+r')(?!\\w)',s)}\ndef levels(s):\n    return {i for i,v in enumerate((r'junior|джун\\w*',r'middle\\+?|мидл\\w*',r'senior|сеньор\\w*|синьор\\w*',r'lead|лид')) if re.search(r'(?<!\\w)(?:'+v+r')(?!\\w)',s)}\ndef tag(s):\n    return hmac.new(runkey,s.encode(),hashlib.sha256).hexdigest()\nprofiles=[(token,families(label(stack)),levels(label(grade))) for token,stack,grade in pool]\ndef shortlist(m,event):\n    # Technical overlap for review only. Never approve a pair or enqueue a delivery.\n    body=label((m.message or '')[:16384])\n    if not re.search(r'ищем|нуж[еннаы]+|требуется|требуются|запрос|ваканси|looking for|hiring',body):return []\n    if re.search(r'только (?:рф|росси)|строго (?:рф|росси)|только в штат|предлагаем специалистов|ищу работу|вакансия закрыта',body):return []\n    if not re.search(r'аутстаф|outstaff|t\\s*&\\s*m|b2b|субподряд|почасов|руб./час|₽/ч',body):return []\n    required=families(body)\n    if not required:return []\n    grades=levels(body)\n    return [tag('review/'+event+'/'+token) for token,stack,grade in profiles if stack & required and (not grades or not grade or grades & grade)]\ndef select_window(db):\n    db.execute('CREATE TABLE IF NOT EXISTS bhwindows(stop INTEGER PRIMARY KEY, start INTEGER NOT NULL)')\n    prev=db.execute('SELECT max(ts) FROM progress').fetchone()[0]\n    ensure(prev is not None and 1797969600<=prev<=target)\n    total,done=db.execute('SELECT count(*),sum(done) FROM progress WHERE ts=?',(prev,)).fetchone()\n    known=db.execute(\"SELECT 1 FROM sqlite_master WHERE type='table' AND name='topic_attempts'\").fetchone()\n    if known and prev>1797969600 and done==total:\n        pending=db.execute('SELECT count(*) FROM topic_attempts a LEFT JOIN topics t ON t.ref=a.ref AND t.stop=a.stop WHERE a.stop=? AND t.ref IS NULL',(prev,)).fetchone()[0]\n        if pending:done=-1\n    if done==total and prev<target:\n        return prev,target\n    if prev==1797969600:return prev-86400,prev\n    row=db.execute('SELECT start FROM bhwindows WHERE stop=?',(prev,)).fetchone()\n    ensure(row and row[0]<prev)\n    return row[0],prev\n\ndef prepare(db):\n    db.execute('PRAGMA trusted_schema=OFF')\n    db.execute('PRAGMA synchronous=FULL')\n    db.execute('CREATE TABLE IF NOT EXISTS private (k INTEGER PRIMARY KEY, salt BLOB NOT NULL)')\n    db.execute('INSERT OR IGNORE INTO private VALUES(1,randomblob(32))')\n    db.execute('CREATE TABLE IF NOT EXISTS progress (ts INTEGER NOT NULL, ref BLOB NOT NULL, off INTEGER DEFAULT 0, done INTEGER DEFAULT 0, cnt INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0, PRIMARY KEY(ts,ref))')\n    db.commit()\n    return db.execute('SELECT salt FROM private WHERE k=1').fetchone()[0]\ndef summary(db):\n    status[5:9]=list(db.execute('SELECT count(*),coalesce(sum(done),0),coalesce(sum(cnt),0),coalesce(sum(off>0 and done=0),0) FROM progress WHERE ts=?',(until,)).fetchone())\nasync def collect(client,root):\n    global since,until\n    file=root/'bh26-window-v1.sqlite'\n    ensure(not file.is_symlink())\n    with closing(sqlite3.connect(file,timeout=2)) as db:\n        salt=prepare(db)\n        if not status[20]:\n            since,until=select_window(db)\n            status[20:23]=[since,until,len(profiles)]\n        db.execute('CREATE TABLE IF NOT EXISTS local_review(stop INTEGER, digest TEXT PRIMARY KEY)')\n        db.execute('CREATE TABLE IF NOT EXISTS topics(stop INTEGER, ref BLOB, total INTEGER, dated INTEGER, complete INTEGER, PRIMARY KEY(stop,ref))')\n        db.commit()\n        summary(db)\n        status[9]=status[6]\n        status[10]=status[7]\n        status[12]=1\n        plan={}\n        n=0\n        async for d in client.iter_dialogs(limit=500,ignore_migrated=True):\n            n+=1\n            if type(d.entity) not in (T.Chat,T.Channel) or getattr(d.entity,'left',False) or getattr(d.entity,'deactivated',False):continue\n            if type(d.input_entity) not in (T.InputPeerChat,T.InputPeerChannel):continue\n            ref=hmac.new(salt,str(d.id).encode(),hashlib.sha256).digest()\n            plan[ref]=(d.input_entity,d.id,bool(getattr(d.entity,'forum',False)))\n        ensure(n<500 and plan)\n        status[1]=len(plan)\n        status[2]=sum(x[2] for x in plan.values())\n        with db:\n            db.execute('INSERT OR IGNORE INTO bhwindows(stop,start) VALUES(?,?)',(until,since))\n            db.executemany('INSERT OR IGNORE INTO progress(ts,ref) VALUES(?,?)',[(until,k) for k in plan])\n        summary(db)\n        status[12]=2\n        if since>=1797969600 and (not status[15] or status[5]==status[6]):\n            status[12]=7\n            db.execute('CREATE TABLE IF NOT EXISTS topic_attempts(stop INTEGER, ref BLOB, tries INTEGER, PRIMARY KEY(stop,ref))')\n            with db:db.executemany('INSERT OR IGNORE INTO topic_attempts VALUES(?,?,0)',((until,ref) for ref,item in plan.items() if item[2]))\n            attempts=dict(db.execute('SELECT ref,tries FROM topic_attempts WHERE stop=?',(until,)))\n            for ref,(peer,did,forum) in sorted(plan.items(),key=lambda t:attempts.get(t[0],0)):\n                if not forum or db.execute('SELECT 1 FROM topics WHERE stop=? AND ref=?',(until,ref)).fetchone():continue\n                if time.monotonic()-started>=25:break\n                await asyncio.sleep(0.8)\n                with db:db.execute('INSERT INTO topic_attempts VALUES(?,?,1) ON CONFLICT(stop,ref) DO UPDATE SET tries=tries+1',(until,ref))\n                try:\n                    page=await client(F.messages.GetForumTopicsRequest(peer=peer,offset_date=None,offset_id=0,offset_topic=0,limit=100))\n                except FloodWaitError:raise\n                except RPCError:\n                    status[11]+=1\n                    continue\n                index={m.id:m for m in page.messages if isinstance(m,T.Message) and m.date and get_peer_id(m.peer_id)==did}\n                tops={t.id:t.top_message for t in page.topics if isinstance(t,T.ForumTopic) and t.id>0}\n                dated=0\n                for topic,mid in tops.items():\n                    msg=index.get(mid)\n                    if not msg:continue\n                    reply=getattr(msg,'reply_to',None)\n                    parent=(getattr(reply,'reply_to_top_id',None) or getattr(reply,'reply_to_msg_id',None)) if reply and getattr(reply,'forum_topic',False) else None\n                    if parent==topic or (topic==1 and not parent):dated+=1\n                complete=int(len(tops)>0 and len(tops)==len(page.topics)==getattr(page,'count',-1) and len(tops)<100)\n                with db:db.execute('INSERT OR IGNORE INTO topics VALUES(?,?,?,?,?)',(until,ref,len(tops),dated,complete))\n            status[23:26]=list(db.execute('SELECT coalesce(sum(total),0),coalesce(sum(dated),0),coalesce(sum(complete),0) FROM topics WHERE stop=?',(until,)).fetchone())\n\n        status[12]=2\n        tasks=db.execute('SELECT ref,off FROM progress WHERE ts=? AND done=0 ORDER BY attempts,ref',(until,)).fetchall()\n        if status[15] and status[16] in (2,7):\n            tasks.sort(key=lambda x:plan.get(x[0],(0,0,False))[2])\n        elif not status[15]:\n            tasks.sort(key=lambda x:not plan.get(x[0],(0,0,False))[2])\n        for ref,offset in tasks:\n            if ref not in plan:continue\n            if status[3]>=24 or time.monotonic()-started>=36:break\n            peer,did,forum=plan[ref]\n            await asyncio.sleep(0.8)\n            with db:\n                db.execute('UPDATE progress SET attempts=attempts+1 WHERE ts=? AND ref=?',(until,ref))\n            status[3]+=1\n            try:\n                result=await client(F.messages.GetHistoryRequest(peer=peer,offset_id=offset,offset_date=None if offset else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=100,max_id=0,min_id=0,hash=0))\n            except FloodWaitError:raise\n            except RPCError:\n                status[11]+=1\n                continue\n            items=getattr(result,'messages',None)\n            if items is None or any(not isinstance(m,(T.Message,T.MessageService)) or not m.date or get_peer_id(m.peer_id)!=did for m in items):\n                status[11]+=1\n                continue\n            ids=[m.id for m in items]\n            if ids and (min(ids)<=0 or (offset and ids[0]>=offset) or any(x<=y for x,y in zip(ids,ids[1:]))):\n                status[11]+=1\n                continue\n            dated=[int(m.date.timestamp()) for m in items]\n            if any(a<b for a,b in zip(dated,dated[1:])):\n                status[11]+=1\n                continue\n            batch=set()\n            matches=set()\n            for m in items:\n                if not isinstance(m,T.Message) or not since<=int(m.date.timestamp())<until:continue\n                version=int((m.edit_date or m.date).timestamp())\n                ns='' if isinstance(peer,T.InputPeerChannel) else slot\n                event=hmac.new(runkey,f'{ns}/{did}/{m.id}/{version}'.encode(),hashlib.sha256).hexdigest()\n                batch.add(event)\n                if since>=1797969600:matches.update(shortlist(m,event))\n                if forum and getattr(getattr(m,'reply_to',None),'forum_topic',False):status[17]+=1\n            count=len(batch)\n            finished=int(not items or dated[-1]<since)\n            cursor=ids[-1] if ids else offset\n            with db:\n                changed=db.execute('UPDATE progress SET off=?,done=?,cnt=cnt+? WHERE ts=? AND ref=? AND off=? AND done=0',(cursor,finished,count,until,ref,offset))\n                ensure(changed.rowcount==1)\n                db.executemany('INSERT OR IGNORE INTO local_review VALUES(?,?)',((until,t) for t in matches))\n            tags.update(batch)\n            status[4]+=1\n            summary(db)\n        status[26]=int(since>=1797969600 and len(profiles)>0)\n        status[27]=int(status[5]==status[6] and status[5]==len(plan))\n        status[12]=3\nasync def run():\n    c={k:os.environ.pop('TELEGRAM_READER_'+k) for k in ('API_ID','API_HASH')}\n    for attempt in (0,1):\n        left=41-(time.monotonic()-started)\n        if left<10:return\n        status[15]=attempt\n        try:\n            await asyncio.wait_for(open_local(slot,True,collect,c),left)\n            status[13]=0\n            return\n        except FloodWaitError as e:\n            status[13]=1\n            status[19]=min(e.seconds,999999)\n        except asyncio.TimeoutError:status[13]=2\n        except (ConnectionError,EOFError):status[13]=3\n        except RPCError:status[13]=4\n        except Exception as exc:\n            import traceback\n            status[13]=5\n            status[14]=next((t.lineno for t in reversed(traceback.extract_tb(exc.__traceback__)) if t.filename=='<string>'),0)\n        if attempt or status[13] not in (2,3) or time.monotonic()-started>25:return\n        status[16]=status[12]\n        await asyncio.sleep(4)\nasyncio.run(run())\nprint(json.dumps([status,sorted(tags)]))\n"}
+          expected={'read3.py':'1249e7a692e3e035efdcfba5d7eacd3cab1e06598314bb8758ecad5bc382ac00'}
+          def good(path):
+              return not path.is_symlink() and not path.stat().st_uid and not path.stat().st_mode&0o022
+          def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+          def idle():
+              return (not any((Path('/run/bh26-collector')/n).exists() for n in ['selection','permit'])
+                  and all(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0 for u in ['bh26-collector.service','zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service'])
+                  and subprocess.check_output(['systemctl','show','--value','-p','SubState','bh26-collector.service']).strip()==b'exited'
+                  and all(subprocess.run(['systemctl','is-active','--quiet','bh26-reader-'+s+'.service'],capture_output=True).returncode!=0 for s in ['n','l']))
+          assert os.getuid()==0 and good(folder) and idle()
+          lock=open('/var/lib/bh26-collector/lock','a')
+          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+          for n,v in old.items():assert good(folder/n) and digest(folder/n)==v
+          for n,v in new.items():
+              compile(v,n,'exec')
+              assert hashlib.sha256(v.encode()).hexdigest()==expected[n]
           
-          
+          backup=folder/'read3-backup.py'
+          assert not backup.exists() and not backup.is_symlink()
+          def put(name,data):
+              fd,tmp=tempfile.mkstemp(dir=folder)
+              try:
+                  with os.fdopen(fd,'wb') as f:
+                      f.write(data)
+                      f.flush()
+                      os.fchmod(fd,0o644 if name=='read3.py' else 0o600)
+                      os.fsync(fd)
+                  os.replace(tmp,folder/name)
+              finally:Path(tmp).unlink(missing_ok=True)
+          assert idle()
+          put('read3-backup.py',(folder/'read3.py').read_bytes())
+          assert digest(backup)==old['read3.py']
+          try:
+              for n in new:
+                  assert idle()
+                  put(n,new[n].encode())
+                  assert digest(folder/n)==expected[n]
+              assert idle()
+          except BaseException:
+              put('read3.py',backup.read_bytes())
+              raise
+          print(json.dumps([1,int(idle()),int(digest(backup)==old['read3.py'])]))
           PYTHON
           echo
