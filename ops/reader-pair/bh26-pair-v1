@@ -1,0 +1,157 @@
+#!/usr/bin/python3 -I
+"""Local operator only. Two isolated, idle-by-default Telegram client slots."""
+import asyncio
+import getpass
+import hashlib
+import hmac
+import logging
+import os
+import shutil
+import subprocess
+import pwd
+import stat
+import sys
+import warnings
+from pathlib import Path
+
+TOOL = '/opt/bh26-pair-v1'
+PYTHON = '/opt/zampolit73-telegram-reader-venv/bin/python'
+SETTINGS = '/etc/zampolit73-telegram-reader.env'
+SLOTS = ('n', 'l')
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def terminal():
+    return all(os.isatty(i) for i in (0, 1, 2))
+
+
+def launch(slot):
+    require(os.getuid() == 0 and terminal(), 'Запустите через sudo в личном терминале.')
+    unit = 'bh26-reader-' + slot
+    try:
+        pwd.getpwnam(unit)
+    except KeyError:
+        pass
+    else:
+        raise SystemExit('Имя службы уже занято. Повторный вход не запускался.')
+    require(Path(TOOL).is_file() and not Path(TOOL).is_symlink(), 'Missing client')
+    require(os.stat(TOOL).st_uid == 0 and not (os.stat(TOOL).st_mode & 0o022), 'Check client ownership')
+    for directory in (Path('/var/lib') / unit, Path('/var/lib/private') / unit):
+        if directory.is_symlink():
+            require(directory == Path('/var/lib') / unit and
+                    directory.resolve() == Path('/var/lib/private') / unit, 'Unexpected state link')
+        elif directory.exists():
+            require(directory == Path('/var/lib/private') / unit and directory.is_dir() and
+                    (directory / '.owner-v1').is_file(), 'Existing directory is not managed by this tool')
+    flags = ['DynamicUser=yes', 'StateDirectory=' + unit, 'StateDirectoryMode=0700',
+             'EnvironmentFile=' + SETTINGS, 'UMask=0077', 'ProtectSystem=strict',
+             'ProtectHome=yes', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'LimitCORE=0',
+             'MemoryMax=192M', 'CPUQuota=25%', 'TasksMax=20', 'RuntimeMaxSec=240',
+             'Restart=no', 'RestrictAddressFamilies=AF_UNIX AF_INET',
+             'IPAddressDeny=any', 'IPAddressAllow=localhost']
+    cmd = ['/usr/bin/systemd-run', '--quiet', '--wait', '--pty', '--collect', '--unit=' + unit]
+    cmd.extend('--property=' + p for p in flags)
+    os.execv(cmd[0], cmd + [PYTHON, '-I', '-B', TOOL, '--local', slot])
+
+
+def show(code):
+    import qrcode
+    qr = qrcode.QRCode(border=4)
+    qr.add_data(code)
+    qr.make(fit=True)
+    matrix = qr.get_matrix()
+    height = len(matrix)
+    size = shutil.get_terminal_size()
+    require(size.columns > 2 * height and size.lines >= height + 3,
+            'Увеличьте окно терминала или уменьшите шрифт. Повторите команду.')
+    print('\033[?1049h\033[2J\033[H', end='')
+    for row in matrix:
+        print(''.join(('\033[40m  ' if bit else '\033[47m  ') for bit in row) + '\033[0m')
+    print('Подтвердите вход в выбранном аккаунте Telegram.', flush=True)
+
+
+async def authorize(slot):
+    from telethon import TelegramClient, connection
+    from telethon.errors import SessionPasswordNeededError
+    path = Path('/var/lib/bh26-reader-' + slot)
+    require(terminal() and os.getuid() != 0 and os.environ.get('STATE_DIRECTORY') == str(path),
+            'Требуется изолированный терминал.')
+    require(path.stat().st_uid == os.getuid() and stat.S_IMODE(path.stat().st_mode) == 0o700,
+            'Check state directory')
+    (path / '.owner-v1').touch(mode=0o600, exist_ok=True)
+    conf = {k: os.environ.pop('TELEGRAM_READER_' + k)
+            for k in ('API_ID', 'API_HASH', 'PROXY_HOST', 'PROXY_PORT', 'PROXY_SECRET')}
+    require(conf['PROXY_HOST'] == '127.0.0.1' and conf['PROXY_PORT'] == '1443' and
+            conf['PROXY_SECRET'] and conf['API_HASH'], 'Локальный транспорт не настроен.')
+    print('Слот ' + slot.upper() + '. Telegram API. Вход создаст отдельный сеанс на этом сервере.')
+    print('Отправка и запросы истории отключены. Проверьте аккаунт на телефоне.')
+    require(input('Для продолжения введите букву слота: ').strip().lower() == slot, 'Отмена.')
+    client = TelegramClient(str(path / 'client'), int(conf['API_ID']), conf['API_HASH'],
+        connection=connection.ConnectionTcpMTProxyRandomizedIntermediate,
+        proxy=('127.0.0.1', 1443, conf['PROXY_SECRET']),
+        device_model='BH26 ' + slot.upper(), system_version='Linux', app_version='1.0',
+        auto_reconnect=False, connection_retries=0, request_retries=0, flood_sleep_threshold=0,
+        timeout=10, catch_up=False)
+    client.session.save_entities = False
+    try:
+        await asyncio.wait_for(client.connect(), timeout=20)
+        if not await client.is_user_authorized():
+            qr = await client.qr_login()
+            try:
+                try:
+                    show(qr.url)
+                    await qr.wait()
+                finally:
+                    print('\033[0m\033[2J\033[H\033[?1049l', end='', flush=True)
+            except SessionPasswordNeededError:
+                warnings.simplefilter('error', getpass.GetPassWarning)
+                await client.sign_in(password=getpass.getpass('Облачный пароль Telegram (только локально): '))
+        me = await client.get_me()
+        require(me is not None and not me.bot, 'Личный аккаунт не подтверждён.')
+        marker = hmac.new(conf['API_HASH'].encode(), ('bh26-account-' + str(me.id)).encode(),
+                          hashlib.sha256).hexdigest()
+        tmp = path / '.ready.tmp'
+        tmp.write_text(marker, encoding='ascii')
+        tmp.replace(path / '.ready')
+        print(slot.upper() + ' OK. Сеанс сохранён. Чтение чатов не запущено.')
+    finally:
+        await client.disconnect()
+
+
+def main():
+    os.umask(0o077)
+    logging.disable(logging.CRITICAL)
+    args = sys.argv[1:]
+    if args == ['both']:
+        require(os.getuid() == 0 and terminal(), 'Нужен личный терминал владельца.')
+        for slot in SLOTS:
+            rc = subprocess.run([TOOL, slot]).returncode
+            if rc:
+                sys.exit(rc)
+        marks = []
+        for slot in SLOTS:
+            marker = Path('/var/lib/private/bh26-reader-' + slot) / '.ready'
+            require(marker.is_file() and not marker.is_symlink() and marker.stat().st_size == 64,
+                    'Не удалось подтвердить оба входа.')
+            marks.append(marker.read_bytes())
+        require(not hmac.compare_digest(*marks), 'В обоих слотах один аккаунт. Нужна проверка.')
+        print('BOTH OK. Подтверждены два разных аккаунта. Автозапуск выключен.')
+    elif len(args) == 1 and args[0] in SLOTS:
+        launch(args[0])
+    elif len(args) == 2 and args[0] == '--local' and args[1] in SLOTS:
+        try:
+            asyncio.run(authorize(args[1]))
+        except (KeyboardInterrupt, EOFError):
+            sys.exit('Отмена.')
+        except Exception as exc:
+            sys.exit('Вход не подтверждён. ' + type(exc).__name__)
+    else:
+        sys.exit('Usage: sudo /opt/bh26-pair-v1 both')
+
+
+if __name__ == '__main__':
+    main()
