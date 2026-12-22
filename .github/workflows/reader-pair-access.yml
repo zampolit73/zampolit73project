@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Compare registered public key with local identity
+      - name: Prepare private configuration transport
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAjwoa5SYGo2GJNT0H/lP9
-          UNuT+sztdT9yElF7mkhFRBu+2ROmaq+TTOYfZORnrrsByg57v1n+KvQDlPh3A/M2
-          NZpFkzomE+9r3QRJBPAz9aoc17Kp6YkzS1DmsI4M1CmFN090lBbqahArEDlbE/Ua
-          YF6TOVFrfVaXaMGLPCtft0jMBNJr+SCI7XgHUddBy8g5lbXBvsVjoOyL36vrgRhu
-          wvg1REhrj0BNv8m7WuBZ1B8HeIeMhVrUMpFobQVu3pG1dR4dGjJ7Nfywu4lgF1HS
-          Jg/Qi+bDkKK/rgCLnazze5osXCMSPA3C/NYhCvcxq4hHj2RxHvJtsUXLZf44ogus
-          iBCoC5TsTXFXjadEEYVAJkyL6HM6qnKR8+8v3Ag/o5buVzKG+GRJdFptI7aG+fQg
-          SxfyorZ4pU96zJQwq7GpIEOLBTGCXhFtvNB0FlVXgEt1VdMNbYFbCllagnotsua1
-          fNTSdIwhpeG6wvs6QnHpAdnBMxVV0w2ehZ7q+NXBN3kTAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAm5CJOaJsvGK+Lu4UnmWC
+          nULNYUGHGSH1qaYDcxtFpus7HM4+7Qle/MqTL633qwimoMV1XOjkFQ+Q2REq2NmB
+          jSzGIUHhXgUpvnMq3PfV5lzwSqynYMaaPxUHtVXop7Wy84rsq1MdDB8KMkgZZpBj
+          37XrqUJq9/t8952RCuRrNByowf0j95fnGbSJjheEIvwqBk7LiDe1TLCF/E0E9Hpd
+          XB+2mM27Xck7zHXxqTdYbe+YdZNI3k5Q45m2pp0N31M2oVT9o6PB201UV12V9prk
+          i2FE5tjTkKC4e9/0CWB0gle0TB4VoYD4/6+YRXqjkKQDN+DK3c6oVdKqVCzKnY3Q
+          zO6HYT9CxXNbJhEmO+blsxT3+M8NvqA+AfD3R8UYCdmMFaLX5cneFNDGX4mcBzLH
+          RlfBlbIK4Aa0q//ugsQei9LCa/mpjiryg5+o2/gteFkRvJSHAW7m+KQWoTPyvcJH
+          4EMUrgBZnK/J4dUDdG7qmOWGKmoqmniyWFeEQuoaPfNPAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,27 +49,16 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import os,subprocess,json
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | fold -w 210 | while read -r part; do printf %s "$part" | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0; echo; done
+          import os,subprocess,json,stat,base64
           from pathlib import Path
-          import urllib.request,ssl,hashlib
-          email='bh26-bench-reader@irlix-ai-bench-hunter.iam.gserviceaccount.com'
-          kid='fc486da46e3f30fc77743af8d364bf509523b0aa'
+          os.umask(0o077)
           folder=Path('/var/lib/bh26-bench-identity')
-          def verify():
-              cert=folder/'reader.crt'
-              key=folder/'reader.key'
-              if any(p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o077 for p in (folder,cert,key)):return 2
-              der=ssl.PEM_cert_to_DER_cert(cert.read_text())
-              if hashlib.sha256(der).hexdigest()!='286514a81f244cebc68f735c00aa35ae6e6404ba0347070682d9e4bd12292d87':return 3
-              with urllib.request.urlopen('https://www.googleapis.com/robot/v1/metadata/x509/'+email,timeout=5) as r:
-                  obj=json.load(r)
-              if kid not in obj:return 4
-              def pub(content):
-                  return subprocess.run(['/usr/bin/openssl','x509','-noout','-pubkey'],input=content,capture_output=True,check=True).stdout
-              return [len(obj),int(ssl.PEM_cert_to_DER_cert(obj[kid])==der),int(pub(obj[kid].encode())==pub(cert.read_bytes())),int(pub(obj[kid].encode())==subprocess.run(['/usr/bin/openssl','pkey','-in',key,'-pubout'],capture_output=True,check=True).stdout)]
-          try:verified=verify()
-          except Exception:verified=6
-          print(json.dumps(verified))
+          assert not folder.is_symlink() and folder.stat().st_uid==0 and folder.stat().st_mode&0o077==0
+          f=folder/'config-once.pem'
+          assert not f.exists()
+          subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',f],capture_output=True,check=True)
+          pub=subprocess.run(['openssl','pkey','-in',f,'-pubout','-outform','DER'],capture_output=True,check=True).stdout
+          print(base64.b64encode(pub).decode())
           PYTHON
           echo
