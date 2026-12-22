@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Stage separate February certificate without activating or altering current identity
+      - name: Verify February identity and activate read-only roster reader
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA/NQXRrFB1TCZHSJBkMtI
-          RPrtoE6XCIPt0ayYcH8vncMY2kF5pchc7LhgDufXCl36/UYF4mL6JaJhCMfHKQK3
-          nz6h+wM0B5p0f4183K6SXdwz0kEEvvZs71UylJGh/QXnn5WfJncurKb56t7AoBBr
-          jPYsw7auM3RIdjsdrczyJaAFG68oXztYIX9We8fnI0+/TwHarHAfsm1Jcu9DCigZ
-          cYbkNydFeRHruzRSnmICcDa0oT5nJt+SYj94B2xvve8ORNQb1+IOxlkCBn9i5NXd
-          utssar3KqtJXzpl1daR0LaSzgnL5wkJwx1lTJUdJcHhCOFXwurbIibxl/BAWu0ra
-          6aEe/5dn20+y0kvRewuUuGqRi5SnKxo+gD/UL8+BwtsuOP/eGiSGEdILWFSmNqsn
-          Sg8Md3hL6tdyIViHnM8OJ23a0aYy8UUxsn1IW2Iz+BSOeM6gRk13YL0pyQHW+CVw
-          8eYkDHQdUySD6xFhXI15h/2xopUsov5LwU6GEI0/9RstAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn4SmWQW8tSRs9gWapMVY
+          CT/cQ3S0O6OsinclNiyneYCgWxVe3xe5Ka9W8vOlrujLKg+BG8cn53raUbVvVKcL
+          0sw3qeJx+w1Kc1eYNRGaSC+W3cI/R1V0IT5HqHTDxK+86lAttzowTqJdjgQEG0M7
+          VYqJ8VxUkncnmcA/JU0NkPHN6s6SBpA6u3TwB3c1kFLtm5h5ipBfHHInuRzIzUYJ
+          9ZINUaX4SzgnCOXlWYvjiES6EiL7Q6X0e7pFswRe7od8CB5IzWQrPA4l7Z22BxSM
+          X4g3Ur3azBGvCmCXjI9getXxubcR2EehWnnd00iwq9CUS0IuGjpFeT13p2uotrXC
+          A3Sl2BwYVvYU4CgB/lWfyQwkf9UNBmfyh0dNAKDyRvIyzdFkqLqylvjJLQW2vYqa
+          vR0WLZRTE54xDV+8q/rkFg7I9aNiXJeFVtP8MNQCPdODoUBhpE2/9/WfGGioet6p
+          IRw3U4HF9mF2VA8Dwz+efvSTdCjvZ/h6TYYyKEq7BcuPAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,43 +49,30 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | fold -w 240 | while read -r part; do printf %s "$part" | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0; echo; done
-          import os,base64,hashlib,ssl,datetime
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+          import os,tempfile,subprocess,json,hashlib
           from pathlib import Path
-          from cryptography import x509
-          from cryptography.hazmat.primitives import serialization as ser,hashes
-          from cryptography.hazmat.primitives.asymmetric import rsa
-          from cryptography.x509.oid import NameOID
           os.umask(0o077)
           root=Path('/var/lib/bh26-bench-identity')
-          assert os.getuid()==0
-          for p in (root,root/'reader.crt',root/'reader.key'):
-              assert not p.is_symlink() and p.stat().st_uid==0 and not p.stat().st_mode&0o077
-          def original():
-              return hashlib.sha256(ssl.PEM_cert_to_DER_cert((root/'reader.crt').read_text())).hexdigest()=='286514a81f244cebc68f735c00aa35ae6e6404ba0347070682d9e4bd12292d87'
-          assert original()
-          now=datetime.datetime.now(datetime.timezone.utc)
-          end=datetime.datetime(2027,2,11,19,59,59,tzinfo=datetime.timezone.utc)
-          assert now<datetime.datetime(2027,1,11,tzinfo=datetime.timezone.utc)
-          folder=root/'staged-20270211'
-          key=folder/'reader.key'
-          cert=folder/'reader.crt'
-          if not folder.exists():
-              folder.mkdir(mode=0o700)
-              k=rsa.generate_private_key(public_exponent=65537,key_size=2048)
-              name=x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,'reader')])
-              c=(x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(k.public_key())
-                  .serial_number(x509.random_serial_number()).not_valid_before(now).not_valid_after(end)
-                  .add_extension(x509.BasicConstraints(ca=False,path_length=None),critical=True)
-                  .add_extension(x509.KeyUsage(True,False,False,False,False,False,False,False,False),critical=True)
-                  .sign(k,hashes.SHA256()))
-              with key.open('xb') as h:h.write(k.private_bytes(ser.Encoding.PEM,ser.PrivateFormat.PKCS8,ser.NoEncryption()))
-              with cert.open('xb') as h:h.write(c.public_bytes(ser.Encoding.PEM))
-          for p in (folder,key,cert):
-              assert not p.is_symlink() and p.stat().st_uid==0 and not p.stat().st_mode&0o077
-          c=x509.load_pem_x509_certificate(cert.read_bytes())
-          assert c.public_key().public_numbers()==ser.load_pem_private_key(key.read_bytes(),password=None).public_key().public_numbers()
-          assert original()
-          print(base64.b64encode(c.public_bytes(ser.Encoding.DER)).decode())
+          assert os.getuid()==0 and not root.is_symlink() and root.stat().st_uid==0 and not root.stat().st_mode&0o077
+          target=root/'read-roster.py'
+          assert not target.exists() and not target.is_symlink()
+          code="import os,subprocess,json,base64,time,re,urllib.parse,urllib.error\nfrom pathlib import Path\nos.umask(0o077)\nimport urllib.request,ssl,hashlib\nemail='bh26-bench-reader@irlix-ai-bench-hunter.iam.gserviceaccount.com'\nkid='c9de3a0ca656650aacb671368488816236699ef6'\nroot=Path('/var/lib/bh26-bench-identity')\nfolder=root/'staged-20270211'\ndef verify():\n    cert=folder/'reader.crt'\n    key=folder/'reader.key'\n    if any(p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o077 for p in (folder,cert,key)):return 2\n    der=ssl.PEM_cert_to_DER_cert(cert.read_text())\n    if hashlib.sha256(der).hexdigest()!='136fb66c46e3272597ac7cd7cd69dc25262ce12f7c90f5dd7f33f3156509d9d7':return 3\n    with urllib.request.urlopen('https://www.googleapis.com/robot/v1/metadata/x509/'+email,timeout=5) as r:\n        obj=json.load(r)\n    if kid not in obj:return 4\n    def pub(content):\n        return subprocess.run(['/usr/bin/openssl','x509','-noout','-pubkey'],input=content,capture_output=True,check=True).stdout\n    return [len(obj),int(ssl.PEM_cert_to_DER_cert(obj[kid])==der),int(pub(obj[kid].encode())==pub(cert.read_bytes())),int(pub(obj[kid].encode())==subprocess.run(['/usr/bin/openssl','pkey','-in',key,'-pubout'],capture_output=True,check=True).stdout)]\npath=root/'roster.id'\ndef enc(v):return base64.urlsafe_b64encode(v).rstrip(b'=')\ndef part(obj):return enc(json.dumps(obj).encode())\ndef check():\n    assert os.getuid()==0\n    for item in (root,path):\n        assert not item.is_symlink() and item.stat().st_uid==0 and not item.stat().st_mode&0o077\n    v=verify()\n    if type(v)!=list:return [v]\n    if v[1:]!=[1,1,1]:return [94]\n    now=int(time.time())\n    if subprocess.run(['openssl','x509','-in',folder/'reader.crt','-noout','-checkend','0'],capture_output=True).returncode:return [95]\n    url='https://oauth2.googleapis.com/token'\n    data=part(dict(alg='RS256',typ='JWT',kid=kid))+b'.'+part(dict(iss=email,scope='https://www.googleapis.com/auth/spreadsheets.readonly',aud=url,iat=now,exp=now+600))\n    sig=subprocess.run(['openssl','dgst','-sha256','-sign',folder/'reader.key'],input=data,capture_output=True,check=True).stdout\n    request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+enc(sig))).encode()\n    with urllib.request.urlopen(url,request,timeout=12) as r:access=json.load(r)['access_token']\n    ident=path.read_text()\n    assert re.fullmatch('[A-Za-z0-9_-]{35,70}',ident)\n    url='https://sheets.googleapis.com/v4/spreadsheets/'+ident+'/values/Roster!A1:I'\n    req=urllib.request.Request(url,headers={'Authorization':'Bearer '+access})\n    with urllib.request.urlopen(req,timeout=12) as r:rows=json.load(r)['values']\n    if rows[0]!=[\"Строка\",\"Направление\",\"Технология\",\"Грейд\",\"Локация\",\"Ограничения\",\"Ставка\",\"Касание\",\"Срез UTC\"]:return [91]\n    records=rows[1:]\n    if not records or any(len(r)!=9 for r in records):return [92]\n    if len(set(r[8] for r in records))!=1:return [93]\n    return [200,len(records),len(set(r[0] for r in records)),sum(bool(r[2]) for r in records),sum(bool(r[3]) for r in records),sum(bool(r[6]) for r in records),int(records[0][8]=='2026-12-22T21:42:02Z')]\ntry:print(json.dumps(check()))\nexcept urllib.error.HTTPError as e:print(json.dumps([e.code]))\nexcept Exception:print('[99]')\n"
+          compile(code,'reader','exec')
+          fd,tmp=tempfile.mkstemp(dir=root)
+          try:
+              with os.fdopen(fd,'w') as out:
+                  out.write(code)
+                  out.flush()
+                  os.fsync(out.fileno())
+              r=subprocess.run(['/usr/bin/python3','-I','-B',tmp],capture_output=True,timeout=45)
+              val=json.loads(r.stdout) if r.returncode==0 else [98]
+              assert all(type(n)==int for n in val)
+              if val==[200,27,27,27,27,27,1]:
+                  os.link(tmp,target)
+                  val.append(int(target.read_text()==code and (root/'reader.key').is_file() and (root/'reader.crt').is_file()))
+              print(json.dumps(val))
+          finally:
+              os.unlink(tmp)
           PYTHON
           echo
