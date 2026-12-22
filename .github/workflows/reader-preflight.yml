@@ -1,0 +1,105 @@
+name: Reader non-mutating preflight
+on:
+  push:
+    branches: ['ops/reader-preflight-5243ce86']
+    paths: ['.github/workflows/reader-preflight.yml']
+permissions: {}
+jobs:
+  check:
+    if: github.repository == 'zampolit73/zampolit73project' && github.run_attempt == 1
+    timeout-minutes: 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect aggregate capacity and connectivity only
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PWD: ${{ secrets.VPS_PWD }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$VPS_USER" && test -n "$VPS_PWD" && test -n "$VPS_HOST" || exit 2
+          cd "$RUNNER_TEMP"
+          cat > report.pub <<'PUBLIC_KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAovxAVShZxt5BzSlJrjJR
+          pblPLsyC1dfznfa9zHsanICV/JsSJd0D6357HbT6MtHBXJqZZdEQ+zx9rkwgXPhr
+          MAWfRS7tHV1vr2tNaFYc+qQM8COlZsd/UBNl0tn5YkewOXKkTCapNTzWilwYhpZU
+          SRxliL4RFYwCQx/1Rz8B/3YnV1GhubGyt8TxWnxUqSwbJFf3c9zgg/Ae06ZjQ1Eu
+          unowQit3qdV8SiQYeLxA/KdxTGbupjdsmOEbwIgzZ3earGrxpSPiuRA1Jvx944F9
+          ozmqFe+q5OmgtYDQ7Jn2HHigvsd1PeBPx1iL9S3wDLOBnNOUn8cxONGhoHsgKfkL
+          nbdVFXAP7e65BRiuT3KPrup0np4xV2ms5ViWAcd6YsU9yFoS1PKi9ZQwOwkvaTvC
+          QxAq87ATS78UD62Bf2f1eII84ZlZHDxa8oY5rMf2KJfAQFavNBLT+n+ZAdOlqCrj
+          ADVh3TKKvUczLTNCr5IfB6pPYGEv+bGFat/72bwhERtFAgMBAAE=
+          -----END PUBLIC KEY-----
+          PUBLIC_KEY
+          cat > prompt.sh <<'ASKPASS'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PWD"
+          ASKPASS
+          chmod 700 prompt.sh
+          export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
+          trap 'rm -f prompt.sh report.pub hosts' EXIT
+          if [ -n "$VPS_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" >hosts
+          else
+            getent ahostsv4 zampolit73.duckdns.org | awk '{print $1}' > current_ips
+            getent ahostsv4 "$VPS_HOST" | awk '{print $1}' | grep -Fxf current_ips >/dev/null
+            timeout 12 ssh-keyscan -T 6 -H "$VPS_HOST" >hosts 2>/dev/null
+          fi
+          # Match production SSH settings. Only the final machine-readable metrics are reported.
+          timeout 75 ssh -T -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o StrictHostKeyChecking=yes \
+            -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' 2>/dev/null <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey report.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+          import json, os, shutil, socket, ssl, subprocess, time
+          from pathlib import Path
+          
+          def active(service):
+              try:
+                  return int(subprocess.run(["systemctl","is-active","--quiet",service],
+                              timeout=3,stderr=subprocess.DEVNULL).returncode==0)
+              except Exception:
+                  return -1
+          
+          def tls(host):
+              try:
+                  with socket.create_connection((host,443),timeout=5) as sock:
+                      with ssl.create_default_context().wrap_socket(sock,server_hostname=host):
+                          return 1
+              except OSError:
+                  return 0
+          
+          def status():
+              try:
+                  with socket.socket(socket.AF_UNIX) as sock:
+                      sock.settimeout(16)
+                      sock.connect("/run/zampolit73-telegram-reader/reader.sock")
+                      sock.sendall(b'{"method":"status"}\n')
+                      s=json.loads(sock.makefile("rb").readline(262144))["result"]
+                      return [int(bool(s.get(k))) for k in ("connected","authorized","account","selected_folder","last_error")]
+              except Exception:
+                  return []
+          
+          def cpu():
+              v=[int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
+              return sum(v),v[3]+v[4]
+          
+          def main():
+              m={l.split(":")[0]:int(l.split()[1])//1024 for l in Path("/proc/meminfo").read_text().splitlines()}
+              a,b=cpu()
+              time.sleep(2)
+              c,d=cpu()
+              disk=shutil.disk_usage("/var/lib")
+              units=["nginx","php8.3-fpm"]+["zampolit73project-"+u for u in ("telegram-reader","telegram-ws-bridge","telegram-bot","vacancy-source-worker")]
+              report=[os.cpu_count(),round(os.getloadavg()[0],2),round(100*(1-(d-b)/max(1,c-a))),
+                      m["MemTotal"],m["MemAvailable"],m["SwapFree"],disk.total//1048576,disk.free//1048576,
+                      [active(s) for s in units], [tls(s) for s in ("api.telegram.org","web.telegram.org")],
+                      status(),int(os.path.isfile("/opt/zampolit73-telegram-reader-venv/bin/python"))]
+              print(json.dumps(report,separators=(",",":")))
+          
+          if __name__=="__main__":
+              main()
+          PYTHON
+          echo
