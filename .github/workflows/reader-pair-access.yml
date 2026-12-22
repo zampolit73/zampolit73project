@@ -107,16 +107,14 @@ jobs:
               status[1]=len(ds)
               forums=[d for d in ds if getattr(d.entity,'forum',False)]
               status[2]=len(forums)
-              candidate=None
-              for d in [a for a in ds if not getattr(a.entity,'forum',False)][:3]:
-                  try:
-                      rows=await client.get_messages(d.input_entity,limit=4)
-                      for m in rows:
-                          if record(d,m) and candidate is None:candidate=(d,m.id)
-                      if candidate:break
-                  except FloodWaitError:raise
-                  except RPCError:status[9]+=1
-              for d in forums[:3]:
+              status[5]=1
+              candidates=[]
+              for d in ds:
+                  if getattr(d.entity,'forum',False):continue
+                  if record(d,d.message):
+                      candidates.append((d,d.message.id))
+                  if len(candidates)==3:break
+              for d in (forums[:3] if slot=='l' else []):
                   try:
                       result=await client(F.messages.GetForumTopicsRequest(peer=d.input_entity,offset_date=None,offset_id=0,offset_topic=0,limit=12))
                       byid={m.id:m for m in result.messages if isinstance(m,T.Message)}
@@ -130,17 +128,11 @@ jobs:
                       if status[4]:break
                   except FloodWaitError:raise
                   except RPCError:status[9]+=1
-              if not candidate:return
-              d,mid=candidate
-              await client.disconnect()
-              await asyncio.sleep(1)
-              await client.connect()
-              ensure(await client.is_user_authorized())
-              status[5]=1
-              replay=await client.get_messages(d.input_entity,ids=mid)
-              before=len(tokens)
-              if replay and record(d,replay) and len(tokens)==before:
-                  status[6]=1
+              for d,mid in candidates[:1]:
+                  before=len(tokens)
+                  replay=await client.get_messages(d.input_entity,ids=mid)
+                  if replay and record(d,replay) and len(tokens)==before:
+                      status[6]=1
               status[7]=len(tokens)
               status[8]=1
           async def run():
