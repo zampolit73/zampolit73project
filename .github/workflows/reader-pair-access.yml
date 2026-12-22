@@ -23,9 +23,11 @@ jobs:
           test -n "$VPS_HOST" && test -n "$VPS_USER" && test -n "$VPS_PWD" || exit 2
           trap 'rm -f prompt.sh hosts' EXIT
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
-            timeout 15 ssh-keyscan -4 -T 7 -t ed25519 -H "$VPS_HOST" > hosts 2>/dev/null
-            test "$(wc -l <hosts)" -eq 1
+            echo "Checking pinned host"
+            timeout 15 ssh-keyscan -4 -T 7 -t ed25519 -H "$VPS_HOST" 2>/dev/null | awk '$2=="ssh-ed25519"{print $1,$2,$3}' >hosts || { echo "HOST_READ_FAILED"; exit 3; }
+            test "$(wc -l <hosts)" -eq 1 || { echo "HOST_COUNT_INVALID"; exit 3; }
             test "$(ssh-keygen -lf hosts | awk '{print $2}')" = "$pin" || { echo "HOST_KEY_MISMATCH"; exit 3; }
+          echo "Pin verified"
           cat > prompt.sh <<'ASKPASS'
           #!/bin/sh
           printf '%s\n' "$VPS_PWD"
@@ -62,6 +64,9 @@ jobs:
               require(os.path.samestat(os.fstat(fd),auth.lstat()) and os.fstat(fd).st_size<1048576,'file changed')
               fp.seek(0)
               old=fp.read()
+              if line in old.splitlines() and old.count(key)==1:
+                  print('RESTRICTED_ENTRY_VERIFIED')
+                  sys.exit(0)
               require(key not in old,'key already present')
               addition=(b'' if not old or old.endswith(b'\n') else b'\n')+line+b'\n'
               n=fp.write(addition)
