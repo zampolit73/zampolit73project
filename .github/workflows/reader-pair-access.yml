@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Run only the unfinished slot once, verify the other ledger offline
+      - name: Check host capacity and service isolation offline
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAkXEFbzRDbaXOiYfui8cS
-          XjOfk69CL5xdmlDOhSphiP/Ux+9rV0x94PGFRYLfTJWPYLdc9UYr8VuOTthrvtLN
-          U6PWm32tnqv5yj//oLQ1/SQkThtXA/J8jqaFLWvcU7oXTVIcAkJD2UcFxxfNUppI
-          041H5Ctl4uz5iPjrb68LpmpLswfEQAPX+yjnokgk90tkgjrQT2gwMpUM2O6kTcy8
-          ezoDis3UR/rUbVvPQfwn1m1wwjt4BjQSyrMYHh32phTrY6WEaGKz4McLHmKD3JdD
-          sIHL6i00QAmfQpWaW4V0Ut6//k1GfmibTicN04wk/gAZlDG2xTnM1G3Mv5HA80cH
-          1PlchdOiYzDJVpYgWKl9ZPvsmfMoOkOzfrkDL7pQBPf3yuwcgxQHkwpfh9sF26PA
-          jxR7qHRei6yMR1o7xk9QtvGra3Oq9KCTZFeBfpSNnBUzFuFM4eGA8ALiOuD2S84G
-          696rVEecUVoGLDj8MRqzZ0m/P0h0w2ZHS0/OM5Pm8k3HAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAu80xYF8fJrt1YP84EzEc
+          rMmMlGn18u2o894q2PXVuCwASw8lJvQjxUvWfMNQKJ/PwBc/mPzNVYEC4d5AkqBL
+          65D5TFBZw0GuTxp89uJ14qKeVND64RRmcv9cjQA3f+UdGACpUaiK14WvESmZkyau
+          qfx5Ti+zAbNwjj6bVYH3diQSESztRXzUjCcY2A9HO1Jly0dS7D0csnPVOiI8vEav
+          0+ExQskP902Z+UR/7pFRdO7OY9nX0DMsjp7YsFjrAhEFGKISw0eclDMjHDPzI/ym
+          CeTEKAPZ+2q2yHEWWmRCz1KrU+TZssec5vQLBbT+3fgUGS7ZRB1ViryOdTLntNfw
+          8390G6ZqgD6WfbCKLsScIriYVjBnYDHMrNlzZkVxpz0leIwd6wMJRFHfQ6t5wekz
+          r65BeetCKP7KkR8UX9h+yzpKINEsUqlPNZy3JCHUmPflJsB5j07C2KoxxxKbze8E
+          2oHeYEp5YKJ9bfx9BgqQbdvA7Q9YeM6EtbTC0yKpXO5nAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -50,166 +50,16 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import os,subprocess,sys,json,time,re,hashlib,stat
+          import json,os,subprocess,shutil,stat,time
           from pathlib import Path
-          source=r'''import os, sys, stat, hashlib, hmac, warnings, logging, asyncio, unicodedata
-          from pathlib import Path
-          from telethon import TelegramClient, connection, functions as F, types as T
-          warnings.filterwarnings("ignore",message="proxy argument will be ignored because python-socks is not installed",category=UserWarning,module="telethon.client.telegrambaseclient")
-          logging.disable(logging.CRITICAL)
-          os.umask(0o077)
-          def ensure(x):
-              if not x: raise RuntimeError('local check failed')
-          async def open_local(slot,scope,read,c):
-              ensure(slot in ('n','l') and os.getuid()!=0 and scope)
-              root=Path('/var/lib/bh26-reader-'+slot)
-              ensure(os.environ['STATE_DIRECTORY']==str(root))
-              ensure(root.stat().st_uid==os.getuid() and stat.S_IMODE(root.stat().st_mode)==0o700)
-              for f in (root/'client.session',root/'.ready'):
-                  ensure(f.is_file() and not f.is_symlink() and f.stat().st_size and f.stat().st_nlink==1)
-          
-              ensure(c['PROXY_HOST']=='127.0.0.1' and c['PROXY_PORT']=='1443')
-              client=TelegramClient(str(root/'client'),int(c['API_ID']),c['API_HASH'],connection=connection.ConnectionTcpMTProxyRandomizedIntermediate,
-                  proxy=('127.0.0.1',1443,c['PROXY_SECRET']),device_model='BH26 '+slot.upper(),system_version='Linux',app_version='1.0',
-                  auto_reconnect=False,connection_retries=0,request_retries=0,flood_sleep_threshold=0,receive_updates=False,catch_up=False,timeout=10)
-              client.session.save_entities=False
-              try:
-                  await client.connect()
-                  user=await client.get_me()
-                  ensure(user and not user.bot)
-                  ident=hmac.new(c['API_HASH'].encode(), ('bh26-account-'+str(user.id)).encode(),hashlib.sha256).hexdigest()
-                  ensure(hmac.compare_digest(ident,(root/'.ready').read_text(encoding='ascii')))
-                  status[0]=1
-                  return await read(client,root)
-              finally:
-                  await client.disconnect()
-          import datetime, json, secrets
-          from telethon.utils import get_peer_id
-          from telethon.errors import FloodWaitError, RPCError
-          slot=sys.argv[1]
-          import sqlite3, time
-          from contextlib import closing
-          from telethon.errors import FloodWaitError
-          # Fixed UTC interval corresponding to 22 Dec Ulyanovsk. Only a separate technical ledger.
-          until=1797969600
-          since=until-86400
-          status=[0]*16
-          started=time.monotonic()
-          def prepare(db):
-              db.execute('PRAGMA trusted_schema=OFF')
-              db.execute('PRAGMA synchronous=FULL')
-              db.execute('CREATE TABLE IF NOT EXISTS private (k INTEGER PRIMARY KEY, salt BLOB NOT NULL)')
-              db.execute('INSERT OR IGNORE INTO private VALUES(1,randomblob(32))')
-              db.execute('CREATE TABLE IF NOT EXISTS progress (ts INTEGER NOT NULL, ref BLOB NOT NULL, off INTEGER DEFAULT 0, done INTEGER DEFAULT 0, cnt INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0, PRIMARY KEY(ts,ref))')
-              db.commit()
-              return db.execute('SELECT salt FROM private WHERE k=1').fetchone()[0]
-          def summary(db):
-              status[5:9]=list(db.execute('SELECT count(*),coalesce(sum(done),0),coalesce(sum(cnt),0),coalesce(sum(off>0 and done=0),0) FROM progress WHERE ts=?',(until,)).fetchone())
-          async def collect(client,root):
-              file=root/'bh26-window-v1.sqlite'
-              ensure(not file.is_symlink())
-              with closing(sqlite3.connect(file,timeout=2)) as db:
-                  salt=prepare(db)
-                  summary(db)
-                  status[9]=status[6]
-                  status[10]=status[7]
-                  status[12]=1
-                  plan={}
-                  n=0
-                  async for d in client.iter_dialogs(limit=500,ignore_migrated=True):
-                      n+=1
-                      if type(d.entity) not in (T.Chat,T.Channel) or getattr(d.entity,'left',False) or getattr(d.entity,'deactivated',False):continue
-                      if type(d.input_entity) not in (T.InputPeerChat,T.InputPeerChannel):continue
-                      ref=hmac.new(salt,str(d.id).encode(),hashlib.sha256).digest()
-                      plan[ref]=(d.input_entity,d.id,bool(getattr(d.entity,'forum',False)))
-                  ensure(n<500 and plan)
-                  status[1]=len(plan)
-                  status[2]=sum(x[2] for x in plan.values())
-                  with db:
-                      db.executemany('INSERT OR IGNORE INTO progress(ts,ref) VALUES(?,?)',[(until,k) for k in plan])
-                  summary(db)
-                  status[12]=2
-                  tasks=db.execute('SELECT ref,off FROM progress WHERE ts=? AND done=0 ORDER BY attempts,ref',(until,)).fetchall()
-                  tasks.sort(key=lambda x:not plan.get(x[0],(0,0,False))[2])
-                  for ref,offset in tasks:
-                      if ref not in plan:continue
-                      if status[3]>=24 or time.monotonic()-started>=36:break
-                      peer,did,forum=plan[ref]
-                      await asyncio.sleep(0.8)
-                      with db:
-                          db.execute('UPDATE progress SET attempts=attempts+1 WHERE ts=? AND ref=?',(until,ref))
-                      status[3]+=1
-                      try:
-                          result=await client(F.messages.GetHistoryRequest(peer=peer,offset_id=offset,offset_date=None if offset else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=100,max_id=0,min_id=0,hash=0))
-                      except FloodWaitError:raise
-                      except RPCError:
-                          status[11]+=1
-                          continue
-                      items=getattr(result,'messages',None)
-                      if items is None or any(not isinstance(m,(T.Message,T.MessageService)) or not m.date or get_peer_id(m.peer_id)!=did for m in items):
-                          status[11]+=1
-                          continue
-                      ids=[m.id for m in items]
-                      if ids and (min(ids)<=0 or (offset and ids[0]>=offset) or any(x<=y for x,y in zip(ids,ids[1:]))):
-                          status[11]+=1
-                          continue
-                      dated=[int(m.date.timestamp()) for m in items]
-                      if any(a<b for a,b in zip(dated,dated[1:])):
-                          status[11]+=1
-                          continue
-                      count=sum(isinstance(m,T.Message) and since<=int(m.date.timestamp())<until for m in items)
-                      finished=int(not items or dated[-1]<since)
-                      cursor=ids[-1] if ids else offset
-                      with db:
-                          changed=db.execute('UPDATE progress SET off=?,done=?,cnt=cnt+? WHERE ts=? AND ref=? AND off=? AND done=0',(cursor,finished,count,until,ref,offset))
-                          ensure(changed.rowcount==1)
-                      status[4]+=1
-                      summary(db)
-                  status[12]=3
-          async def run():
-              c={k:os.environ.pop('TELEGRAM_READER_'+k) for k in ('API_ID','API_HASH','PROXY_HOST','PROXY_PORT','PROXY_SECRET')}
-              try:await asyncio.wait_for(open_local(slot,True,collect,c),42)
-              except FloodWaitError:status[13]=1
-              except asyncio.TimeoutError:status[13]=2
-              except (ConnectionError,EOFError):status[13]=3
-              except RPCError:status[13]=4
-              except Exception as exc:
-                  import traceback
-                  status[13]=5
-                  status[14]=next((t.lineno for t in reversed(traceback.extract_tb(exc.__traceback__)) if t.filename=='<string>'),0)
-          asyncio.run(run())
-          print(json.dumps(status))
-          '''
-          compile(source,'<string>','exec')
-          SETTINGS='/etc/zampolit73-telegram-reader.env'
-          def once(slot):
-              unit='bh26-reader-'+slot
-              flags = ['DynamicUser=yes', 'StateDirectory=' + unit, 'StateDirectoryMode=0700',
-                       'EnvironmentFile=' + SETTINGS, 'UMask=0077', 'ProtectSystem=strict',
-                       'ProtectHome=yes', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'LimitCORE=0',
-                       'MemoryMax=192M', 'CPUQuota=25%', 'TasksMax=20', 'RuntimeMaxSec=48',
-                       'Restart=no', 'RestrictAddressFamilies=AF_UNIX AF_INET',
-                       'IPAddressDeny=any', 'IPAddressAllow=localhost']
-              cmd=['/usr/bin/systemd-run','--quiet','--wait','--pipe','--collect','--unit='+unit]
-              cmd.extend('--property='+p for p in flags)
-              cmd.extend(['/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',source,slot])
-              out=subprocess.run(cmd,input=key,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=52)
-              if out.returncode:return [0]*13+[6,0,0]
-              a=json.loads(out.stdout)
-              if len(a)!=16 or any(type(n)!=int or n<0 or n>1000000 for n in a):raise SystemExit(1)
-              return a
-          key=b''
-          if 900-int(time.time())%900<105 or not 1797969600<time.time()<1797970500:print('[99]')
-          else:
-              l=once('l')
-              import sqlite3
-              dbfile=Path('/var/lib/private/bh26-reader-n/bh26-window-v1.sqlite')
-              check=[]
-              if dbfile.is_file() and not dbfile.is_symlink() and dbfile.stat().st_nlink==1:
-                  db=sqlite3.connect(dbfile.as_uri()+'?mode=ro&immutable=1',uri=True)
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  check=list(db.execute('SELECT count(*),sum(done),sum(cnt) FROM progress WHERE ts=1797969600').fetchone())
-                  db.close()
-              print(json.dumps([check,l]))
+          def state(n):
+           return int(subprocess.run(['systemctl','is-active','--quiet',n]).returncode==0)
+          def free(n):
+           return int(subprocess.check_output(['systemctl','show','-p','LoadState','--value',n]).strip()==b'not-found')
+          def seen(s):
+           d=Path('/var/lib/private/bh26-reader-'+s)
+           return int(d.is_dir() and all((d/t).is_file() and not (d/t).is_symlink() for t in ('.ready','client.session')))
+          mem=int(next(x.split()[1] for x in Path('/proc/meminfo').read_text().splitlines() if x.startswith('MemAvailable:')))//1024
+          print(json.dumps([int(time.time()),mem,shutil.disk_usage('/var/lib').free//1048576,int(os.geteuid()==0),seen('n'),seen('l'),free('bh26-collector.service'),int(not os.path.lexists('/opt/bh26-collector')),state('zampolit73project-telegram-ws-bridge.service'),state('zampolit73project-telegram-reader.service'),state('bh26-reader-n.service'),state('bh26-reader-l.service'),int(Path('/usr/bin/systemd-analyze').is_file()),int(Path('/usr/bin/flock').is_file()),int(subprocess.check_output(['systemctl','--version']).split()[1])]))
           PYTHON
           echo
