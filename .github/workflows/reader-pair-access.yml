@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Read-only continuity check for the pinned host
+      - name: Verify pairing runtime and local bridge without accessing session contents
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -36,41 +36,14 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -E '^VALIDATION [0-9 ]+'
-
-          import subprocess,pathlib,re,stat,gzip,hashlib
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -Ex '^VALIDATION [0-9 ]+'
           from pathlib import Path
-          auth=Path('/root/.ssh/authorized_keys')
-          entry=b'restrict,pty,expiry-time="20261224200000Z",command="exec /opt/bh26-pair-v1 both" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPKQqLc9AEaDKI1C5pEN+kXrrEqUuTcd++6DPFis0hV BH26'
-          raw=auth.read_bytes()
-          valid=raw.count(entry.split(b'ssh-ed25519 ')[1].split()[0])==1 and entry in raw.splitlines()
-          fingerprints=set(re.findall(rb'SHA256:[a-zA-Z0-9+/]+',subprocess.check_output(['ssh-keygen','-l','-f',str(auth)],stderr=subprocess.DEVNULL)))
-          def ident(row):
-              match=re.search(rb'Accepted publickey for (\S+) from (\S+) .*? (SHA256:[a-zA-Z0-9+/]+)',row)
-              if match:return match.groups()
-          prior=set()
-          window=[]
-          days=[]
-          later=set()
-          seen=set()
-          for p in Path('/var/log').glob('auth.log*'):
-              if not stat.S_ISREG(p.lstat().st_mode) or p.stat().st_size>52428800:continue
-              with (gzip.open if p.suffix=='.gz' else open)(p,'rb') as stream:
-                  for row in stream:
-                      if b'Accepted publickey' not in row:continue
-                      day=row[:10]
-                      x=ident(row)
-                      if day<b'2026-12-14' and day>=b'2026-10-01' and x:prior.add(x)
-                      if b'2026-12-14'<=day<b'2026-12-18':
-                          window.append(x)
-                          days.append(day)
-                          seen.add(day)
-                      if day>=b'2026-12-18' and x:later.add(x)
-          def same(a,b):
-              return a[0]==b[0] and a[2]==b[2]
-          def flags(x):
-              return [x[0]==b'root',x[2] in fingerprints,any(same(x,b) for b in prior),any(same(x,b) for b in later),any(x[1]==b[1] for b in prior)]
-          for i in range(14,18):
-              here=[x for x,d in zip(window,days) if d==('2026-12-%02d'%i).encode()]
-              print('VALIDATION',i,len(here),len(set(x[2] for x in here)),*[sum(flags(x)[j] for x in here) for j in range(5)])
+          import subprocess
+          p=Path('/opt/zampolit73-telegram-reader-venv/lib/python3.12/site-packages/telethon')
+          conn=(p/'network/connection/tcpmtproxy.py').read_text()
+          base=(p/'client/telegrambaseclient.py').read_text()
+          s=Path('/var/lib/private/bh26-reader-n')
+          j=subprocess.run(['journalctl','--since=-50min','--no-pager','-u','bh26-reader-n.service','-o','cat'],capture_output=True).stdout
+          tcp=Path('/proc/net/tcp').read_text().splitlines()[1:]
+          print('VALIDATION',*[int(v) for v in (s.exists(),(s/'.ready').exists(),(s/'client.session').exists(),(s/'client.session').exists() and (s/'client.session').stat().st_size>0,any(l.split()[1]=='0100007F:05A3' and l.split()[3]=='0A' for l in tcp),'proxy[2]' in conn,'_proxy = proxy' in base,'proxy argument will be ignored' in base,b'status=1/FAILURE' in j,b'Timed out' in j,b'signal' in j,b'INT' in j)])
           PYTHON
