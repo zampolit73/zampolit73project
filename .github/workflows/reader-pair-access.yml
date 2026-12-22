@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Reconcile the pending Ulyanovsk day with account-local atomic cursors only
+      - name: Run only the unfinished slot once, verify the other ledger offline
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -199,10 +199,17 @@ jobs:
               if len(a)!=16 or any(type(n)!=int or n<0 or n>1000000 for n in a):raise SystemExit(1)
               return a
           key=b''
-          if 900-int(time.time())%900<150 or not 1797969600<time.time()<1797970500:print('[99]')
+          if 900-int(time.time())%900<105 or not 1797969600<time.time()<1797970500:print('[99]')
           else:
               l=once('l')
-              n=once('n') if l[13]!=1 else [0]*13+[7,0,0]
-              print(json.dumps([n,l]))
+              import sqlite3
+              dbfile=Path('/var/lib/private/bh26-reader-n/bh26-window-v1.sqlite')
+              check=[]
+              if dbfile.is_file() and not dbfile.is_symlink() and dbfile.stat().st_nlink==1:
+                  db=sqlite3.connect(dbfile.as_uri()+'?mode=ro&immutable=1',uri=True)
+                  db.execute('PRAGMA trusted_schema=OFF')
+                  check=list(db.execute('SELECT count(*),sum(done),sum(cnt) FROM progress WHERE ts=1797969600').fetchone())
+                  db.close()
+              print(json.dumps([check,l]))
           PYTHON
           echo
