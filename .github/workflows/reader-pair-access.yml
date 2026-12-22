@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Verify February identity and activate read-only roster reader
+      - name: Continue after confirmed regular cycle
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn4SmWQW8tSRs9gWapMVY
-          CT/cQ3S0O6OsinclNiyneYCgWxVe3xe5Ka9W8vOlrujLKg+BG8cn53raUbVvVKcL
-          0sw3qeJx+w1Kc1eYNRGaSC+W3cI/R1V0IT5HqHTDxK+86lAttzowTqJdjgQEG0M7
-          VYqJ8VxUkncnmcA/JU0NkPHN6s6SBpA6u3TwB3c1kFLtm5h5ipBfHHInuRzIzUYJ
-          9ZINUaX4SzgnCOXlWYvjiES6EiL7Q6X0e7pFswRe7od8CB5IzWQrPA4l7Z22BxSM
-          X4g3Ur3azBGvCmCXjI9getXxubcR2EehWnnd00iwq9CUS0IuGjpFeT13p2uotrXC
-          A3Sl2BwYVvYU4CgB/lWfyQwkf9UNBmfyh0dNAKDyRvIyzdFkqLqylvjJLQW2vYqa
-          vR0WLZRTE54xDV+8q/rkFg7I9aNiXJeFVtP8MNQCPdODoUBhpE2/9/WfGGioet6p
-          IRw3U4HF9mF2VA8Dwz+efvSTdCjvZ/h6TYYyKEq7BcuPAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwNtEJsfdCgkaxxyuw+mz
+          Wi1S8gHxlGSbwH1bBOu9prSEMlEVppuwrXqNq0BfIEsZ0ljDmZF7eXZ96PfPduQD
+          e0bmeWuLQrHvctKz6ynCfikVip4W4Z4WW1lkN1Imvaq0WascMzhFSu6VF9MIqOKO
+          NuBHQMI1DoHsxjgqn7X9+v9IBp22mJdm4OylmHsUe0puiRB4myK6MgO0VXIAJRbQ
+          i52q4tZUV7sf6yrnCjI9gShEG7KOr2PHxk5QhJ3OO9Rw7GGD8nFwXktWMoKLWKGw
+          zuPo61BfCnuzFJnuTdhjN+nvmaGnLzmilWKr4Jhtygp5db0rBlJyt6EJ2olASkKb
+          RDWW4JAemQhBLG2p6U2ihlSmVkSj2mcLldDZBa5uW5lgOUtcavLD987tJdtug7a2
+          SDFrmI7Fkc+R5XmX4DUXTOo7MFUtNssfx6y8WKGChzTIAuyP7ii6j+X6lJNe0GWK
+          074URvsv0hX/yxiVftRWf3JjJj6ZneY1hU/CG9ViuzY/AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -50,29 +50,48 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
-          import os,tempfile,subprocess,json,hashlib
+          import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          os.umask(0o077)
-          root=Path('/var/lib/bh26-bench-identity')
-          assert os.getuid()==0 and not root.is_symlink() and root.stat().st_uid==0 and not root.stat().st_mode&0o077
-          target=root/'read-roster.py'
-          assert not target.exists() and not target.is_symlink()
-          code="import os,subprocess,json,base64,time,re,urllib.parse,urllib.error\nfrom pathlib import Path\nos.umask(0o077)\nimport urllib.request,ssl,hashlib\nemail='bh26-bench-reader@irlix-ai-bench-hunter.iam.gserviceaccount.com'\nkid='c9de3a0ca656650aacb671368488816236699ef6'\nroot=Path('/var/lib/bh26-bench-identity')\nfolder=root/'staged-20270211'\ndef verify():\n    cert=folder/'reader.crt'\n    key=folder/'reader.key'\n    if any(p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o077 for p in (folder,cert,key)):return 2\n    der=ssl.PEM_cert_to_DER_cert(cert.read_text())\n    if hashlib.sha256(der).hexdigest()!='136fb66c46e3272597ac7cd7cd69dc25262ce12f7c90f5dd7f33f3156509d9d7':return 3\n    with urllib.request.urlopen('https://www.googleapis.com/robot/v1/metadata/x509/'+email,timeout=5) as r:\n        obj=json.load(r)\n    if kid not in obj:return 4\n    def pub(content):\n        return subprocess.run(['/usr/bin/openssl','x509','-noout','-pubkey'],input=content,capture_output=True,check=True).stdout\n    return [len(obj),int(ssl.PEM_cert_to_DER_cert(obj[kid])==der),int(pub(obj[kid].encode())==pub(cert.read_bytes())),int(pub(obj[kid].encode())==subprocess.run(['/usr/bin/openssl','pkey','-in',key,'-pubout'],capture_output=True,check=True).stdout)]\npath=root/'roster.id'\ndef enc(v):return base64.urlsafe_b64encode(v).rstrip(b'=')\ndef part(obj):return enc(json.dumps(obj).encode())\ndef check():\n    assert os.getuid()==0\n    for item in (root,path):\n        assert not item.is_symlink() and item.stat().st_uid==0 and not item.stat().st_mode&0o077\n    v=verify()\n    if type(v)!=list:return [v]\n    if v[1:]!=[1,1,1]:return [94]\n    now=int(time.time())\n    if subprocess.run(['openssl','x509','-in',folder/'reader.crt','-noout','-checkend','0'],capture_output=True).returncode:return [95]\n    url='https://oauth2.googleapis.com/token'\n    data=part(dict(alg='RS256',typ='JWT',kid=kid))+b'.'+part(dict(iss=email,scope='https://www.googleapis.com/auth/spreadsheets.readonly',aud=url,iat=now,exp=now+600))\n    sig=subprocess.run(['openssl','dgst','-sha256','-sign',folder/'reader.key'],input=data,capture_output=True,check=True).stdout\n    request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+enc(sig))).encode()\n    with urllib.request.urlopen(url,request,timeout=12) as r:access=json.load(r)['access_token']\n    ident=path.read_text()\n    assert re.fullmatch('[A-Za-z0-9_-]{35,70}',ident)\n    url='https://sheets.googleapis.com/v4/spreadsheets/'+ident+'/values/Roster!A1:I'\n    req=urllib.request.Request(url,headers={'Authorization':'Bearer '+access})\n    with urllib.request.urlopen(req,timeout=12) as r:rows=json.load(r)['values']\n    if rows[0]!=[\"Строка\",\"Направление\",\"Технология\",\"Грейд\",\"Локация\",\"Ограничения\",\"Ставка\",\"Касание\",\"Срез UTC\"]:return [91]\n    records=rows[1:]\n    if not records or any(len(r)!=9 for r in records):return [92]\n    if len(set(r[8] for r in records))!=1:return [93]\n    return [200,len(records),len(set(r[0] for r in records)),sum(bool(r[2]) for r in records),sum(bool(r[3]) for r in records),sum(bool(r[6]) for r in records),int(records[0][8]=='2026-12-22T21:42:02Z')]\ntry:print(json.dumps(check()))\nexcept urllib.error.HTTPError as e:print(json.dumps([e.code]))\nexcept Exception:print('[99]')\n"
-          compile(code,'reader','exec')
-          fd,tmp=tempfile.mkstemp(dir=root)
-          try:
-              with os.fdopen(fd,'w') as out:
-                  out.write(code)
-                  out.flush()
-                  os.fsync(out.fileno())
-              r=subprocess.run(['/usr/bin/python3','-I','-B',tmp],capture_output=True,timeout=45)
-              val=json.loads(r.stdout) if r.returncode==0 else [98]
-              assert all(type(n)==int for n in val)
-              if val==[200,27,27,27,27,27,1]:
-                  os.link(tmp,target)
-                  val.append(int(target.read_text()==code and (root/'reader.key').is_file() and (root/'reader.crt').is_file()))
-              print(json.dumps(val))
-          finally:
-              os.unlink(tmp)
+          slot=1797975900
+          base=Path('/var/lib/bh26-collector')
+          permit=Path('/run/bh26-collector/permit')
+          unit="bh26-collector.service"
+          def active(u):
+              return int(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0)
+          def summary():
+              return [active(u) for u in [unit,'zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service']]
+          def query():
+              p=base/'runs.sqlite'
+              if not p.exists():return None
+              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+              row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
+              db.close()
+              return None if not row else json.loads(row[0] or '{}')
+          def main():
+              os.umask(0o077)
+              if summary()!=[1,1,1] or not 60<time.time()-slot<730:return [99]+summary()
+              import hashlib
+              for name,digest in [('read.py','e84ec7ce938e8842fdf6b6b482798b87d399c9722b0261ec39d999b5eede3fb5'),('gate.py','73bdf13247271c48d09fe7cc27e72836265af5da806e3f3c55610fc4441afaaf')]:
+                  p=Path('/opt/bh26-collector')/name
+                  if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
+              record=query()
+              if record is None:
+                  if any(active('bh26-reader-'+s+'.service') for s in ('n','l')):return [98]
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  prior=db.execute("SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 1").fetchone()
+                  resume=db.execute("SELECT resume FROM config WHERE k=1").fetchone()[0]
+                  db.close()
+                  if not prior or not prior[1] or prior[0]>=slot or time.time()<=resume:return [94]
+                  with open(permit,'x') as p:p.write(str(slot))
+                  try:
+                      result=subprocess.run(['systemctl','reload',unit],timeout=112,capture_output=True)
+                  finally:
+                      permit.unlink(missing_ok=True)
+                  if result.returncode!=0:return [97]+summary()
+                  record=query()
+              return [summary(),record.get('n',[]),record.get('l',[])] if record else [96]
+          print(json.dumps(main()))
+          
+          
           PYTHON
           echo
