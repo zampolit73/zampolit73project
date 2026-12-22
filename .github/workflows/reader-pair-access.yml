@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Install idle isolated coverage service after validating state and unit
+      - name: Read the pending window only after both session and prior cycle checks
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -50,307 +50,37 @@ jobs:
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+          import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          import os,subprocess,sys,json,hashlib,tempfile,shutil,stat
-          os.umask(0o077)
-          payload={'gate.py':r"""import os,sys,stat,time,json,re,subprocess,fcntl,sqlite3
-          from pathlib import Path
-          os.umask(0o077)
+          slot=1797970500
           base=Path('/var/lib/bh26-collector')
-          gate=Path('/run/bh26-collector/permit')
-          def check(ok):
-              if not ok:raise SystemExit(1)
-          check(os.getuid()==0 and base.is_dir() and base.stat().st_uid==0 and not base.is_symlink())
-          SETTINGS='/etc/zampolit73-telegram-reader.env'
-          def once(slot):
-              unit='bh26-reader-'+slot
-              flags = ['DynamicUser=yes', 'StateDirectory=' + unit, 'StateDirectoryMode=0700',
-                       'EnvironmentFile=' + SETTINGS, 'UMask=0077', 'ProtectSystem=strict',
-                       'ProtectHome=yes', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'LimitCORE=0',
-                       'MemoryMax=192M', 'CPUQuota=25%', 'TasksMax=20', 'RuntimeMaxSec=48',
-                       'Restart=no', 'RestrictAddressFamilies=AF_UNIX AF_INET',
-                       'IPAddressDeny=any', 'IPAddressAllow=91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24']
-              cmd=['/usr/bin/systemd-run','--quiet','--wait','--pipe','--collect','--unit='+unit]
-              cmd.extend('--property='+p for p in flags)
-              cmd.extend(['/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','/opt/bh26-collector/read.py',slot])
-              out=subprocess.run(cmd,input=key,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=52)
-              if out.returncode:return [0]*13+[6]+[0]*6,set()
-              a,b=json.loads(out.stdout)
-              check(len(a)==20 and all(type(v)==int and 0<=v<=1000000 for v in a))
-              check(len(b)<=2400 and all(re.fullmatch('[a-f0-9]{64}',t) for t in b))
-              return a,set(b)
-          if sys.argv[1:]==['ready']:sys.exit(0)
-          check(sys.argv[1:]==['collect'])
-          lock=open(base/'lock','a')
-          fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-          check(gate.is_file() and not gate.is_symlink() and gate.stat().st_uid==0 and gate.stat().st_mode&0o077==0)
-          ts=int(gate.read_text())
-          gate.unlink()
-          now=int(time.time())
-          check(ts==now//900*900 and 0<now-ts<760 and now<1799798400)
-          for s in ('n','l'):
-              d=Path('/var/lib/private/bh26-reader-'+s)
-              check(not d.is_symlink() and d.is_dir())
-              for name in ('.ready','client.session'):
-                  p=d/name
-                  check(p.is_file() and not p.is_symlink() and p.stat().st_size and p.stat().st_nlink==1)
-              check(subprocess.check_output(['/usr/bin/systemctl','show','--value','-p','ActiveState','bh26-reader-'+s+'.service']).strip() in (b'inactive',b'failed'))
-          db=sqlite3.connect(base/'runs.sqlite')
-          db.executescript('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS runs(slot INTEGER PRIMARY KEY, result TEXT); CREATE TABLE IF NOT EXISTS seen(digest TEXT PRIMARY KEY); CREATE TABLE IF NOT EXISTS config(k INTEGER PRIMARY KEY, salt BLOB, resume INTEGER); INSERT OR IGNORE INTO config VALUES(1,randomblob(32),0);')
-          salt,resume=db.execute('SELECT salt,resume FROM config WHERE k=1').fetchone()
-          check(now>=resume)
-          key=salt.hex().encode()+b'\n'
-          with db:db.execute('INSERT INTO runs(slot) VALUES(?)',(ts,))
-          result={}
-          for s in ('l','n'):
-              if int(time.time())-ts>830:break
-              a,tags=once(s)
-              with db:
-                  before=db.total_changes
-                  db.executemany('INSERT OR IGNORE INTO seen VALUES(?)',((v,) for v in tags))
-                  a[18]=len(tags)-(db.total_changes-before)
-                  result[s]=a
-                  db.execute('UPDATE runs SET result=? WHERE slot=?',(json.dumps(result),ts))
-                  if a[13]==1:db.execute('UPDATE config SET resume=? WHERE k=1',(int(time.time())+a[19]+1,))
-              if a[13] in (1,6):break
-          db.close()
-          """,'read.py':r"""import os, sys, stat, hashlib, hmac, warnings, logging, asyncio, unicodedata
-          from pathlib import Path
-          from telethon import TelegramClient, connection, functions as F, types as T
-          logging.disable(logging.CRITICAL)
-          os.umask(0o077)
-          def ensure(x):
-              if not x: raise RuntimeError('local check failed')
-          async def open_local(slot,scope,read,c):
-              ensure(slot in ('n','l') and os.getuid()!=0 and scope)
-              root=Path('/var/lib/bh26-reader-'+slot)
-              ensure(os.environ['STATE_DIRECTORY']==str(root))
-              ensure(root.stat().st_uid==os.getuid() and stat.S_IMODE(root.stat().st_mode)==0o700)
-              for f in (root/'client.session',root/'.ready'):
-                  ensure(f.is_file() and not f.is_symlink() and f.stat().st_size and f.stat().st_nlink==1)
-          
-              for k in list(os.environ):
-                  if k.startswith('TELEGRAM_READER_'):os.environ.pop(k)
-              client=TelegramClient(str(root/'client'),int(c['API_ID']),c['API_HASH'],connection=connection.ConnectionTcpFull,device_model='BH26 '+slot.upper(),system_version='Linux',app_version='1.0',
-                  auto_reconnect=False,connection_retries=0,request_retries=0,flood_sleep_threshold=0,receive_updates=False,catch_up=False,timeout=10)
-              client.session.save_entities=False
-              try:
-                  status[12]=4
-                  await client.connect()
-                  status[12]=5
-                  user=await client.get_me()
-                  ensure(user and not user.bot)
-                  ident=hmac.new(c['API_HASH'].encode(), ('bh26-account-'+str(user.id)).encode(),hashlib.sha256).hexdigest()
-                  ensure(hmac.compare_digest(ident,(root/'.ready').read_text(encoding='ascii')))
-                  status[0]=1
-                  return await read(client,root)
-              finally:
-                  await client.disconnect()
-          import datetime, json, secrets
-          from telethon.utils import get_peer_id
-          from telethon.errors import FloodWaitError, RPCError
-          slot=sys.argv[1]
-          import sqlite3, time
-          from contextlib import closing
-          from telethon.errors import FloodWaitError
-          # Fixed UTC interval corresponding to 22 Dec Ulyanovsk. Only a separate technical ledger.
-          until=1797969600
-          since=until-86400
-          status=[0]*20
-          runkey=bytes.fromhex(sys.stdin.readline().strip())
-          ensure(len(runkey)==32)
-          tags=set()
-          started=time.monotonic()
-          def prepare(db):
-              db.execute('PRAGMA trusted_schema=OFF')
-              db.execute('PRAGMA synchronous=FULL')
-              db.execute('CREATE TABLE IF NOT EXISTS private (k INTEGER PRIMARY KEY, salt BLOB NOT NULL)')
-              db.execute('INSERT OR IGNORE INTO private VALUES(1,randomblob(32))')
-              db.execute('CREATE TABLE IF NOT EXISTS progress (ts INTEGER NOT NULL, ref BLOB NOT NULL, off INTEGER DEFAULT 0, done INTEGER DEFAULT 0, cnt INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0, PRIMARY KEY(ts,ref))')
-              db.commit()
-              return db.execute('SELECT salt FROM private WHERE k=1').fetchone()[0]
-          def summary(db):
-              status[5:9]=list(db.execute('SELECT count(*),coalesce(sum(done),0),coalesce(sum(cnt),0),coalesce(sum(off>0 and done=0),0) FROM progress WHERE ts=?',(until,)).fetchone())
-          async def collect(client,root):
-              file=root/'bh26-window-v1.sqlite'
-              ensure(not file.is_symlink())
-              with closing(sqlite3.connect(file,timeout=2)) as db:
-                  salt=prepare(db)
-                  summary(db)
-                  status[9]=status[6]
-                  status[10]=status[7]
-                  status[12]=1
-                  plan={}
-                  n=0
-                  async for d in client.iter_dialogs(limit=500,ignore_migrated=True):
-                      n+=1
-                      if type(d.entity) not in (T.Chat,T.Channel) or getattr(d.entity,'left',False) or getattr(d.entity,'deactivated',False):continue
-                      if type(d.input_entity) not in (T.InputPeerChat,T.InputPeerChannel):continue
-                      ref=hmac.new(salt,str(d.id).encode(),hashlib.sha256).digest()
-                      plan[ref]=(d.input_entity,d.id,bool(getattr(d.entity,'forum',False)))
-                  ensure(n<500 and plan)
-                  status[1]=len(plan)
-                  status[2]=sum(x[2] for x in plan.values())
-                  with db:
-                      db.executemany('INSERT OR IGNORE INTO progress(ts,ref) VALUES(?,?)',[(until,k) for k in plan])
-                  summary(db)
-                  status[12]=2
-                  tasks=db.execute('SELECT ref,off FROM progress WHERE ts=? AND done=0 ORDER BY attempts,ref',(until,)).fetchall()
-                  tasks.sort(key=lambda x:not plan.get(x[0],(0,0,False))[2])
-                  for ref,offset in tasks:
-                      if ref not in plan:continue
-                      if status[3]>=24 or time.monotonic()-started>=36:break
-                      peer,did,forum=plan[ref]
-                      await asyncio.sleep(0.8)
-                      with db:
-                          db.execute('UPDATE progress SET attempts=attempts+1 WHERE ts=? AND ref=?',(until,ref))
-                      status[3]+=1
-                      try:
-                          result=await client(F.messages.GetHistoryRequest(peer=peer,offset_id=offset,offset_date=None if offset else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=100,max_id=0,min_id=0,hash=0))
-                      except FloodWaitError:raise
-                      except RPCError:
-                          status[11]+=1
-                          continue
-                      items=getattr(result,'messages',None)
-                      if items is None or any(not isinstance(m,(T.Message,T.MessageService)) or not m.date or get_peer_id(m.peer_id)!=did for m in items):
-                          status[11]+=1
-                          continue
-                      ids=[m.id for m in items]
-                      if ids and (min(ids)<=0 or (offset and ids[0]>=offset) or any(x<=y for x,y in zip(ids,ids[1:]))):
-                          status[11]+=1
-                          continue
-                      dated=[int(m.date.timestamp()) for m in items]
-                      if any(a<b for a,b in zip(dated,dated[1:])):
-                          status[11]+=1
-                          continue
-                      batch=set()
-                      for m in items:
-                          if not isinstance(m,T.Message) or not since<=int(m.date.timestamp())<until:continue
-                          version=int((m.edit_date or m.date).timestamp())
-                          ns='' if isinstance(peer,T.InputPeerChannel) else slot
-                          batch.add(hmac.new(runkey,f'{ns}/{did}/{m.id}/{version}'.encode(),hashlib.sha256).hexdigest())
-                          if forum and getattr(getattr(m,'reply_to',None),'forum_topic',False):status[17]+=1
-                      count=len(batch)
-                      finished=int(not items or dated[-1]<since)
-                      cursor=ids[-1] if ids else offset
-                      with db:
-                          changed=db.execute('UPDATE progress SET off=?,done=?,cnt=cnt+? WHERE ts=? AND ref=? AND off=? AND done=0',(cursor,finished,count,until,ref,offset))
-                          ensure(changed.rowcount==1)
-                      tags.update(batch)
-                      status[4]+=1
-                      summary(db)
-                  status[12]=3
-          async def run():
-              c={k:os.environ.pop('TELEGRAM_READER_'+k) for k in ('API_ID','API_HASH')}
-              for attempt in (0,1):
-                  left=41-(time.monotonic()-started)
-                  if left<10:return
-                  status[15]=attempt
+          permit=Path('/run/bh26-collector/permit')
+          unit="bh26-collector.service"
+          def active(u):
+              return int(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0)
+          def summary():
+              return [active(u) for u in [unit,'zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service']]
+          def query():
+              p=base/'runs.sqlite'
+              if not p.exists():return None
+              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+              row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
+              db.close()
+              return None if not row else json.loads(row[0] or '{}')
+          def main():
+              os.umask(0o077)
+              if summary()!=[1,1,1] or not 60<time.time()-slot<730:return [99]+summary()
+              record=query()
+              if record is None:
+                  if any(active('bh26-reader-'+s+'.service') for s in ('n','l')):return [98]
+                  with open(permit,'x') as p:p.write(str(slot))
                   try:
-                      await asyncio.wait_for(open_local(slot,True,collect,c),left)
-                      status[13]=0
-                      return
-                  except FloodWaitError as e:
-                      status[13]=1
-                      status[19]=min(e.seconds,999999)
-                  except asyncio.TimeoutError:status[13]=2
-                  except (ConnectionError,EOFError):status[13]=3
-                  except RPCError:status[13]=4
-                  except Exception as exc:
-                      import traceback
-                      status[13]=5
-                      status[14]=next((t.lineno for t in reversed(traceback.extract_tb(exc.__traceback__)) if t.filename=='<string>'),0)
-                  if attempt or status[13] not in (2,3) or time.monotonic()-started>25:return
-                  status[16]=status[12]
-                  await asyncio.sleep(4)
-          asyncio.run(run())
-          print(json.dumps([status,sorted(tags)]))
-          """}
-          unit='bh26-collector.service'
-          spec=r"""[Unit]
-          Description=BH26 private coverage collector (idle until a verified slot)
-          After=network.target
-          
-          [Service]
-          Type=oneshot
-          RemainAfterExit=yes
-          StateDirectory=bh26-collector
-          StateDirectoryMode=0700
-          RuntimeDirectory=bh26-collector
-          RuntimeDirectoryMode=0700
-          UMask=0077
-          ExecStart=/usr/bin/python3 -I -B /opt/bh26-collector/gate.py ready
-          ExecReload=/usr/bin/python3 -I -B /opt/bh26-collector/gate.py collect
-          TimeoutStartSec=115
-          NoNewPrivileges=yes
-          PrivateTmp=yes
-          ProtectHome=yes
-          ProtectSystem=strict
-          RestrictAddressFamilies=AF_UNIX
-          LimitCORE=0
-          MemoryMax=96M
-          TasksMax=12
-          StandardOutput=null
-          StandardError=null
-          
-          [Install]
-          WantedBy=multi-user.target
-          """
-          def cmd(*args):
-              return subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20)
-          def req(b):
-              if not b:raise ValueError()
-          def existing():
-              return [cmd('systemctl','is-active','--quiet',s).returncode==0 for s in ('zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service')]
-          dest=Path('/opt/bh26-collector')
-          svc=Path('/etc/systemd/system')/unit
-          tmp=None
-          moved=False
-          created=False
-          stage=0
-          try:
-              req(os.getuid()==0 and all(existing()))
-              req(all(not os.path.lexists(x) for x in (dest,svc,'/run/bh26-collector','/var/lib/bh26-collector')))
-              req(cmd('systemctl','show','--property=LoadState','--value',unit).stdout.strip()==b'not-found')
-              for s in ('n','l'):
-                  d=Path('/var/lib/private/bh26-reader-'+s)
-                  req(not d.is_symlink() and (d/'.ready').stat().st_size==64 and (d/'client.session').stat().st_size>0)
-              stage=1
-              tmp=Path(tempfile.mkdtemp(dir='/opt',prefix='.bh26-staging-'))
-              for name,code in payload.items():
-                  compile(code,name,'exec')
-                  (tmp/name).write_text(code)
-                  (tmp/name).chmod(0o644)
-              (tmp/unit).write_text(spec)
-              req(cmd('systemd-analyze','verify','--man=no',str(tmp/unit)).returncode==0)
-              stage=2
-              tmp.chmod(0o755)
-              tmp.rename(dest)
-              moved=True
-              with open(svc,'x') as f:
-                  created=True
-                  f.write(spec)
-                  f.flush()
-                  os.fchmod(f.fileno(),0o644)
-                  os.fsync(f.fileno())
-              req(all((dest/name).read_text()==code and (dest/name).stat().st_uid==0 for name,code in payload.items()))
-              stage=3
-              req(cmd('systemctl','enable','--now',unit).returncode==0)
-              stage=4
-              req(cmd('systemctl','is-active','--quiet',unit).returncode==0)
-              req(cmd('systemctl','is-enabled','--quiet',unit).returncode==0)
-              req(svc.read_text()==spec and not Path('/run/bh26-collector/permit').exists())
-              print(json.dumps([1,stage]+[int(v) for v in existing()]))
-          except Exception:
-              if created:
-                  if stage>=3:cmd('systemctl','disable','--now',unit)
-                  if svc.read_text()==spec:svc.unlink()
-                  cmd('systemctl','daemon-reload')
-              if moved and (dest/unit).read_text()==spec:
-                  for name in (*payload,unit):(dest/name).unlink()
-                  dest.rmdir()
-              print(json.dumps([0,stage]+[int(v) for v in existing()]))
-          finally:
-              if tmp and not moved:shutil.rmtree(tmp,ignore_errors=True)
+                      result=subprocess.run(['systemctl','reload',unit],timeout=112,capture_output=True)
+                  finally:
+                      permit.unlink(missing_ok=True)
+                  if result.returncode!=0:return [97]+summary()
+                  record=query()
+              return [summary(),record.get('n',[]),record.get('l',[])] if record else [96]
+          print(json.dumps(main()))
           PYTHON
           echo
