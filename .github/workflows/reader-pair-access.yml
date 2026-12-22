@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Verify sequential group and topic coverage after the finished regular cycle
+      - name: Complete the pending recovery only once with no internal retry
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -60,14 +60,14 @@ jobs:
           os.umask(0o077)
           def ensure(x):
               if not x: raise RuntimeError('local check failed')
-          async def open_local(slot,scope,read):
+          async def open_local(slot,scope,read,c):
               ensure(slot in ('n','l') and os.getuid()!=0 and scope)
               root=Path('/var/lib/bh26-reader-'+slot)
               ensure(os.environ['STATE_DIRECTORY']==str(root))
               ensure(root.stat().st_uid==os.getuid() and stat.S_IMODE(root.stat().st_mode)==0o700)
               for f in (root/'client.session',root/'.ready'):
                   ensure(f.is_file() and not f.is_symlink() and f.stat().st_size and f.stat().st_nlink==1)
-              c={k:os.environ.pop('TELEGRAM_READER_'+k) for k in ('API_ID','API_HASH','PROXY_HOST','PROXY_PORT','PROXY_SECRET')}
+          
               ensure(c['PROXY_HOST']=='127.0.0.1' and c['PROXY_PORT']=='1443')
               client=TelegramClient(str(root/'client'),int(c['API_ID']),c['API_HASH'],connection=connection.ConnectionTcpMTProxyRandomizedIntermediate,
                   proxy=('127.0.0.1',1443,c['PROXY_SECRET']),device_model='BH26 '+slot.upper(),system_version='Linux',app_version='1.0',
@@ -122,9 +122,15 @@ jobs:
                       if getattr(d.entity,'forum',False):forums[d.id]=d
                       if take(d,d.message) is not None and not getattr(d.entity,'forum',False) and sample is None:
                           sample=d,d.message.id
-                  status[1]=int(n<500)
+                      if sample and (slot=='n' or forums):break
+                  status[1]=0
+              status[12]=3
+              if sample and not status[7]:
+                  d,mid=sample
+                  msg=await client.get_messages(d.input_entity,ids=mid)
+                  status[7]=int(take(d,msg) is False)
               status[12]=2
-              for d in forums.values():
+              for d in (reversed(list(forums.values())) if slot=='l' else []):
                   if d.id in done:continue
                   await asyncio.sleep(0.4)
                   try:
@@ -143,17 +149,14 @@ jobs:
                   except FloodWaitError:raise
                   except RPCError:status[9]+=1
                   done.add(d.id)
-              status[12]=3
-              if sample and not status[7]:
-                  d,mid=sample
-                  msg=await client.get_messages(d.input_entity,ids=mid)
-                  status[7]=int(take(d,msg) is False)
+                  if covered:break
               status[12]=4
           async def run():
-              for attempt in range(2):
+              c={k:os.environ.pop('TELEGRAM_READER_'+k) for k in ('API_ID','API_HASH','PROXY_HOST','PROXY_PORT','PROXY_SECRET')}
+              for attempt in (1,):
                   status[11]=attempt
                   try:
-                      await asyncio.wait_for(open_local(slot,True,collect),19)
+                      await asyncio.wait_for(open_local(slot,True,collect,c),19)
                       status[10]=0
                       return
                   except FloodWaitError:status[10]=1
@@ -164,9 +167,7 @@ jobs:
                       status[10]=5
                       import traceback
                       status[15]=next((t.lineno for t in reversed(traceback.extract_tb(e.__traceback__)) if t.filename=='<string>'),0)
-                  if attempt or status[10] not in (2,3):return
-                  status[13]=status[12]
-                  await asyncio.sleep(3)
+                  return
           asyncio.run(run())
           status[2:7]=[len(peers),len(confirmed),len(forums),len(topics),len(covered)]
           status[8]=len(seen)
