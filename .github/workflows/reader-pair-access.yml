@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Prepare private configuration transport
+      - name: Confirm restricted roster access from the registered node
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAm5CJOaJsvGK+Lu4UnmWC
-          nULNYUGHGSH1qaYDcxtFpus7HM4+7Qle/MqTL633qwimoMV1XOjkFQ+Q2REq2NmB
-          jSzGIUHhXgUpvnMq3PfV5lzwSqynYMaaPxUHtVXop7Wy84rsq1MdDB8KMkgZZpBj
-          37XrqUJq9/t8952RCuRrNByowf0j95fnGbSJjheEIvwqBk7LiDe1TLCF/E0E9Hpd
-          XB+2mM27Xck7zHXxqTdYbe+YdZNI3k5Q45m2pp0N31M2oVT9o6PB201UV12V9prk
-          i2FE5tjTkKC4e9/0CWB0gle0TB4VoYD4/6+YRXqjkKQDN+DK3c6oVdKqVCzKnY3Q
-          zO6HYT9CxXNbJhEmO+blsxT3+M8NvqA+AfD3R8UYCdmMFaLX5cneFNDGX4mcBzLH
-          RlfBlbIK4Aa0q//ugsQei9LCa/mpjiryg5+o2/gteFkRvJSHAW7m+KQWoTPyvcJH
-          4EMUrgBZnK/J4dUDdG7qmOWGKmoqmniyWFeEQuoaPfNPAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1S/oJvHINHMT4N8G12hh
+          /JksRRR4ScMDddM6Bb2PAIcpATRdQigm7xkP68o/Hl1/5v1pGp5EhFCIuyBj7SNd
+          s/viSFwFLmj9cyPK+JhkpCZYdRaLa0egzWFjRCqxKBbm5xjPYNHa4yav8jCZFU4C
+          W+dp87T4ngrsrqSEZFtjse/bFCLO4MzZEL4Ha4CVDhd8g0V7V7CAG2/PLrWeLzx/
+          CzqPlnprZgWuIzqGTXBm0ru0s02a0szQf6PTG3Y1Yjh5hUS9SgPukkPVwLfyrYSB
+          YUrGTvMUL1WFkTII3bd6lQCWVA5U1cz23U0BcZ7o/g+c9A8wE71sItoO0QZ0RXVy
+          N7F49EjPtM62wDOjqSdgJoT9OQlLBUoZw8txDUibv7/QB3YEA6/0obdmH/oLSDgI
+          iu30mLjrYRk4LVl2BzaPenYY5Yib5f7iLgqDnPL2zD/SEmy1HdH06yM5Dzt6LApu
+          NZenElh/2MojvLf1sSU3D9No1BmH7+ek2ME12uZQO17xAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,16 +49,57 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | fold -w 210 | while read -r part; do printf %s "$part" | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0; echo; done
-          import os,subprocess,json,stat,base64
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+          import os,subprocess,json,base64,time,re,urllib.parse,urllib.error
           from pathlib import Path
           os.umask(0o077)
+          import urllib.request,ssl,hashlib
+          email='bh26-bench-reader@irlix-ai-bench-hunter.iam.gserviceaccount.com'
+          kid='fc486da46e3f30fc77743af8d364bf509523b0aa'
           folder=Path('/var/lib/bh26-bench-identity')
-          assert not folder.is_symlink() and folder.stat().st_uid==0 and folder.stat().st_mode&0o077==0
-          f=folder/'config-once.pem'
-          assert not f.exists()
-          subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',f],capture_output=True,check=True)
-          pub=subprocess.run(['openssl','pkey','-in',f,'-pubout','-outform','DER'],capture_output=True,check=True).stdout
-          print(base64.b64encode(pub).decode())
+          def verify():
+              cert=folder/'reader.crt'
+              key=folder/'reader.key'
+              if any(p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o077 for p in (folder,cert,key)):return 2
+              der=ssl.PEM_cert_to_DER_cert(cert.read_text())
+              if hashlib.sha256(der).hexdigest()!='286514a81f244cebc68f735c00aa35ae6e6404ba0347070682d9e4bd12292d87':return 3
+              with urllib.request.urlopen('https://www.googleapis.com/robot/v1/metadata/x509/'+email,timeout=5) as r:
+                  obj=json.load(r)
+              if kid not in obj:return 4
+              def pub(content):
+                  return subprocess.run(['/usr/bin/openssl','x509','-noout','-pubkey'],input=content,capture_output=True,check=True).stdout
+              return [len(obj),int(ssl.PEM_cert_to_DER_cert(obj[kid])==der),int(pub(obj[kid].encode())==pub(cert.read_bytes())),int(pub(obj[kid].encode())==subprocess.run(['/usr/bin/openssl','pkey','-in',key,'-pubout'],capture_output=True,check=True).stdout)]
+          try:verified=verify()
+          except Exception:verified=6
+          assert type(verified)==list and verified[1:]==[1,1,1]
+          path=folder/'roster.id'
+          tmp=folder/'config-once.pem'
+          if not path.exists():
+              value=subprocess.run(['openssl','pkeyutl','-decrypt','-inkey',tmp,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode('X0dl+vJyf9xAGu1h5fDcdvTM3Eqf50Rf9LyUriiNthos6kNzKj4LsxwYNPwJOAxxXyRHPIKwv6l+0gPRk7rTxGer25Otf3Ze7lQineO5jm8Mo4Jphc79m1GOso/JLHMUX2XckFSVjqbiLSYFYEQeGtd5f1g2r5X0uIK+FcxIDMyU9jhBHYbfsN3to9t8JwWOpd8xbLXtFPE6ux3UF1wU9JHnLur14d5WrjkuDdB1QDoSI3ZHzCXdVJzjKPLTOGxLnQVdjQLwwv3SvQTKuixKYui12qRpOGs6zuBErkKVgRXg/o1k9E6PgdrxwJ9pBkAl+h7egO6UdY0rNVitL1bzNQ=='),capture_output=True,check=True).stdout
+              assert re.fullmatch(b'[A-Za-z0-9_-]{35,70}',value)
+              with path.open('xb') as out:out.write(value)
+              tmp.unlink()
+          def enc(v):return base64.urlsafe_b64encode(v).rstrip(b'=')
+          def part(obj):return enc(json.dumps(obj).encode())
+          def check():
+              now=int(time.time())
+              url='https://oauth2.googleapis.com/token'
+              data=part(dict(alg='RS256',typ='JWT',kid=kid))+b'.'+part(dict(iss=email,scope='https://www.googleapis.com/auth/spreadsheets.readonly',aud=url,iat=now,exp=now+600))
+              sig=subprocess.run(['openssl','dgst','-sha256','-sign',folder/'reader.key'],input=data,capture_output=True,check=True).stdout
+              request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+enc(sig))).encode()
+              with urllib.request.urlopen(url,request,timeout=12) as r:access=json.load(r)['access_token']
+              ident=path.read_text()
+              assert re.fullmatch('[A-Za-z0-9_-]{35,70}',ident)
+              url='https://sheets.googleapis.com/v4/spreadsheets/'+ident+'/values/Roster!A1:I'
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+access})
+              with urllib.request.urlopen(req,timeout=12) as r:rows=json.load(r)['values']
+              if rows[0]!=["Строка","Направление","Технология","Грейд","Локация","Ограничения","Ставка","Касание","Срез UTC"]:return [91]
+              records=rows[1:]
+              if not records or any(len(r)!=9 for r in records):return [92]
+              if len(set(r[8] for r in records))!=1:return [93]
+              return [200,len(records),len(set(r[0] for r in records)),sum(bool(r[2]) for r in records),sum(bool(r[3]) for r in records),sum(bool(r[6]) for r in records),int(records[0][8]=='2026-12-22T21:42:02Z')]
+          try:print(json.dumps(check()))
+          except urllib.error.HTTPError as e:print(json.dumps([e.code]))
+          except Exception:print('[99]')
           PYTHON
           echo
