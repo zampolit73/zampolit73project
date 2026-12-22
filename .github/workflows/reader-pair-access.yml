@@ -36,7 +36,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 118 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -E '^VALIDATION [01 ]+
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | grep -E '^VALIDATION [01 ]+'
 
           import subprocess,pathlib,re,stat,gzip,hashlib
           from pathlib import Path
