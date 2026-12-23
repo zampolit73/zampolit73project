@@ -27,7 +27,7 @@ slot='n'
 tree=ast.parse(Path(sys.argv.pop(1)).read_text())
 runkey=b'x'*32
 profiles=[('test',{'python'},{2})]
-names={'label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','heads'}
+names={'use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','heads'}
 tree.body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
 assert {n.name for n in tree.body}==names
 techs={'python':'python'}
@@ -54,6 +54,13 @@ class Tests(TestCase):
         self.plan=asyncio.run(work_plan(self.db,Client(89),salt))
     def accept(self,items,off=0):accept_page(self.db,self.ref,-1,lo,target,off,items,1)
     def count(self):return self.db.execute("SELECT count(*) FROM work_inbox").fetchone()[0]
+    def test_retry(self):
+        for failure in range(7):
+            self.assertFalse(use_direct(0,0,failure))
+            self.assertFalse(use_direct(1,1,failure))
+        self.assertFalse(use_direct(1,0,1))
+        self.assertTrue(use_direct(1,0,2))
+        self.assertTrue(use_direct(1,0,0))
     def test_scope_and_restart(self):
         self.assertEqual(len(self.plan),89)
         self.assertNotIn(peer_ref(salt,-90),self.plan)
