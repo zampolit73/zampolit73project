@@ -20,7 +20,7 @@ class Msg:
         self.edit_date=None
 T=Box(Message=Msg,MessageService=type("Svc",(),{}),InputPeerChat=Peer,InputPeerChannel=ChannelPeer,Chat=type("Chat",(),{}),Channel=type("Channel",(),{}))
 def get_peer_id(p):return p.did
-target=1798028100
+target=1798052400
 lo=target-14*86400
 salt=b'test'
 slot='n'
@@ -200,6 +200,32 @@ class Tests(TestCase):
         with self.assertRaises(ConnectionError):asyncio.run(sync_work(self.db,fail,self.plan))
         self.assertEqual(self.db.execute('SELECT sum(off) FROM work_peer').fetchone()[0],0)
         self.assertEqual(self.count(),0)
+    def test_reconnect_remaining_budget(self):
+        global status,started,F
+        status=[0]*28
+        status[3]=3
+        started=time.monotonic()
+        F=Box(messages=Box(GetHistoryRequest=lambda **kw:kw))
+        calls=[]
+        async def link(req):
+            calls.append(req['peer'].did)
+            if len(calls)==3:raise asyncio.IncompleteReadError(b'',4)
+            return Box(messages=[])
+        with patch('asyncio.sleep',return_value=None):
+            with self.assertRaises(asyncio.IncompleteReadError):
+                asyncio.run(sync_work(self.db,link,self.plan))
+            status[15]=1
+            for _ in range(2):asyncio.run(sync_work(self.db,link,self.plan))
+        self.assertEqual(len(set(calls)),5)
+        self.assertEqual(self.db.execute("SELECT requests,pages FROM work_log WHERE stage='sync'").fetchone(),(5,4))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM work_pending').fetchone()[0],1)
+    def test_initial_priority_with_fairness(self):
+        with self.db:
+            self.db.execute('UPDATE work_peer SET floor=?,ceiling=?,last=?',(target-900,target-900,target-1800))
+            self.db.execute('UPDATE work_peer SET floor=?,last=? WHERE did>=-8',(lo,target-900))
+        rows=work_batch(self.db)
+        self.assertEqual(len(rows),5)
+        self.assertEqual(sum(row[1]==lo for row in rows),3)
     def test_migrate_only_one(self):
         with self.db:
             self.db.execute('DROP TABLE work_pending')
