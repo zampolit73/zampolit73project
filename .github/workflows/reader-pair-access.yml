@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAu/x9N/GkDYbDV9f4pWwh
-          QYt+EkP+u3vNZt5/vQT+7hCntOOmkMz6lPkUEWXrvdlxtWzsBAmmRyxxgf5ps8uh
-          FRNO9A0KmI1j++ZQg9qyHZov5ceQlsRmcC8yMS7pI2SgrSK0GzTmcxVutbx3HPRJ
-          na6es8Q/HbacEs3VzZSc7A/WX4m+Fz8RLuALCh2TFKlH1PVtQCwJAnhc9LK4Khxz
-          VZTKoEUVDzmd6V4aLlSvXmWjnL1cb6dTBVzDlXqlX7+DUgKdsgAu8nPdFSoiNvVu
-          3JJfOoZBxfZvD8zNGSPOQlMt+axtR3S/+oa6oILzpk0ewMuvS5jve4klXjD2AWbX
-          s2pAe/oC6St28cXAz0v27Sa7wMUjYwr9meR1L/7U1n3yXxaWm5GQnnu0b2JxIr+c
-          lnN4MmkLEf9wXpZ2hJ/a1Yvb2GZwN2P8c7aAa6r9R/Je9HNp3wHTy3VcnANHNSIn
-          GAoR35Y54xE4/p3hG16vPBepBQ7je7OX4fzO3NlrEgKPAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA46V37O5YV2SeTecHCi3Q
+          V0S1IgvP8vArnvDxm4mCp05A2wjrPRz3vCTGj6yjf/FqzD927nhhUgQD1FLYdL0T
+          ccuScyQNEyyZOg3SaQLKZnWq4Ola2qlHxKvWl0VEVzbVnV8tBEJtOXKuMyKoJh3d
+          FwCGsEVjrHUyHBddt9GjU3ltd49yoibpFoOtzPUepOflZNtiP2pKoXW8CBfUAuox
+          sk3Gert963QrAcjEelP8JQMly8CP/j4GkS3Un2tW5DoR3/2ec//UF0pgHu39dr7/
+          OrnTDIh7tkpMuNqJhE0G/qwkmo0ZzXQxcc+RjhCVUV7vteWvTasQg432+XEA40oV
+          jsFQFLEm4J171ZBlB5kYf5v86kwJsKs2/zoXIVx4S4sRUAoIiJw9SMfxlgyBK0X+
+          j0p+Fiszx4Q8pyZa+JL7s9BsPzpohaf36XGZbmVcMABGVqHgh66BUCI/0F8AEueM
+          1KFX7ldlASHYZnR1JDujojj78QdJL4r4lmgsPAnLHfchAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,22 +95,20 @@ jobs:
               slot=last[0][0]
               record=json.loads(last[0][1])
               status.extend([r[0] for r in last])
-              def metrics(k):
-                  a=record.get(k,[])
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor=ceiling),sum(off>0) FROM work_peer').fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                  db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
-              return [summary(),status,metrics('n'),metrics('l')]
+              def examine(k):
+                  def read(p):
+                      db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                      try:
+                          db.execute("PRAGMA trusted_schema=OFF")
+                          return {r[0]:r[1:] for r in db.execute("SELECT ref,floor,ceiling,off,last FROM work_peer")}
+                      finally:db.close()
+                  prior=read(base/'pre-pending-1798030800'/(k+'.sqlite'))
+                  current=read(Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite')
+                  first={'l':1798029000,'n':1798029900}[k]
+                  peers=[ref for ref,(lo,hi,off,last) in prior.items() if last==1798030800]
+                  unresolved=[ref for ref in peers if prior[ref][0]==first-14*86400 and prior[ref][2]==0]
+                  return [len(peers),sum(prior[r][0]<prior[r][1] and not prior[r][2] for r in peers),len(unresolved),sum(prior[r]==current.get(r) for r in unresolved),sum(v[0]>=first for v in current.values()),sum(v[3]>0 for v in current.values())]
+              return [summary(),status,examine('n'),examine('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
