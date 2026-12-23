@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from scripts.bh26_cards import Approval, Destination, Match, Finding, render
 from scripts.bh26_delivery import Outcome, Receipt, deliver_once, provision
 from scripts.bh26_selection import Attribution, Observation, Profile, Request, Result, market, select
+from scripts.bh26_binding import Snapshot, Identity, Record, resolve
 from scripts.bh26_flow import BenchReview, MarketReview, route
 
 
@@ -53,7 +54,24 @@ class CardChecks(unittest.TestCase):
                 return Receipt(card.destination,token,True)
             def call(read):
                 return route(path,review=read,handoff=transport)
-            snapshot=BenchReview(a,r,p)
+            r=replace(r,rate_basis="RUB/h")
+            p=replace(p,rate_basis="RUB/h",resume="https://docs.google.com/document/d/SYNTHETIC_DOC_10/edit")
+            fields=("direction","svc","middle","AA","","2 ₽","23.12.2026")
+            row=Record(fields,p.name,p.contact,p.resume,True,frozenset({"user"}),True)
+            other=replace(row,fields=("other",*fields[1:]),name="other",contact="other",
+                          resume_url=p.resume.replace("DOC_10","DOC_20"))
+            ident=Identity(p.stable_id,"SYNTHETIC_DOC_10",p.name,p.contact)
+            ss=Snapshot(now,(fields,other.fields),(other,row),(ident,),True,True,True)
+            snapshot=BenchReview(a,r,p,ss,fields)
+            assert resolve(ss,p,fields,now)==p
+            assert resolve(replace(ss,current=(row,other)),p,fields,now)==p
+            for bad in (replace(row,permission_types=frozenset({"anyone"})),
+                        replace(row,audience_checked=False),replace(row,name="changed"),
+                        replace(row,contact="changed"),replace(row,resume_url=other.resume_url),
+                        replace(row,active=False),replace(row,fields=other.fields)):
+                assert resolve(replace(ss,current=(bad,other)),p,fields,now) is None
+            assert resolve(replace(ss,approved=()),p,fields,now) is None
+            assert resolve(replace(ss,exported=(fields,fields),current=(row,row)),p,fields,now) is None
             assert call(lambda:snapshot)==Outcome.SENT
             assert call(lambda:replace(snapshot,request=replace(r,source_url='https://t.me/c/1111/22')))==Outcome.ALREADY_SENT
             assert call(lambda:replace(snapshot,request=replace(r,version='other')))==Outcome.BLOCKED

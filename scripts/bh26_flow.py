@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .bh26_cards import Approval, Card, Destination
+from .bh26_binding import Snapshot, resolve
 from .bh26_delivery import Outcome, Receipt, deliver_once
 from .bh26_selection import Attribution, Observation, Profile, Request, market, select
 
@@ -27,6 +28,8 @@ class BenchReview:
     approval: Approval
     request: Request
     specialist: Profile
+    snapshot: Snapshot
+    fields: tuple[str, ...]
 
 
 def _card_input(snapshot: MarketReview | BenchReview):
@@ -42,7 +45,9 @@ def _card_input(snapshot: MarketReview | BenchReview):
     req = snapshot.request
     if req.canonical != a.request_key or req.version != a.version_key:
         return None
-    return select(req, snapshot.specialist, datetime.now(timezone.utc)).card
+    now = datetime.now(timezone.utc)
+    person = resolve(snapshot.snapshot, snapshot.specialist, snapshot.fields, now)
+    return select(req, person, now).card if person else None
 
 
 def route(
