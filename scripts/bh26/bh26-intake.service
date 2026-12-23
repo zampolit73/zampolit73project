@@ -1,0 +1,17 @@
+[Unit]
+Description=BH26 protected local dispatch
+Wants=network-online.target
+After=network-online.target bh26-collector.service
+Requires=bh26-collector.service
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=185
+ExecStart=/usr/bin/python3 -I -B /opt/bh26-collector/dispatch.py
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bh26-collector /run/bh26-collector
+NoNewPrivileges=yes
+LimitCORE=0
+StandardError=null

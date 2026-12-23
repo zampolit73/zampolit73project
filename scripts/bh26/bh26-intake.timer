@@ -1,0 +1,8 @@
+[Unit]
+Description=BH26 local 15 minute ingest clock
+[Timer]
+OnCalendar=*-*-* *:03,18,33,48:00 UTC
+AccuracySec=3s
+Persistent=true
+[Install]
+WantedBy=timers.target
