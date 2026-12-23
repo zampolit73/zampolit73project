@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvVtSYXJgmEyAWm6mrLHc
-          yO0fsltsKq7FszrOWVX0GSaEDUwOR5EHe7YEd/UffYnoPKwrBb0/tc2k5AdWTXZu
-          HhAjAoRE2kGbMbZhjVg+zpE5PipPfvfy+MLiv3Cr0GeQkqp5Vxx4E8eEc73gWZ+u
-          vxwEu35b/TWWy4Ar+d5FoVCbFtahlHzuz26TKgEZouUkAH9eNgwWmNc65xm/ab43
-          oNEBZhjAu8S2woH9IK+gdBPKj8no5kHPmWB/mZsgLMWjNCuVbq51Tz+OD4lKoT+G
-          QkIrncRo+SU4XffvDIaFMdx+ORQqubbm3JuQt9R5mg6hA/iVX/+uobmR/oUENrrl
-          TdTLreOVG5JYGYSVxGKN47v/k3/OpaW+S1T9ydRBjyX4kx67fWrnAUB4PakIrfkK
-          4iZsjndSjnpgafTu5TsC7C4vH7vLOlhDgzi8xE2S0KWy8xAFSeERnbI5Cjbin6J7
-          KJoyay2NX2vvYw1jJ6JfKoRGnk6NHP8XhRvlRKc9ZvG9AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwQySf1GMjozXNsOi5Z2p
+          CbWps7alhaRTvFiBz19U5OA0dw29wTiaFjozmKWuI6KyvXKAD0qVyhxMsaAcgagz
+          NyIHmu+ypUetrkbEm78TeahOGdVCvJGsIKVGmqVUCJ+INCF7hanfBw255XBCv9qR
+          A7Fgi9zkcqyYxgyuwUdDODDZSX9VSTNInXYk0hw2KZjypE21AJXqx+Va+y2YbOto
+          VnEaCB+ZdEbjycIzzG/ppEh0Km6KBIrriJwwOgXHx0v+gQZE+vX0kgzMiiwkoBSe
+          XawnHLpP72wKyohyWNSSmaAQTlaIcvycGz33oCN6EaA6oFMNXmHPIZy/fuw8ZYev
+          bYCLFFVQfnUWlr5D8n6SlRY1FMHaTAmw5/BIQkfAS3HycFuTZLrsmScbcSv40kro
+          H3B3E62boo/m6xtFOjQJb+IOO+QMyT6Z7vvj1o4alPmRewPkufPWbH0ZMg2iAc9/
+          2SrfAS5HwlpVpLWWwS1Lc/3XW6oAA9DN7yYa6Od9JpPdAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,24 +95,23 @@ jobs:
               slot=last[0][0]
               record=json.loads(last[0][1])
               status.extend([r[0] for r in last])
-              def metrics(k):
-                  a=record.get(k,[])
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
-                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale') FROM work_terms""").fetchone()))
-                  db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
-              return [summary(),status,metrics('n'),metrics('l')]
+              import unicodedata,re
+              p=Path('/var/lib/private/bh26-reader-l/bh26-window-v1.sqlite')
+              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+              db.execute('PRAGMA trusted_schema=OFF')
+              flags=[r'ндс|налог|gross|net\b',r'₽|руб|rub',r'ставк|бюджет|рейт',r'/ч|в час|/h',r'\d{3,}',r'\d\s*[-–—]\s*\d',r'\d\s*\+',r'\bот\s*\d',r'\$|€|доллар|евро',r'\b\d{3,5}\s*(?:руб|₽|rub)\s*(?:/|в )\s*(?:час|ч|h)\b',r'по договоренности|обсуждается|по согласованию',r'\d\s*[кk]\b']
+              counts=[0]*len(flags)
+              total=0
+              no_price=0
+              for body, in db.execute("SELECT i.body FROM work_inbox i WHERE EXISTS(SELECT 1 FROM work_terms t WHERE t.ref=i.ref AND t.mid=i.mid AND t.version=i.version AND t.flag='manual')"):
+                  b=' '.join(unicodedata.normalize('NFKC',body[:16000]).casefold().split())
+                  mask=[int(bool(re.search(f,b))) for f in flags]
+                  counts=[x+y for x,y in zip(counts,mask)]
+                  no_price+=int(not any(mask[i] for i in (0,1,2,3,4,8,11)))
+                  total+=1
+              unique=db.execute("SELECT count(distinct body) FROM work_inbox WHERE stage='stack_grade'").fetchone()[0]
+              db.close()
+              return [summary(),status,total,counts,no_price,unique]
           print(json.dumps(main(),separators=(',',':')))
           
           
