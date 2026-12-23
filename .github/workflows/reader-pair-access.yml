@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAq+IiBYhaQXUrCE0tu/Wk
-          JNxHIhhBOHhuOxMXrwIZB6/6xhmu7BxppnAZ+B3sNVa+msN7IcAqLv75nKEObvNk
-          1z2BgH76Z0yLJEOs7XK7YjHsfRAjjbnlJL1uYHOnRuV9H54CMjOO/ZrP0+vqAqGC
-          bwoMv7tWZFs7detWcfkWCTB0LpQ1OIZd132p9me/4fJySzXOxatEpF68S816dOoP
-          qC+E92OSMZUsknd4tnUL4g9vX5ott8G+gn7SWHVuTfYoeO7uASjWrtv2S9ZMHfsG
-          8864oMsk4ChdtfkmbdvFbBSL5U/NO5BbdtXWeSrDseLqArsW4AnzN0zjX9Ra+Cus
-          kxgQaR7PTzdEjJr+Fy2HohYa17JYlyAQFIHUOCrTr7O1PSNbOS84YKWsfXXotaAQ
-          WU4z5GxSyQz8s/3NmdjQxXrqfihQ3oRg9s/s0scs5WYxz9p03MxaF4AjfUag2cb2
-          WNerTntbH4X/fxX5mEoN5H+odcy3ufXs9P2JegMeUEELAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqCs08Sh14NH1fU9VKZJ0
+          X2y95WsD5zAMIevouF7tOqHmuab+NLuMgF7eX6SEzswv3O8nsrisDdn8NoSkoUI5
+          8aG2kuka/ZnRgBnP1n/1bETYcAIfXN4JKe4OiZvOqac253dNA+fLK/LAZVUtjjwX
+          XfrQFSiZffbr58z5ds2eHzJ6Jmr33GALDH/7F1pNFk6PlGpfTHcY1uTbZOV+NYfn
+          kU6j5c72wWshBR+sY2G0evN3Tn0C3uEgy2NcSUsJLIEbFvOTiZ0lXn86xQnzvlBP
+          xrhjfmAqnIbp+ieaPDXFACRXcZ9AH9iW/CgTJ16wFG9GmCUqOxQboawky6MKGxWx
+          oks7w0AWCCeu9juI+CLz0O7OnY9tjdQFl+dkwKwmbZXJuGnZRcEFana2uapGa9A/
+          /GV4v9Ri5Ca23uOIF8S/eZ+YRkYAiTNa80CB9WGlqrgpENNaHz6HWNMtWHSjh1eP
+          VXS1/0H91Gxcj+b8MxdF+uwBz7FhiaQ5RDnL7SQcDqXRAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -89,30 +89,16 @@ jobs:
                       except Exception:pass
               status.append(code)
               con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
+              rows=con.execute('SELECT slot,result FROM runs WHERE result IS NOT NULL AND slot>=? ORDER BY slot DESC LIMIT 24',(1798030800,)).fetchall()
               con.close()
-              if not last or not last[0][1]:return [summary(),status,96]
-              slot=last[0][0]
-              record=json.loads(last[0][1])
-              status.extend([r[0] for r in last])
-              def metrics(k):
-                  a=record.get(k,[])
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
-                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
-                  db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
-              return [summary(),status,metrics('n'),metrics('l')]
+              def report(k):
+                  acts=[json.loads(v).get(k,[]) for ts,v in rows]
+                  a=[x for x in acts if len(x)==28]
+                  return [len(a),sum(x[0] for x in a),sum(x[13]==3 for x in a),sum(x[13]==1 for x in a),sum(x[13]==2 for x in a),sum(x[27] for x in a),
+                      sum(x[16]//100%10==1 for x in a),sum(x[16]//1000%10==1 for x in a),sum(x[16]//100000>0 for x in a),
+                      [sum(x[16]%10==s for x in a) for s in range(10)],
+                      [sum(x[12]==s for x in a) for s in range(10)]]
+              return [summary(),status,rows[0][0],rows[-1][0],report('n'),report('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
