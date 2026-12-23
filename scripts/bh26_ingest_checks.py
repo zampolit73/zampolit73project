@@ -208,6 +208,7 @@ class Tests(TestCase):
         F=Box(messages=Box(GetHistoryRequest=lambda **kw:kw))
         calls=[]
         async def link(req):
+            self.assertEqual(req['limit'],12 if status[15] else 48)
             calls.append(req['peer'].did)
             if len(calls)==3:raise asyncio.IncompleteReadError(b'',4)
             return Box(messages=[])
@@ -219,6 +220,23 @@ class Tests(TestCase):
         self.assertEqual(len(set(calls)),5)
         self.assertEqual(self.db.execute("SELECT requests,pages FROM work_log WHERE stage='sync'").fetchone(),(5,4))
         self.assertEqual(self.db.execute('SELECT count(*) FROM work_pending').fetchone()[0],1)
+    def test_pending_smaller_page(self):
+        global status,started,F
+        status=[0]*28
+        started=time.monotonic()
+        F=Box(messages=Box(GetHistoryRequest=lambda **kw:kw))
+        with self.db:
+            self.db.execute('UPDATE work_peer SET last=?',(target,))
+            self.db.execute('UPDATE work_peer SET last=?,off=100 WHERE ref=?',(target-900,self.ref))
+            self.db.execute('INSERT INTO work_pending VALUES(?,?,100,1)',(self.ref,target-900))
+        async def link(req):
+            self.assertEqual((req['offset_id'],req['limit']),(100,12))
+            return Box(messages=[Msg(i,target-100) for i in range(99,87,-1)])
+        with patch('asyncio.sleep',return_value=None):asyncio.run(sync_work(self.db,link,self.plan))
+        self.assertEqual(self.db.execute('SELECT off,floor FROM work_peer WHERE ref=?',(self.ref,)).fetchone(),(88,lo))
+        self.assertEqual(self.count(),12)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM work_pending').fetchone()[0],0)
+        self.assertEqual(self.db.execute('SELECT resumed FROM work_recovery').fetchone()[0],1)
     def test_initial_priority_with_fairness(self):
         with self.db:
             self.db.execute('UPDATE work_peer SET floor=?,ceiling=?,last=?',(target-900,target-900,target-1800))
