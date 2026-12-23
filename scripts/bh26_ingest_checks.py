@@ -27,7 +27,9 @@ slot='n'
 tree=ast.parse(Path(sys.argv.pop(1)).read_text())
 runkey=b'x'*32
 profiles=[('test',{'python'},{2})]
-names={'use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
+from decimal import Decimal
+terms=[('test','2000 ₽','','',target)]
+names={'normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
 tree.body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
 assert {n.name for n in tree.body}==names
 techs={'python':'python'}
@@ -199,3 +201,4 @@ class Tests(TestCase):
 class FloodWaitError(Exception):pass
 class RPCError(Exception):pass
 if __name__=='__main__':main()
+
