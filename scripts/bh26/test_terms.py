@@ -8,6 +8,14 @@ class Test(unittest.TestCase):
     def test_bounds(self):
         for b,v in [('ставка до 2 000 ₽/ч','nominal'),('1999 руб/час','below'),('2500 рублей в час','nominal'),('2000 ₽/ч без НДС','manual'),('2500-3000 ₽/ч','manual'),('2000 ₽/ч и 2300 ₽/ч','manual'),('от 2300 ₽/ч','manual'),('2200 в час','manual')]:
             self.assertEqual(rate_check(b,'2 000 ₽'),v)
+    def test_context(self):
+        from terms import quote
+        self.assertEqual(rate_check('.NET 3+ года 2500 ₽/ч','2500'),'nominal')
+        self.assertEqual(rate_check('.NET 3+ года','2500'),'ask')
+        self.assertEqual(quote('2500 ₽/ч с НДС')[2],128|8|32)
+        self.assertEqual(quote('2500 ₽/ч без НДС')[2],128|8|16)
+        self.assertEqual(quote('NET 2500 ₽/ч')[0],'manual')
+        self.assertEqual(quote('2500 ₽/ч gross')[2],128|64)
     def test_refresh(self):
         db=sqlite3.connect(':memory:')
         db.execute('CREATE TABLE work_inbox(ref,mid,version,body,stage,stamp)')

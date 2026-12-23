@@ -29,7 +29,9 @@ runkey=b'x'*32
 profiles=[('test',{'python'},{2})]
 from decimal import Decimal
 terms=[('test','2000 ₽','','',target)]
-names={'normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
+import os,stat
+from unittest.mock import patch
+names={'offline_review','quote','normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
 tree.body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
 assert {n.name for n in tree.body}==names
 techs={'python':'python'}
@@ -118,6 +120,46 @@ class Tests(TestCase):
             review_local(self.db)
             review_local(self.db)
             self.assertEqual(self.db.execute('SELECT count(*) FROM local_review').fetchone()[0],1)
+        finally:slot='n'
+    def isolated(self):
+        root=self.file.parent/('bh26-reader-'+slot)
+        root.mkdir(mode=0o700)
+        path=root/'inbox.db'
+        with closing(sqlite3.connect(path)) as out:self.db.backup(out)
+        path.chmod(0o600)
+        return path
+    def test_offline_access(self):
+        path=self.isolated()
+        with patch.dict(os.environ,STATE_DIRECTORY=str(path.parent)):
+            offline_review(path)
+            path.chmod(0o644)
+            with self.assertRaises(RuntimeError):offline_review(path)
+            path.chmod(0o600)
+            with closing(sqlite3.connect(path)) as db,db:
+                db.execute('DELETE FROM work_peer WHERE did=-1')
+            with self.assertRaises(RuntimeError):offline_review(path)
+    def test_offline_trigger(self):
+        self.db.execute("CREATE TRIGGER bad AFTER UPDATE ON work_inbox BEGIN SELECT 1; END")
+        path=self.isolated()
+        with patch.dict(os.environ,STATE_DIRECTORY=str(path.parent)):
+            with self.assertRaises(RuntimeError):offline_review(path)
+    def test_offline_lena(self):
+        global slot
+        slot='l'
+        try:
+            with self.db:
+                self.db.execute('DELETE FROM work_peer WHERE did < -75')
+                self.db.executemany('INSERT INTO progress(ts,ref) VALUES(?,?)',[(1797992100,peer_ref(salt,-i)) for i in range(1,76)])
+                self.db.execute('CREATE TABLE local_review(stop INTEGER,digest TEXT PRIMARY KEY)')
+                save_input(self.db,self.ref,Msg(11,target-3,body='Нужен senior Python на аутстафф, .NET 3+ года, 2500 ₽/ч'))
+            path=self.isolated()
+            with patch.dict(os.environ,STATE_DIRECTORY=str(path.parent)):
+                offline_review(path)
+                offline_review(path)
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute('SELECT flag FROM work_terms').fetchall(),[('nominal',)])
+                    self.assertEqual(db.execute('SELECT count(*) FROM local_review').fetchone()[0],1)
+                    self.assertEqual(db.execute('SELECT count(*) FROM work_peer').fetchone()[0],75)
         finally:slot='n'
     def test_heads(self):
         global status,started,F
