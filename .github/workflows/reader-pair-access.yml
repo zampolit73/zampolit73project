@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn+SDY7QbmY3s1BvPWdB5
-          aT43NGh2L1f6rF28ess8qv+n7SgiEg/pomUM2MNEYmVZi0h46I81IdjVYDN2tkk4
-          8IZiPzmakOmVwXrpdSaX1Ibpdi14RjPDTbf+T4xAt5bS7MQJaE8re4KgwtqGoC3Z
-          THXSiXfHg6urk1d5r/UvXrmtaCxw1vvf5DcKHkRZAl6c5ulfCuLoq+vlSsXfUHeW
-          q2QKMFNoqfLmNbQOMgtv7n0ZUurLe2td38+BkLHJjdHJifXryMl7LML4WV7/cftw
-          /WVvhkvnWM93lZn2TikxakVtzZ3WztILctyAhZBg4pk9w+sS4JweQ810PYUx7ceo
-          CIeLhzEHOpC3P00gjVIQTnTlSt53tcc9LiGB7eyjJJJ1qD+JzGA7qFYiRQzzo53b
-          ozQFRqYzmciRhhhYPK1xMwlOy/UKDmuMV5foXT4L5ZYMClJOdVLYiPbPjKgNfgk/
-          mAarXXnYDCJufa5jk5Bn2QegFDzV5Hf2awv3eF3CEg55AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAldJZCprcKMNJw5z9byR3
+          ytDrTOXXFb2zaTv40OQlvDRlba6c5cU+Tj1ZWADfYnVsmt/1wvZ0luR9z145BHVS
+          EZQQdp3geYRCg1MjHcT3Xd6VRaLyxWqnw4bf//vemzlKxhMVL+KsICp8VikrLadB
+          x6S/4TWdOrYggfCKPtoDUSLQ3t2ERFcJkkomnAAz3jRkqLnzssBU1W90Hb9v5o9w
+          oPn41+hr8U2HG8rm9RW69ocgJceorlAyYrm/WWd5EhDqwFYCViM7lMwyt1yWYutn
+          nzU4c2IW0brHLCsmJQvUa6FhwQISJVKyVJ7iEJpu/bmc3Dsj0YZRT2luJiSJCSR4
+          L4mg+idEaEv8YrKW7/xJPaRY5LMy1TEWl5dRZWfeBnJiVDbt83vZqjCcntbsvcln
+          75bKhw6r2GGHtXyXrNKUs211juEt6QDo7klHW8L72XuKqqBw2zwRfmjD1U4XJr1M
+          vu/sf7VDKrtctoB/UlzJy3zSsRHEFw0K8LD3OWcq56OzAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,52 +95,24 @@ jobs:
               slot=last[0][0]
               record=json.loads(last[0][1])
               status.extend([r[0] for r in last])
-              import unicodedata,re
-              p=Path('/var/lib/private/bh26-reader-l/bh26-window-v1.sqlite')
-              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-              db.execute('PRAGMA trusted_schema=OFF')
-              """Offline triage only. No authority to send or to reject a candidate."""
-              import re
-              import unicodedata
-              from decimal import Decimal
-
-              def normalized(x):
-                  return ' '.join(unicodedata.normalize('NFKC',x).casefold().split())
-
-              def floor_value(raw):
-                  m=re.fullmatch(r'([0-9]{1,6}|[0-9]{1,3} [0-9]{3})([.,][0-9]{1,2})? ?(?:₽)?',normalized(raw))
-                  if not m:return None
-                  value=Decimal(m[1].replace(' ', '')+(m[2] or '').replace(',','.'))
-                  return value if value>0 else None
-
-              def rate_check(text,raw):
-                  amount=floor_value(raw)
-                  if amount is None:return 'profile_missing'
-                  s=normalized(text[:16000])
-                  if len(text)>16000 or re.search(r'налог|(?<![.\w])(?:gross|net)\b|\$|€|доллар|евро',s):return 'manual'
-                  pattern=r'(?<![\w.,-])([1-9]\d{2,5}|[1-9]\d? \d{3})\s*(?:₽|руб(?:лей|ля)?\.?|rub)\s*(?:/|в )\s*(?:час|ч|h)\b'
-                  rates=list(re.finditer(pattern,s))
-                  if not rates:
-                      if re.search(r'ставк\w*\s*(?:по договоренности|не указана|обсуждается)',s) and not re.search(r'\d{3}',s):return 'ask'
-                      return 'manual' if re.search(r'₽|руб|ставк|бюджет|\d{3,}|\d\s*[кk]\b|ндс',s) else 'ask'
-                  if len(rates)!=1 or len(re.findall(r'₽|руб\w*|\brub\b',s))!=1:return 'manual'
-                  rate=rates[0]
-                  if re.search(r'\d\s*[-–—]\s*$|\bот\s*$',s[:rate.start()]) or re.match(r'\s*[+–—-]\s*\d',s[rate.end():]):return 'manual'
-                  if s.count('ндс')!=1:return 'manual'
-                  # Require an explicit marker adjacent to the hourly amount.
-                  before=s[:rate.start()]
-                  after=s[rate.end():]
-                  marker=VAT_MARKER
-                  if not marker:return 'manual'
-                  if not (re.search(r'\b'+marker+r'\s*[:(]?\s*(?:до\s*)?$',before) or
-                          re.match(r'\s*[,;(]?\s*'+marker+r'\b',after)):return 'manual'
-                  return 'below' if Decimal(rate[1].replace(' ',''))<amount else 'nominal'
-
-              results=[]
-              for VAT_MARKER in ['без ндс','с ндс']:
-                  results.append(sum(rate_check(b,'1 ₽') in ('nominal','below') for b, in db.execute("SELECT body FROM work_inbox WHERE stage='stack_grade'")))
-              db.close()
-              return [summary(),status,results]
+              def metrics(k):
+                  a=record.get(k,[])
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  db.execute('PRAGMA trusted_schema=OFF')
+                  vals=[]
+                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
+                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
+                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
+                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
+                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
+                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
+                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
+                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
+                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale') FROM work_terms""").fetchone()))
+                  db.close()
+                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
+              return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
