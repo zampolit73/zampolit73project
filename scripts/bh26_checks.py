@@ -1,0 +1,107 @@
+"""Offline only. No connection to the production database or Telegram."""
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import datetime, timezone, timedelta
+from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from scripts.bh26_cards import Approval, Destination, Match, Finding, render
+from scripts.bh26_delivery import Outcome, Receipt, deliver_once, provision
+from scripts.bh26_selection import Attribution, Observation, Profile, Request, Result, market, select
+from scripts.bh26_flow import BenchReview, MarketReview, route
+
+
+class CardChecks(unittest.TestCase):
+    def test_selection_and_handoff(self):
+        f=Observation("vendor1","engineer","project","product",verified=True)
+        g=replace(f,intermediary="vendor2")
+        proof=Attribution("test_company","project","product")
+        assert market((f,f),(proof,)) is None
+        assert market((f,g),(replace(proof,project=""),)) is None
+        assert market((f,g),(proof,replace(proof,company="other"))) is None
+        assert market((f,g),(proof,)).confirmed is False
+        assert market((f,g),(replace(proof,direct_confirmation=True),)).confirmed
+        assert market((f,g,f),(proof,)).intermediary_count==2
+        assert market((replace(f,project_reference='x'),replace(g,project_reference='y')),(proof,)) is None
+        now=datetime.now(timezone.utc)
+        r=Request('r','v','engineer',frozenset(['middle']),frozenset(['svc']),2,frozenset(['AA']),now.date(),now+timedelta(days=1),'https://t.me/c/1234/56/78','unit',Decimal(3),True,True)
+        p=Profile('id','engineer','middle',frozenset(['svc','ui']),2,'AA',now.date(),'unit',Decimal(2),now,'name','contact','https://docs.google.com/document/d/FAKE/edit',True,True)
+        s=select(r,p,now)
+        assert s.result==Result.MATCH and sum(s.points)==100
+        a=Approval('L',Destination.L_GROUP,r.canonical,r.version,'NEW',True,True,True,True,True,True,True,True,True)
+        assert render(a,s.card).key==render(a,select(replace(r,source_url="https://t.me/c/9876/54"),p,now).card).key
+        assert select(replace(r,russia_only=True),p,now).result==Result.EXCLUDE
+        assert select(replace(r,ceiling=Decimal(1)),p,now).result==Result.EXCLUDE
+        assert select(replace(r,rate_basis='other'),p,now).result==Result.REVIEW
+        assert select(replace(r,ceiling=None),p,now).result==Result.ASK_RATE
+        assert select(replace(r,ceiling=None),p,now).points[3]==0
+        assert select(r,replace(p,as_of=now-timedelta(hours=13)),now).card is None
+        assert select(r,replace(p,available=now.date()+timedelta(days=1)),now).card is None
+        assert select(r,replace(p,location='CC'),now).card is None
+        assert select(r,replace(p,grade='junior'),now).card is None
+        assert select(r,replace(p,years=1),now).card is None
+        assert select(r,replace(p,stack=frozenset(['ui'])),now).card is None
+        with TemporaryDirectory() as d:
+            path=Path(d)/'ledger'
+            path.touch(mode=0o600)
+            provision(path)
+            calls=[]
+            def transport(card,token):
+                calls.append(card)
+                return Receipt(card.destination,token,True)
+            def call(read):
+                return route(path,review=read,handoff=transport)
+            snapshot=BenchReview(a,r,p)
+            assert call(lambda:snapshot)==Outcome.SENT
+            assert call(lambda:replace(snapshot,request=replace(r,source_url='https://t.me/c/1111/22')))==Outcome.ALREADY_SENT
+            assert call(lambda:replace(snapshot,request=replace(r,version='other')))==Outcome.BLOCKED
+            own=replace(snapshot,approval=replace(a,destination=Destination.L_OWNER))
+            assert call(lambda:own)==Outcome.SENT
+            assert calls[-1].text!=calls[0].text and p.contact not in calls[-1].text
+            n=MarketReview(replace(a,destination=Destination.N_GROUP,sender='N',roster_current=False),(f,g),(proof,))
+            seq=iter([n,replace(n,candidates=())])
+            assert call(lambda:next(seq))==Outcome.HOLD
+            assert call(lambda:n)==Outcome.HOLD
+            assert call(lambda:replace(n,approval=replace(n.approval,version_key='new')))==Outcome.SENT
+            assert len(calls)==3
+            assert calls[-1].sender=='N'
+
+    def test_idempotency_and_privacy(self):
+        with TemporaryDirectory() as folder:
+            p=Path(folder)/'out.sqlite'
+            p.touch(mode=0o600)
+            provision(p)
+            a=Approval('L',Destination.L_GROUP,'request','version','NEW',True,True,True,True,True,True,True,True,True)
+            m=Match('pair','ROLE','GRADE','https://t.me/c/1234/45/67','','PERSON','BENCH_RATE','OK','LOCATION','NOW','CONTACT','https://docs.google.com/document/d/FAKE/edit')
+            sent=[]
+            def ack(c,k):
+                sent.append(c)
+                return Receipt(c.destination,k,True)
+            def go(x=a,handler=ack,item=m):
+                return deliver_once(p,item,review=lambda:x,handoff=handler)
+            for flag in list(Approval.__annotations__)[5:]:
+                assert go(replace(a,**{flag:False}))==Outcome.BLOCKED
+            for state in ('SENT','UNKNOWN','HOLD','LOCAL','CLOSED_INVALID',''):
+                assert go(replace(a,ledger_state=state))==Outcome.BLOCKED
+            assert not sent
+            with ThreadPoolExecutor(8) as workers:
+                results=list(workers.map(lambda i:go(),range(16)))
+            assert results.count(Outcome.SENT)==1 and sum(x in (Outcome.HOLD,Outcome.ALREADY_SENT) for x in results)==15 and go()==Outcome.ALREADY_SENT
+            assert len(sent)==1 and m.source_url in sent[0].text and sent[0].preview is False
+            assert go(replace(a,destination=Destination.L_OWNER))==Outcome.SENT
+            assert all(x not in sent[-1].text for x in (m.employee,m.bench_rate,m.contact,m.resume_url,m.source_url))
+            b=replace(a,version_key='next')
+            def lost(*args):raise TimeoutError()
+            assert go(b,lost)==go(b)==Outcome.HOLD
+            b=replace(b,version_key='other')
+            assert go(b,lambda c,k:Receipt(Destination.N_GROUP,k,True))==go(b)==Outcome.HOLD
+            b=replace(b,version_key='changed')
+            checks=iter([b,replace(b,members_verified=False)])
+            assert deliver_once(p,m,review=lambda:next(checks),handoff=ack)==go(b)==Outcome.HOLD
+            assert len(sent)==2
+            n=replace(a,sender='N',destination=Destination.N_GROUP,roster_current=False)
+            assert go(n)==Outcome.BLOCKED
+            assert go(n,item=Finding('COMPANY',2,('fact',)))==Outcome.SENT
+            assert all(x.encode() not in p.read_bytes() for x in (m.employee,m.source_url,m.resume_url,m.contact))
