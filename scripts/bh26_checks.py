@@ -11,7 +11,7 @@ from scripts.bh26_cards import Approval, Destination, Match, Finding, render
 from scripts.bh26_delivery import Outcome, Receipt, deliver_once, provision
 from scripts.bh26_selection import Attribution, Observation, Profile, Request, Result, market, select
 from scripts.bh26_binding import Snapshot, Identity, Record, resolve
-from scripts.bh26_flow import BenchReview, MarketReview, route
+from scripts.bh26_flow import BenchReview, MarketReview, route, route_lena
 
 
 class CardChecks(unittest.TestCase):
@@ -102,6 +102,32 @@ class CardChecks(unittest.TestCase):
             assert len(calls)==3
             assert calls[-1].sender=='N'
 
+            def run_pair(snapshot,send=transport):
+                return route_lena(path,review=lambda d:replace(snapshot,approval=replace(snapshot.approval,destination=d)),handoff=send)
+            def fresh(ver):
+                return replace(snapshot,approval=replace(a,version_key=ver),request=replace(r,version=ver))
+            calls.clear()
+            both=fresh("both")
+            assert run_pair(both)==(Outcome.SENT,Outcome.SENT)
+            assert run_pair(both)==(Outcome.ALREADY_SENT,Outcome.ALREADY_SENT)
+            assert [c.destination for c in calls]==[Destination.L_GROUP,Destination.L_OWNER]
+            lost=fresh("lost")
+            assert run_pair(lost,lambda c,k:None)==(Outcome.HOLD,Outcome.BLOCKED)
+            assert run_pair(lost)==(Outcome.HOLD,Outcome.BLOCKED)
+            assert len(calls)==2
+            partial=fresh("partial")
+            assert run_pair(partial,lambda c,k:transport(c,k) if c.destination is Destination.L_GROUP else None)==(Outcome.SENT,Outcome.HOLD)
+            assert run_pair(partial)==(Outcome.ALREADY_SENT,Outcome.HOLD)
+            assert len(calls)==3
+            unproven=fresh("unproven")
+            def stale(dest):
+                return replace(unproven,approval=replace(unproven.approval,destination=dest,
+                    ledger_state='SENT' if dest is Destination.L_GROUP else 'NEW'))
+            assert route_lena(path,review=stale,handoff=transport)==(Outcome.BLOCKED,Outcome.BLOCKED)
+            unproven=both
+            assert route_lena(path,review=stale,handoff=transport)==(Outcome.ALREADY_SENT,Outcome.ALREADY_SENT)
+            assert len(calls)==3
+
     def test_idempotency_and_privacy(self):
         with TemporaryDirectory() as folder:
             p=Path(folder)/'out.sqlite'
@@ -119,6 +145,8 @@ class CardChecks(unittest.TestCase):
                 assert go(replace(a,**{flag:False}))==Outcome.BLOCKED
             for state in ('SENT','UNKNOWN','HOLD','LOCAL','CLOSED_INVALID',''):
                 assert go(replace(a,ledger_state=state))==Outcome.BLOCKED
+            owner=replace(a,destination=Destination.L_OWNER)
+            assert go(owner)==Outcome.BLOCKED
             assert not sent
             with ThreadPoolExecutor(8) as workers:
                 results=list(workers.map(lambda i:go(),range(16)))
@@ -126,17 +154,27 @@ class CardChecks(unittest.TestCase):
             assert len(sent)==1 and m.source_url in sent[0].text and sent[0].preview is False
             assert go(replace(a,destination=Destination.L_OWNER))==Outcome.SENT
             assert all(x not in sent[-1].text for x in (m.employee,m.bench_rate,m.contact,m.resume_url,m.source_url))
+            assert go(owner,item=replace(m,pair_key='second'))==Outcome.BLOCKED
+            assert go(replace(owner,version_key='next'))==Outcome.BLOCKED
             b=replace(a,version_key='next')
             def lost(*args):raise TimeoutError()
             assert go(b,lost)==go(b)==Outcome.HOLD
+            assert go(replace(owner,version_key='next'))==Outcome.BLOCKED
             b=replace(b,version_key='other')
             assert go(b,lambda c,k:Receipt(Destination.N_GROUP,k,True))==go(b)==Outcome.HOLD
             b=replace(b,version_key='changed')
             checks=iter([b,replace(b,members_verified=False)])
             assert deliver_once(p,m,review=lambda:next(checks),handoff=ack)==go(b)==Outcome.HOLD
             assert len(sent)==2
+            partial=replace(a,version_key='partial')
+            short=replace(partial,destination=Destination.L_OWNER)
+            assert go(partial)==Outcome.SENT
+            assert go(short,lost)==Outcome.HOLD
+            assert go(partial)==Outcome.ALREADY_SENT and go(short)==Outcome.HOLD
+            assert len(sent)==3
             n=replace(a,sender='N',destination=Destination.N_GROUP,roster_current=False)
             assert go(n)==Outcome.BLOCKED
             assert go(n,item=Finding('COMPANY',2,('fact',)))==Outcome.SENT
             assert all(x.encode() not in p.read_bytes() for x in (m.employee,m.source_url,m.resume_url,m.contact))
+
 

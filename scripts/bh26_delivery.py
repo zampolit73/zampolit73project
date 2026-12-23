@@ -37,9 +37,12 @@ class Receipt:
     confirmed: bool = False
 
 
-def _id(card: Card) -> str:
+def _id(card: Card, *, group=False) -> str:
+    parts = list(card.key)
+    if group:
+        parts[2] = Destination.L_GROUP.value
     return hashlib.sha256(json.dumps(
-        ["bh26-v1", *card.key], separators=(",", ":")
+        ["bh26-v1", *parts], separators=(",", ":")
     ).encode()).hexdigest()
 
 
@@ -74,6 +77,21 @@ def provision(empty_file: Path) -> None:
         ) WITHOUT ROWID""")
 
 
+def group_recorded(path: Path, approval: Approval, item: Match) -> bool:
+    """Check an existing confirmation without creating a claim or sending."""
+    from dataclasses import replace
+    if approval.destination is not Destination.L_GROUP or approval.ledger_state != "SENT":
+        return False
+    card = render(replace(approval, ledger_state="NEW"), item)
+    if card is None:
+        return False
+    with closing(_connect(path)) as db:
+        return bool(db.execute(
+            "SELECT 1 FROM bh26_delivery WHERE id=? AND state='SENT' AND confirmed_utc IS NOT NULL",
+            (_id(card),)
+        ).fetchone())
+
+
 def deliver_once(
     path: Path, item: Match | Finding, *,
     review: Callable[[], Approval],
@@ -92,6 +110,15 @@ def deliver_once(
             ).fetchone()
             if existing:
                 return Outcome.ALREADY_SENT if existing == ("SENT",) else Outcome.HOLD
+            if card.destination is Destination.L_OWNER:
+                # Same request, version and pair. A speculative owner notice
+                # would claim there is a card when publication is still unclear.
+                proof = db.execute(
+                    "SELECT state,confirmed_utc FROM bh26_delivery WHERE id=?",
+                    (_id(card, group=True),)
+                ).fetchone()
+                if not proof or proof[0] != "SENT" or not proof[1]:
+                    return Outcome.BLOCKED
             db.execute("INSERT INTO bh26_delivery(id,state) VALUES(?,'HOLD')", (token,))
         # A crash from this point leaves HOLD on disk, including lost receipts.
         try:
@@ -113,3 +140,4 @@ def deliver_once(
             # Do not log exception text, card, identifiers or destination data.
             return Outcome.HOLD
         return Outcome.SENT
+

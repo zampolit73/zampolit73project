@@ -12,7 +12,7 @@ from pathlib import Path
 
 from .bh26_cards import Approval, Card, Destination
 from .bh26_binding import Snapshot, resolve
-from .bh26_delivery import Outcome, Receipt, deliver_once
+from .bh26_delivery import Outcome, Receipt, deliver_once, group_recorded
 from .bh26_selection import Attribution, Observation, Profile, Request, market, select
 
 
@@ -76,3 +76,46 @@ def route(
         return current.approval
 
     return deliver_once(ledger, item, review=checked, handoff=handoff)
+
+
+
+def route_lena(
+    ledger: Path, *,
+    review: Callable[[Destination], BenchReview],
+    handoff: Callable[[Card, str], Receipt | None],
+) -> tuple[Outcome, Outcome]:
+    """Run the existing route in order. No second channel on an uncertain first."""
+    group = Destination.L_GROUP
+    owner = Destination.L_OWNER
+    blocked = (Outcome.BLOCKED, Outcome.BLOCKED)
+    try:
+        source = review(group)
+        if not isinstance(source, BenchReview) or source.approval.destination is not group:
+            return blocked
+        match = _card_input(source)
+        if match is None:
+            return blocked
+    except Exception:
+        return blocked
+
+    def checked(dest: Destination) -> BenchReview:
+        candidate = review(dest)
+        if (not isinstance(candidate, BenchReview)
+                or candidate.approval.destination is not dest
+                or candidate.request != source.request
+                or candidate.specialist != source.specialist
+                or _card_input(candidate) != match):
+            raise ValueError("inconsistent destination snapshot")
+        return candidate
+
+    if source.approval.ledger_state == 'SENT':
+        if not group_recorded(ledger, source.approval, match):
+            return blocked
+        first = Outcome.ALREADY_SENT
+    elif source.approval.ledger_state == 'NEW':
+        first = route(ledger, review=lambda: checked(group), handoff=handoff)
+    else:
+        return blocked
+    if first not in (Outcome.SENT, Outcome.ALREADY_SENT):
+        return first, Outcome.BLOCKED
+    return first, route(ledger, review=lambda: checked(owner), handoff=handoff)
