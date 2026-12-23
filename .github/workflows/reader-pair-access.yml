@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwQySf1GMjozXNsOi5Z2p
-          CbWps7alhaRTvFiBz19U5OA0dw29wTiaFjozmKWuI6KyvXKAD0qVyhxMsaAcgagz
-          NyIHmu+ypUetrkbEm78TeahOGdVCvJGsIKVGmqVUCJ+INCF7hanfBw255XBCv9qR
-          A7Fgi9zkcqyYxgyuwUdDODDZSX9VSTNInXYk0hw2KZjypE21AJXqx+Va+y2YbOto
-          VnEaCB+ZdEbjycIzzG/ppEh0Km6KBIrriJwwOgXHx0v+gQZE+vX0kgzMiiwkoBSe
-          XawnHLpP72wKyohyWNSSmaAQTlaIcvycGz33oCN6EaA6oFMNXmHPIZy/fuw8ZYev
-          bYCLFFVQfnUWlr5D8n6SlRY1FMHaTAmw5/BIQkfAS3HycFuTZLrsmScbcSv40kro
-          H3B3E62boo/m6xtFOjQJb+IOO+QMyT6Z7vvj1o4alPmRewPkufPWbH0ZMg2iAc9/
-          2SrfAS5HwlpVpLWWwS1Lc/3XW6oAA9DN7yYa6Od9JpPdAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn+SDY7QbmY3s1BvPWdB5
+          aT43NGh2L1f6rF28ess8qv+n7SgiEg/pomUM2MNEYmVZi0h46I81IdjVYDN2tkk4
+          8IZiPzmakOmVwXrpdSaX1Ibpdi14RjPDTbf+T4xAt5bS7MQJaE8re4KgwtqGoC3Z
+          THXSiXfHg6urk1d5r/UvXrmtaCxw1vvf5DcKHkRZAl6c5ulfCuLoq+vlSsXfUHeW
+          q2QKMFNoqfLmNbQOMgtv7n0ZUurLe2td38+BkLHJjdHJifXryMl7LML4WV7/cftw
+          /WVvhkvnWM93lZn2TikxakVtzZ3WztILctyAhZBg4pk9w+sS4JweQ810PYUx7ceo
+          CIeLhzEHOpC3P00gjVIQTnTlSt53tcc9LiGB7eyjJJJ1qD+JzGA7qFYiRQzzo53b
+          ozQFRqYzmciRhhhYPK1xMwlOy/UKDmuMV5foXT4L5ZYMClJOdVLYiPbPjKgNfgk/
+          mAarXXnYDCJufa5jk5Bn2QegFDzV5Hf2awv3eF3CEg55AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -99,19 +99,48 @@ jobs:
               p=Path('/var/lib/private/bh26-reader-l/bh26-window-v1.sqlite')
               db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
               db.execute('PRAGMA trusted_schema=OFF')
-              flags=[r'ндс|налог|gross|net\b',r'₽|руб|rub',r'ставк|бюджет|рейт',r'/ч|в час|/h',r'\d{3,}',r'\d\s*[-–—]\s*\d',r'\d\s*\+',r'\bот\s*\d',r'\$|€|доллар|евро',r'\b\d{3,5}\s*(?:руб|₽|rub)\s*(?:/|в )\s*(?:час|ч|h)\b',r'по договоренности|обсуждается|по согласованию',r'\d\s*[кk]\b']
-              counts=[0]*len(flags)
-              total=0
-              no_price=0
-              for body, in db.execute("SELECT i.body FROM work_inbox i WHERE EXISTS(SELECT 1 FROM work_terms t WHERE t.ref=i.ref AND t.mid=i.mid AND t.version=i.version AND t.flag='manual')"):
-                  b=' '.join(unicodedata.normalize('NFKC',body[:16000]).casefold().split())
-                  mask=[int(bool(re.search(f,b))) for f in flags]
-                  counts=[x+y for x,y in zip(counts,mask)]
-                  no_price+=int(not any(mask[i] for i in (0,1,2,3,4,8,11)))
-                  total+=1
-              unique=db.execute("SELECT count(distinct body) FROM work_inbox WHERE stage='stack_grade'").fetchone()[0]
+              """Offline triage only. No authority to send or to reject a candidate."""
+              import re
+              import unicodedata
+              from decimal import Decimal
+
+              def normalized(x):
+                  return ' '.join(unicodedata.normalize('NFKC',x).casefold().split())
+
+              def floor_value(raw):
+                  m=re.fullmatch(r'([0-9]{1,6}|[0-9]{1,3} [0-9]{3})([.,][0-9]{1,2})? ?(?:₽)?',normalized(raw))
+                  if not m:return None
+                  value=Decimal(m[1].replace(' ', '')+(m[2] or '').replace(',','.'))
+                  return value if value>0 else None
+
+              def rate_check(text,raw):
+                  amount=floor_value(raw)
+                  if amount is None:return 'profile_missing'
+                  s=normalized(text[:16000])
+                  if len(text)>16000 or re.search(r'налог|(?<![.\w])(?:gross|net)\b|\$|€|доллар|евро',s):return 'manual'
+                  pattern=r'(?<![\w.,-])([1-9]\d{2,5}|[1-9]\d? \d{3})\s*(?:₽|руб(?:лей|ля)?\.?|rub)\s*(?:/|в )\s*(?:час|ч|h)\b'
+                  rates=list(re.finditer(pattern,s))
+                  if not rates:
+                      if re.search(r'ставк\w*\s*(?:по договоренности|не указана|обсуждается)',s) and not re.search(r'\d{3}',s):return 'ask'
+                      return 'manual' if re.search(r'₽|руб|ставк|бюджет|\d{3,}|\d\s*[кk]\b|ндс',s) else 'ask'
+                  if len(rates)!=1 or len(re.findall(r'₽|руб\w*|\brub\b',s))!=1:return 'manual'
+                  rate=rates[0]
+                  if re.search(r'\d\s*[-–—]\s*$|\bот\s*$',s[:rate.start()]) or re.match(r'\s*[+–—-]\s*\d',s[rate.end():]):return 'manual'
+                  if s.count('ндс')!=1:return 'manual'
+                  # Require an explicit marker adjacent to the hourly amount.
+                  before=s[:rate.start()]
+                  after=s[rate.end():]
+                  marker=VAT_MARKER
+                  if not marker:return 'manual'
+                  if not (re.search(r'\b'+marker+r'\s*[:(]?\s*(?:до\s*)?$',before) or
+                          re.match(r'\s*[,;(]?\s*'+marker+r'\b',after)):return 'manual'
+                  return 'below' if Decimal(rate[1].replace(' ',''))<amount else 'nominal'
+
+              results=[]
+              for VAT_MARKER in ['без ндс','с ндс']:
+                  results.append(sum(rate_check(b,'1 ₽') in ('nominal','below') for b, in db.execute("SELECT body FROM work_inbox WHERE stage='stack_grade'")))
               db.close()
-              return [summary(),status,total,counts,no_price,unique]
+              return [summary(),status,results]
           print(json.dumps(main(),separators=(',',':')))
           
           
