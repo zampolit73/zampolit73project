@@ -22,6 +22,11 @@ class Identity:
     document: str
     name: str
     contact: str
+    # Issued by the reviewed corporate identity register only, never by Roster.
+    in_approved_dec23_pool: bool = False
+    exceptions_checked: bool = False
+    specific_minimum: Decimal | None = None
+    specific_basis: str = ""
 
 
 @dataclass(frozen=True, repr=False)
@@ -111,9 +116,25 @@ def resolve(snapshot: Snapshot, profile: Profile, fields: tuple[str, ...],
         return None
     if not fields[3].strip() or _norm(fields[3]) != _norm(profile.location):
         return None
-    # Never infer the unit, currency or tax basis from a number.
-    amount = re.fullmatch(r"([0-9]+|[0-9]{1,3}(?: [0-9]{3})+) ?₽", _norm(fields[5]))
-    if (not amount or not profile.rate_basis.startswith(("RUB/", "₽/"))
-            or Decimal(amount.group(1).replace(" ", "")) != profile.rate):
+    # A verified individual agreement takes precedence. Never infer a rate
+    # from the row position, the number of profiles, or a missing value.
+    if a.exceptions_checked is not True:
+        return None
+    if a.specific_minimum is not None:
+        minimum = a.specific_minimum
+        if not a.specific_basis or a.specific_basis != profile.rate_basis:
+            return None
+    else:
+        if a.specific_basis or a.in_approved_dec23_pool is not True:
+            return None
+        if profile.rate_basis not in ("RUB/h", "₽/ч"):
+            return None
+        raw = " ".join(unicodedata.normalize("NFKC", fields[5]).split())
+        amount = re.fullmatch(r"([0-9]+|[0-9]{1,3}(?: [0-9]{3})+)([.,][0-9]{1,2})? ?(?:₽)?", raw)
+        if not amount:
+            return None
+        minimum = Decimal(amount.group(1).replace(" ", "") + (amount.group(2) or "").replace(",", "."))
+    if (not isinstance(minimum, Decimal) or not minimum.is_finite() or minimum <= 0
+            or not profile.rate.is_finite() or minimum != profile.rate):
         return None
     return replace(profile, resume=r.resume_url.split("?")[0])

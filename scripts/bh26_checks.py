@@ -60,10 +60,26 @@ class CardChecks(unittest.TestCase):
             row=Record(fields,p.name,p.contact,p.resume,True,frozenset({"user"}),True)
             other=replace(row,fields=("other",*fields[1:]),name="other",contact="other",
                           resume_url=p.resume.replace("DOC_10","DOC_20"))
-            ident=Identity(p.stable_id,"SYNTHETIC_DOC_10",p.name,p.contact)
+            ident=Identity(p.stable_id,"SYNTHETIC_DOC_10",p.name,p.contact,True,True)
             ss=Snapshot(now,(fields,other.fields),(other,row),(ident,),True,True,True)
             snapshot=BenchReview(a,r,p,ss,fields)
             assert resolve(ss,p,fields,now)==p
+            for invalid in (replace(ident,in_approved_dec23_pool=False),
+                            replace(ident,exceptions_checked=False),
+                            replace(ident,specific_minimum=Decimal(4),specific_basis="RUB/h"),
+                            replace(ident,specific_basis="RUB/h")):
+                assert resolve(replace(ss,approved=(invalid,)),p,fields,now) is None
+            individual=replace(ident,specific_minimum=Decimal(4),specific_basis="RUB/h")
+            revised=replace(p,rate=Decimal(4))
+            assert resolve(replace(ss,approved=(individual,)),revised,fields,now)==revised
+            for raw in ("-", "0 ₽", "0", "-2", "2 ₽/день", "от 2"):
+                vals=(*fields[:5],raw,fields[-1])
+                changed=replace(ss,exported=(vals,),current=(replace(row,fields=vals),))
+                assert resolve(changed,p,vals,now) is None
+            vals=(*fields[:5],"2\u00a0000 ₽",fields[-1])
+            changed=replace(ss,exported=(vals,),current=(replace(row,fields=vals),))
+            high=replace(p,rate=Decimal(2000))
+            assert resolve(changed,high,vals,now)==high
             assert resolve(replace(ss,current=(row,other)),p,fields,now)==p
             for bad in (replace(row,permission_types=frozenset({"anyone"})),
                         replace(row,audience_checked=False),replace(row,name="changed"),
@@ -123,3 +139,4 @@ class CardChecks(unittest.TestCase):
             assert go(n)==Outcome.BLOCKED
             assert go(n,item=Finding('COMPANY',2,('fact',)))==Outcome.SENT
             assert all(x.encode() not in p.read_bytes() for x in (m.employee,m.source_url,m.resume_url,m.contact))
+
