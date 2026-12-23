@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyOVCkw++PurldFUBRxPL
-          kGAGA3l1VRKtD3MzIoFgotsCnpBsks/+Pm758DHuMJMmT0l63tGkfesg7BnMXViz
-          yxJeVlWEnmbQ4AcsZa//PujwE1LW3OR+PThMfelB3In89UeimFAXFjLwl2SEsRwD
-          jqa6Kg//BRjuK/q6/24S+sRGmmDGnn0SSFegBFNMui1zqtTQnYWvKhLBv2dXvfxr
-          OuGcb3k+8HxGA7AgPtynGMAgDfZUI5LxhMU+eIvnIVa4JCe+EnpXGczFq62EMQQx
-          OXKlC+UCGR1RS23wn1ESsPrOLViVtY959poI7h/OPumgN5Immyhgo5wMnAy5sJae
-          rLH+4az0f7zmtr5PDA/9IANdkBO65cxecOponCW8YPXn6FLhCB7/RBticm19KLqp
-          /mWoAiBvTCSpxN2sBxu/oLOpyW0kpftOS3X/+ECQ8G/OW8BtloYX/ScO29SFMx1R
-          yBcGonKGMS47YNP3BBDkSAN8suy8xVqwufDDn/7RHpFFAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuAmEjrOy7cdE+YIbSrre
+          WvD85S4W75cklkCzab1EUMRzckVdsCnaVZyEGxm9Q8daE8IeX34Wz0JizI3eSWLT
+          VI1vSSrUBw8Tj/vLOauH9RI1LQhYgAh9G9J1AifK35151Vdm8EVCRQxOo+SEmyFp
+          1M/1tpnWw1F1dC+ZRHvqmyPFZhlI5lwNOmmiDGU2hpJKDCjbapelfdW3tqeSFuQV
+          AnZmMDudBF1N4f5ULXq0dZbbJ6HnNmYwPaWyTlPsJfei9YCvBF2CzGgGSl5ByHoo
+          owTX215ZZS79dWENRM1ajK6muCuo4n58ltNIyzqbpCaKrMO99RQiPoxPv+gTLwdE
+          Of6CjqGBVnxIegjp68SGqenxJi5G8NbOCEh8xlxfO1Fm/v/uLsm8UVtALZcVjgpN
+          dW1VzpLDizMhD8EjSJkWwdheFCapHrrnnvkR+vm3J8l288CUV1GmNIkDgBm0VXYl
+          l8pyg0i2tL57EbodlUZ9xzqvf2Km54VpGy/qZZcIMC/BAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,25 +95,22 @@ jobs:
               slot=last[0][0]
               record=json.loads(last[0][1])
               status.extend([r[0] for r in last])
-              def examine(k):
-                  db=sqlite3.connect((Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
+              def metrics(k):
+                  a=record.get(k,[])
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                   db.execute('PRAGMA trusted_schema=OFF')
-                  first={'l':1798029000,'n':1798029900}[k]
-                  parts=list(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',(first,)).fetchone())
-                  parts.extend(db.execute("SELECT count(*),sum(stage='stack_grade'),sum(stage='multi_source'),sum(stage='pending') FROM work_inbox").fetchone())
-                  parts.extend(db.execute("SELECT count(*),coalesce(sum(tries),0) FROM work_pending").fetchone())
-                  parts.append(db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery").fetchone()[0])
-                  parts.append(db.execute("SELECT count(*) FROM local_review").fetchone()[0])
-                  if k=='l':
-                      previous=sqlite3.connect((base/'pre-resume-1798031700'/'l.sqlite').as_uri()+'?mode=ro',uri=True)
-                      previous.execute('PRAGMA trusted_schema=OFF')
-                      refs=previous.execute('SELECT ref FROM work_peer WHERE last=? AND floor=? AND ceiling=? AND off=0',(1798030800,first-14*86400,first)).fetchall()
-                      if len(refs)==1:
-                          parts.extend(db.execute('SELECT last,floor>=?,off>0,NOT EXISTS(SELECT 1 FROM work_pending WHERE ref=work_peer.ref) FROM work_peer WHERE ref=?',(first,refs[0][0])).fetchone())
-                      previous.close()
+                  vals=[]
+                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
+                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
+                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
+                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor=ceiling),sum(off>0) FROM work_peer').fetchone())
+                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
+                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
+                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
                   db.close()
-                  return parts+record[k][20:28]
-              return [summary(),status,examine('n'),examine('l')]
+                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
+              return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
