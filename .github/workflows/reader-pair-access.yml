@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAt0uHaTTp0r2UJcsEI5yQ
-          0AWWcebIF05aBwd9Qf0aj3n9PuFj4eMvEoCaHYomVrh7npANPS2qx1Ors6vMNcOq
-          LjEi7G7NqIaPijbLHENqhaAJV9hsrDjyIGda4Oq5SLa6j2YgGCAEgojCOqYkRZ79
-          sB5adlLwVMxXbe/lb2uO68Fu9f+oBzAO9NjQC1kYtYhJnlG06Zy5LtdzKWOEfRRG
-          orXW8AEZ1bS9PMPn7iXP9pJmq5qxPVg08xaQ92Eukb+c7oFMUy9U1g9V7+rOGUw0
-          v/ZTpJ0hilECFlg2dYOu57+3UNUzVYUCVKIxW3kYN4DfkCj4C8GL20tZqdRME97M
-          1buibpXrsTCjVozGzZx5q1nyUlmlRoy37hW83tIU7tNeXfO0D0G4Hyj9ENCvK2Is
-          iZNuaoXhsPg3ZrtCFupfS5x/E1oYdG8nxfZDOD/yGkPfWffXiucCvhulF65sHWoc
-          GzIRBmjxPjius6vv52nncyCg8iJ6TmRadSlRZH5cB8PzAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqNuWJhLou5kKoNoxO7RA
+          CR1QfgR4sTfcFkYjnVUQLxGqg7ekpOJ7f3Oj2JFGP45h8mpPQ6XanfZ+V0Dh5GkX
+          30im2icEGiMIvSb7dqvm3P4UwyLfHtxM7k2V9rmA93vGiRExMU3S5y6US3k+nDIE
+          +KH23mFqRMVmcal9RWg5ZsIpQLgzJiaHR2Ixw3k9/Om3CvZvIWVbTCBheJoytqsI
+          78N1tzq/8P6/eWbtSEljGCSlWVO0gaxcvo2nbHeew1Eb8OmDMA+F2GhHaiGqulIJ
+          8wGc1qaqo9KNsYSBFfSTi6fHtWvbQaKcT3srm8izH51taY6rk5DBPzJGHpgCNmIP
+          Go2hdBsmJPLq/jbeEu7VWTxlFQeu3YbnH4zPHHFCai+kYbTloAZ0ljYeC7HSeD+J
+          WJ92BwCCNwaY1EMepVB0qHsJFIR+S1HINeeVrNu/bI/Y3+4aboW2kKIIuscg/bnU
+          eeeLpglRaTDgTt9TwSKdkoIAendDOiWUaEKq3xJmTtqpAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1798020000
+          slot=1798020900
           base=Path('/var/lib/bh26-collector')
           permit=Path('/run/bh26-collector/permit')
           unit="bh26-collector.service"
