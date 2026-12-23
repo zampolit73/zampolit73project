@@ -27,7 +27,7 @@ slot='n'
 tree=ast.parse(Path(sys.argv.pop(1)).read_text())
 runkey=b'x'*32
 profiles=[('test',{'python'},{2})]
-names={'use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','heads'}
+names={'use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
 tree.body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
 assert {n.name for n in tree.body}==names
 techs={'python':'python'}
@@ -156,6 +156,36 @@ class Tests(TestCase):
         with self.assertRaises(ConnectionError):asyncio.run(sync_work(self.db,fail,self.plan))
         self.assertEqual(self.db.execute('SELECT sum(off) FROM work_peer').fetchone()[0],0)
         self.assertEqual(self.count(),0)
+    def test_migrate_only_one(self):
+        with self.db:
+            self.db.execute('DROP TABLE work_pending')
+            self.db.execute("UPDATE work_peer SET last=? WHERE ref=?",(target-900,self.ref))
+            self.db.execute("INSERT INTO work_log VALUES(?,'sync',5,4,0,0,0)",(target-900,))
+        inbox_schema(self.db)
+        self.assertEqual(work_batch(self.db)[0][0],self.ref)
+        with self.db:
+            self.db.execute('DROP TABLE work_pending')
+            self.db.execute("UPDATE work_peer SET last=?",(target-900,))
+        inbox_schema(self.db)
+        self.assertIsNone(self.db.execute('SELECT 1 FROM work_pending').fetchone())
+    def test_prioritized_page(self):
+        with self.db:
+            self.db.execute("UPDATE work_peer SET last=? WHERE ref=?",(target-900,self.ref))
+            self.db.execute("INSERT INTO work_pending VALUES(?,?,0,1)",(self.ref,target-900))
+        batch=work_batch(self.db)
+        self.assertEqual(batch[0][0],self.ref)
+        self.assertEqual(len({x[0] for x in batch}),5)
+        with self.db:self.db.execute("UPDATE work_pending SET tries=3")
+        self.assertNotIn(self.ref,[x[0] for x in work_batch(self.db)])
+        self.accept([Msg(8,lo)])
+        self.assertIsNone(self.db.execute("SELECT 1 FROM work_pending").fetchone())
+        self.assertEqual(self.db.execute('SELECT resumed FROM work_recovery').fetchone()[0],1)
+    def test_pending_rollback(self):
+        with self.db:
+            self.db.execute("INSERT INTO work_pending VALUES(?,?,2,2)",(self.ref,target-900))
+        with self.assertRaises(RuntimeError):self.accept([Msg(8,lo)])
+        self.assertEqual(self.count(),0)
+        self.assertEqual(self.db.execute("SELECT off FROM work_pending").fetchone()[0],2)
     def test_perf(self):
         pages=[[Msg(5000-i,lo) for i in range(n,n+48)] for n in range(0,4800,48)]
         begin=time.perf_counter()
