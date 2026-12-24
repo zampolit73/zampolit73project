@@ -43,9 +43,9 @@ def rate_check(text,raw):
 def review_terms(db, terms, now, digest, matching):
     # Re-evaluate latest versions, even when the roster changes. No raw rates persisted.
     rows=db.execute("""SELECT i.ref,i.mid,i.version,i.body FROM work_inbox i
-      WHERE i.stage='stack_grade' AND i.stamp>=? AND NOT EXISTS(
+      WHERE i.stage='stack_grade' AND i.stamp>=? AND i.stamp<? AND NOT EXISTS(
         SELECT 1 FROM work_inbox j WHERE j.ref=i.ref AND j.mid=i.mid AND j.version>i.version)
-      ORDER BY i.stamp DESC,i.ref,i.mid LIMIT 501""",(now-14*86400,)).fetchall()
+      ORDER BY i.stamp DESC,i.ref,i.mid LIMIT 501""",(now-14*86400,now)).fetchall()
     with db:
         db.execute("""CREATE TABLE IF NOT EXISTS work_terms(
           ref BLOB,mid INTEGER,version INTEGER,profile TEXT,slot INTEGER,flag TEXT,

@@ -20,6 +20,7 @@ class Test(unittest.TestCase):
         db=sqlite3.connect(':memory:')
         db.execute('CREATE TABLE work_inbox(ref,mid,version,body,stage,stamp)')
         db.executemany('INSERT INTO work_inbox VALUES(?,?,?,?,?,?)',[(b'a',1,1,'1500 ₽/ч','stack_grade',90000),(b'a',1,2,'2300 ₽/ч','stack_grade',90000)])
+        db.execute("INSERT INTO work_inbox VALUES(X'62',2,1,'3000 ₽/ч','stack_grade',100000)")
         def run(price,stamp):
             review_terms(db,[('a',price,'location','limit',stamp)],100000,lambda v:v,lambda t,e:['review/'+e+'/a'])
             return db.execute('SELECT flag,version FROM work_terms').fetchall()

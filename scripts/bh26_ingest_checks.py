@@ -31,7 +31,7 @@ from decimal import Decimal
 terms=[('test','2000 ₽','','',target)]
 import os,stat
 from unittest.mock import patch
-names={'offline_review','quote','normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_repeats','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
+names={'market_fields','offline_review','quote','normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_repeats','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
 tree.body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
 assert {n.name for n in tree.body}==names
 techs={'python':'python'}
@@ -124,6 +124,32 @@ class Tests(TestCase):
                 save_input(self.db,b,m)
         self.assertEqual(count(),0)
         self.assertEqual(self.db.execute('SELECT count(*) FROM work_inbox').fetchone()[0],7)
+    def test_broker(self):
+        body='Код проекта: xx-123\nКонечный заказчик: Omega\nИнтегратор: '
+        with self.db:
+            for n,company in enumerate(['Alpha','Alpha','Beta'],1):
+                save_input(self.db,peer_ref(salt,-n),Msg(n,lo,-n,body+company))
+                review_local(self.db)
+                self.assertEqual(self.db.execute('SELECT count(*) FROM market_review').fetchone()[0],int(n==3))
+            save_input(self.db,self.ref,Msg(4,lo,-1,body.replace('Omega','Other')+'Gamma'))
+            review_local(self.db)
+            self.assertEqual(self.db.execute('SELECT count(*) FROM market_review').fetchone()[0],0)
+    def test_refresh(self):
+        global slot
+        slot='l'
+        old=profiles[:]
+        try:
+            with self.db:
+                self.db.execute('CREATE TABLE local_review(stop INTEGER,digest TEXT PRIMARY KEY)')
+                save_input(self.db,self.ref,Msg(1,lo,body='Нужен senior Python на аутстафф'))
+            for grade,count in [(1,0),(2,1),(2,1),(1,0)]:
+                profiles[:]=[('test',{'python'},{grade})]
+                review_local(self.db)
+                self.assertEqual(self.db.execute("SELECT count(*) FROM work_terms").fetchone()[0],count)
+                self.assertEqual(self.count(),1)
+        finally:
+            profiles[:]=old
+            slot='n'
     def test_roles(self):
         global slot
         text='Нужен senior Python на аутстафф ' + 'test '*25
@@ -135,6 +161,15 @@ class Tests(TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM work_inbox WHERE stage='multi_source'").fetchone()[0],1)
         self.assertEqual(self.db.execute('SELECT count(*) FROM local_review').fetchone()[0],0)
         slot='l'
+        # The accounts do not share an inbox. Use a fresh database for L.
+        self.db=sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        prepare(self.db)
+        inbox_schema(self.db)
+        self.db.execute('CREATE TABLE local_review(stop INTEGER,digest TEXT PRIMARY KEY)')
+        self.db.executemany('INSERT INTO progress(ts,ref) VALUES(?,?)',[(1797992100,peer_ref(salt,-i)) for i in range(1,76)])
+        self.db.commit()
+        asyncio.run(work_plan(self.db,Client(75),salt))
         try:
             with self.db:save_input(self.db,self.ref,Msg(3,lo,body=text))
             review_local(self.db)

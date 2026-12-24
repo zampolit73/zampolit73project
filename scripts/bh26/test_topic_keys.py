@@ -32,3 +32,16 @@ for a,b,c in [(0,9,True),(1,4,True),(1,9,False),(1,7,True)]:
     assert not defer_sync(db,stamp,a,b,c)
 db.close()
 print('ok')
+
+# A retry has already seen some keys. LIMIT must count usable probes only.
+db=sqlite3.connect(':memory:')
+db.executescript("""CREATE TABLE topic_probe(stop,ref,topic,tid,off,done,tries);
+INSERT INTO topic_probe VALUES(100,2,1,1,0,0,0),(100,2,2,2,0,0,0),
+(100,2,3,3,8,0,1),(100,2,4,4,0,0,2),(100,2,5,5,9,1,1),
+(100,2,6,6,0,0,2),(99,2,7,7,0,0,0);""")
+part=textwrap.dedent(src[src.index('    probes=db.execute("""SELECT ref,topic,tid,off'):src.index('    for ref,key,tid,offset in probes:')])
+for n,expected in [(0,[]),(1,[3]),(2,[3,4]),(3,[3,4,6])]:
+    env=dict(db=db,until=100,probe_budget=n,attempted_threads={(2,2)})
+    exec(part,env)
+    assert [r[2] for r in env['probes']]==expected
+db.close()
