@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Check technical denial against completed slot, read only
+      - name: Read only latest BH26 timer and ingestion counters
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxd9k4r5duGB7u1HpSQH4
-          FESyqgTCqWl6o/tCbYQwccEnxtIWEv5QYIOjoMI6AFcq/MpIuYW16Idy5U52KuKZ
-          ceM93xHPkNLNakl4MkoKqMdp/PoSLuVP4VftXyVTCOrwm69Dr3xZGQI/6ONd5Qf/
-          VFtYdOgoO/jmhpSuqNA0BpmcipoNIWQLu2Ah7l0dlErVMiXqKTBk/6z6RbCrv0iX
-          +3/A39KLBKHuScbHX0hks6cweoee3W7Q+J+CGp6l+f3f8MSYJorM9FXw7NwkF0Hx
-          IcRDT2YPo/F9RiMhIum362Wrk2ErcYjOeGPskYLt89RmAW0vs04YFW5ko1zcpk5U
-          etqKnSiyh2+31dWTVYa2Y+mHG32lXWRlANUWYrrfpSrVXJ97VnTxBTjNyR+/KS7B
-          ae7Ll+qslKw8+TvS7jbN8wW/wj//4wQcPrseTuRT0H2JarucDKwY+OqUfsZIdzH1
-          SLoXKdwWd6b6JXBuoxvw1zyuPXtLStQ7J7IOws74n3JjAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvvoIhwunP9pOp2mIHHSi
+          2ymc7DTR+BpjvnMYyF3qW7K8qWMPIJXbwfa6mgJF4+KzSOjWf642OmE8wLeBLtMu
+          6HdKm893fd7do/l4GSJX/GcAOP5kzSI7RMo3475aXE8hC5Q4iCjip9c/VAhG4GNX
+          J8OFdyYskArjXkWNDkLYBayBLUT53qrBgh4+EptwPBUbJraAt2tUfJB0OI1YmNxV
+          kVOkadapB8Ho6GlMrNK4JNu/rTYFE2wE8/74BDUl0RjJeKyzoq+vPjMx9lC4hW/s
+          ZF+vNdemZKump5EPx2lnTuPJ6CN2UblXaKyzKZ/uGbXfOrem18r4IHPWR1TJRXBN
+          J/bozOMxv28WXO19JTKfztbwRGwHcQT+xa2EWcZtQUaoLbEPmJHasA+CybaMs3yA
+          oPHJQe/RyPHQfYfbB8iCgF27rxK7QoYARhD/mwS9zYmG9k3EUoKO0eNuCddA06TF
+          6VU/EtlE3FjZqzAsMPQnDe1QthKsdDQ4vIqMZ7HyTId5AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -68,7 +68,6 @@ jobs:
               db.close()
               return None if not row else json.loads(row[0] or '{}')
           def main():
-              global os,subprocess,time,Path,json
               os.umask(0o077)
               if os.getuid()!=0:return [79]
               import hashlib
@@ -77,65 +76,46 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='cc38447f98063ec4225dff46cbb3022be3d552ed42cf25f64a375dbeebdd479e':return [95]
-              if active('bh26-intake.service') or any(active('bh26-reader-'+x+'.service') for x in 'nl') or summary()!=[1,1,1]:return [98]
-              if not 300<time.time()-slot<835:return [89]
-              tmp=Path('/run/bh26-status-2412')
-              import os,subprocess,json,base64,time,re,urllib.parse,urllib.error
-              from pathlib import Path
-              os.umask(0o077)
-              import urllib.request,ssl,hashlib
-              email='bh26-bench-reader@irlix-ai-bench-hunter.iam.gserviceaccount.com'
-              kid='c9de3a0ca656650aacb671368488816236699ef6'
-              root=Path('/var/lib/bh26-bench-identity')
-              folder=root/'staged-20270211'
-              def verify():
-                  cert=folder/'reader.crt'
-                  key=folder/'reader.key'
-                  if any(p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o077 for p in (folder,cert,key)):return 2
-                  der=ssl.PEM_cert_to_DER_cert(cert.read_text())
-                  if hashlib.sha256(der).hexdigest()!='136fb66c46e3272597ac7cd7cd69dc25262ce12f7c90f5dd7f33f3156509d9d7':return 3
-                  with urllib.request.urlopen('https://www.googleapis.com/robot/v1/metadata/x509/'+email,timeout=5) as r:
-                      obj=json.load(r)
-                  if kid not in obj:return 4
-                  def pub(content):
-                      return subprocess.run(['/usr/bin/openssl','x509','-noout','-pubkey'],input=content,capture_output=True,check=True).stdout
-                  return [len(obj),int(ssl.PEM_cert_to_DER_cert(obj[kid])==der),int(pub(obj[kid].encode())==pub(cert.read_bytes())),int(pub(obj[kid].encode())==subprocess.run(['/usr/bin/openssl','pkey','-in',key,'-pubout'],capture_output=True,check=True).stdout)]
-              path=root/'status.id'
-              def enc(v):return base64.urlsafe_b64encode(v).rstrip(b'=')
-              def part(obj):return enc(json.dumps(obj).encode())
-              def check():
-                  assert os.getuid()==0
-                  for item in (root,path):
-                      assert not item.is_symlink() and item.stat().st_uid==0 and not item.stat().st_mode&0o077
-                  v=verify()
-                  if type(v)!=list:return [v]
-                  if v[1:]!=[1,1,1]:return [94]
-                  now=int(time.time())
-                  if subprocess.run(['openssl','x509','-in',folder/'reader.crt','-noout','-checkend','0'],capture_output=True).returncode:return [95]
-                  url='https://oauth2.googleapis.com/token'
-                  data=part(dict(alg='RS256',typ='JWT',kid=kid))+b'.'+part(dict(iss=email,scope='https://www.googleapis.com/auth/spreadsheets.readonly',aud=url,iat=now,exp=now+600))
-                  sig=subprocess.run(['openssl','dgst','-sha256','-sign',folder/'reader.key'],input=data,capture_output=True,check=True).stdout
-                  request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+enc(sig))).encode()
-                  with urllib.request.urlopen(url,request,timeout=12) as r:access=json.load(r)['access_token']
-                  ident=path.read_text()
-                  assert re.fullmatch('[A-Za-z0-9_-]{35,70}',ident)
-                  import datetime
-                  url='https://sheets.googleapis.com/v4/spreadsheets/'+ident+'/values/Status!A1:G2?valueRenderOption=FORMULA'
-                  req=urllib.request.Request(url,headers={'Authorization':'Bearer '+access})
-                  with urllib.request.urlopen(req,timeout=10) as r:rows=json.load(r)['values']
-                  if len(rows)!=2 or rows[0]!=['schema','mode','check','published_utc','group','owner','delivery_enabled']:return [92]
-                  row=rows[1]
-                  if len(row)!=7 or row[:2]!=['1','GATE_BLOCKED'] or row[4:]!=['0','0','false'] or not re.fullmatch('[0-9]{10}',row[2]):return [93]
-                  ts=int(row[2])
-                  published=datetime.datetime.fromisoformat(row[3].replace('Z','+00:00'))
-                  if published.utcoffset()!=datetime.timedelta(0) or ts%900 or not now-5400<=ts<=published.timestamp()<=now+30:return [94]
-                  with sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True) as audit:
-                      data=audit.execute('SELECT result FROM runs WHERE slot=?',(ts,)).fetchone()
-                      if not data or not data[0] or not all(json.loads(data[0])[k][27]==0 for k in ['n','l']):return [96]
-                  return [1,ts,0,0]
-              try:return check()
-              except urllib.error.HTTPError as err:return [err.code]
-              except Exception:return [97]
+              def prop(u,k):
+                  return subprocess.run(['systemctl','show','--value','-p',k,'bh26-intake.'+u],capture_output=True,timeout=6).stdout.strip()
+              status=[active('bh26-intake.timer'),int(prop('timer','UnitFileState')==b'enabled'),active('bh26-intake.service'),int(prop('service','Result')==b'success')]
+              outcome=subprocess.run(['journalctl','--quiet','--no-pager','-o','cat','-u','bh26-intake.service','-n','12'],capture_output=True,timeout=8)
+              code=-1
+              for line in outcome.stdout.splitlines():
+                  if line.startswith(b'{"slot":'):
+                      try:
+                          item=json.loads(line)
+                          if type(item['code'])==int and 0<=item['code']<=99 and item['slot']<=time.time():code=item['code']
+                      except Exception:pass
+              status.append(code)
+              con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
+              con.close()
+              if not last or not last[0][1]:return [summary(),status,96]
+              slot=last[0][0]
+              record=json.loads(last[0][1])
+              status.extend([r[0] for r in last])
+              def metrics(k):
+                  a=record.get(k,[])
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  db.execute('PRAGMA trusted_schema=OFF')
+                  vals=[]
+                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
+                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
+                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
+                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
+                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
+                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
+                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
+                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
+                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
+                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
+                          delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
+                          vals.append([delays.get(0,-1),delays.get(1,-1)])
+                  db.close()
+                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
+              return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
