@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn0A7QZ/s/j+lRac9fHNx
-          KKwAK5fwcHJ31D2F6SyvTS+8WerDRZHmT9arcFZCQHWKtErmtWjgPlq4RCLoYHtk
-          VNK1YwR39MDWbx6FSaTV2FpjSEW00eO7OKUZdiT7SbKG6n9Uy5ZS0evsgkd6CfV6
-          QhFrvfEaWKY/WKfskJ0rtVtj8/qMqiUjwpS+K809XTlyHAPeTX8puU3WIC/DzMP9
-          FpBaNJdUquCmRUqxXdVaTCx0JOAHPZRIIc6Cnek29rOws5/gsNqOp4UjqNlMFXE1
-          NSdoVMRfbPiP9tPlB3xmFL9S/PY0/C0jsHILFR0VZlkWJKvx4VKy56ggDtyK7ORm
-          coJsL5nPpUee5c+uJNXNqj2VQ2vW6UpjzaBDXg6BeMyZHr17LTbhMVfrGj3Gzcl9
-          1jaaX0oDTiLURHBmGuMZgp9L6xbNUzBUJ//znI9hMUFq6Wex4TSM2dXiy/2fSI9k
-          8u5KOWituVqWQWiNkszhnugF+hHh+/erb6IrRFmlJv9xAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp2XYm10nHMTsxBz7zT4n
+          4AqKFTUNJ1U7biOvkVMlPD+osYeqNRcPSXcRzOcWvkScu6PHu2hmC9Sc+5Zv4TQP
+          PIX0grIUw/npP9I38oIefy3H+fIstt0mm59IRay0ARKC0GPea6QrTfuGjQQQQ5UV
+          zW0CjiQYi7XfW5a/8PWRxmnfxrq2XK3p8J5xXkK4yF2+N1N95dcTzzupklDQUk+i
+          Hdgx4BeAocTjH88jnatP2CAqUpgOrfReb/TKQ/YbOjLXHD7cp++znhfQ2yrIZX+f
+          T093NRllLdHbuIZPf6Ts5CfFSY4Sl1UBfU6+oggIyJYjIAW4I5nOR/IgpJLvaYe2
+          RTpjicDnSPiNpu8luxqaoCj5G3M72oU+wFahK4QCaftx1kz0FVSGEnN+BBIZvnWQ
+          rjTTBcU36DdRxLW1tHZkyEhoS+D3Y5W/qu4QwXx0i5mrym1tdw7DpTfyswKIRh0G
+          WMIwYKg+8rIYKOSTdevfvtPzDTF//GB9x/Sjpe3Ihet3AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -117,7 +117,7 @@ jobs:
                       vals.append(db.execute("SELECT slot,result FROM audience_audit ORDER BY slot DESC LIMIT 1").fetchone())
                   else:vals.append(None)
                   db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
+                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals[-1:]]
               return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
