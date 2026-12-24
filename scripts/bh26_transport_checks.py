@@ -1,0 +1,101 @@
+"""Synthetic tests only. No sessions, network or Telegram dependencies."""
+import asyncio
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace as Obj
+from time import monotonic
+from unittest.mock import AsyncMock
+
+from .bh26_cards import Approval, Card, Destination as D, Finding
+from .bh26_delivery import _id, provision, deliver_once, Outcome
+from .bh26_transport import bind, Check, Pins
+
+
+class Flood(Exception):
+    seconds = 123
+
+
+class TransportTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.pins = Pins(11, 22, -31, -32, 33)
+        self.pauses = []
+        self.client = Obj(get_me=AsyncMock(return_value=Obj(id=11, bot=False)),
+                          get_input_entity=AsyncMock(side_effect=lambda target: target),
+                          send_message=AsyncMock(side_effect=lambda peer, text, **kw:
+                              Obj(out=True, id=5, sender_id=11, peer_id=peer, message=text)))
+        self.verify = AsyncMock(side_effect=lambda card, token:
+            Check(self.pins, True, True, True, monotonic()+60, token))
+
+    def bound(self, role):
+        return bind(client=self.client, loop=asyncio.get_running_loop(),
+                    pins=self.pins, role=role, verify=self.verify, peer_id=int,
+                    flood_error=Flood, pause=lambda *p: self.pauses.append(p))
+
+    async def run_card(self, dest, role):
+        card = Card(role, dest, ('event','revision',dest.value), 'test **plain**')
+        return await asyncio.to_thread(self.bound(role), card, _id(card))
+
+    async def test_destinations(self):
+        for dest in D:
+            role, account, target = self.pins.route(dest)
+            self.client.get_me.return_value.id = account
+            self.client.send_message.side_effect = lambda peer, text, **kw: Obj(
+                out=True, id=3, sender_id=account, peer_id=peer, message=text)
+            receipt = await self.run_card(dest, role)
+            self.assertEqual(receipt.destination, dest)
+            self.client.send_message.assert_awaited_with(
+                target, 'test **plain**', parse_mode=None, link_preview=False)
+
+    async def test_wrong_route(self):
+        self.assertIsNone(await self.run_card(D.L_GROUP, 'N'))
+        self.assertIsNone(await self.run_card(D.L_GROUP, 'L'))
+        self.client.get_input_entity.side_effect = lambda peer: -32
+        self.assertIsNone(await self.run_card(D.N_GROUP, 'N'))
+        self.client.send_message.assert_not_awaited()
+
+    async def test_revoked(self):
+        good = self.verify.side_effect
+        for changes in (dict(exclusive=False), dict(audience_verified=False),
+                        dict(admitted=False), dict(valid_until=0), dict(claim='old'),
+                        dict(pins=replace(self.pins, owner=44))):
+            self.verify.side_effect = lambda c,t: replace(good(c,t), **changes)
+            self.assertIsNone(await self.run_card(D.N_GROUP, 'N'))
+        calls = []
+        def revoke(card, token):
+            calls.append(token)
+            return replace(good(card, token), exclusive=len(calls)==1)
+        self.verify.side_effect = revoke
+        self.assertIsNone(await self.run_card(D.N_GROUP, 'N'))
+        self.assertEqual(len(calls), 2)
+        self.client.send_message.assert_not_awaited()
+
+    async def test_mismatch(self):
+        for field, value in [('peer_id',-32),('sender_id',22),('out',False),
+                             ('id',0),('message','other')]:
+            def response(peer, text, **kw):
+                msg = Obj(out=True, id=1, sender_id=11, peer_id=peer, message=text)
+                setattr(msg,field,value)
+                return msg
+            self.client.send_message.side_effect = response
+            self.assertIsNone(await self.run_card(D.N_GROUP,'N'))
+
+    async def test_ambiguous_not_repeated(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'ledger'
+            path.touch(mode=0o600)
+            provision(path)
+            self.client.send_message.side_effect = TimeoutError()
+            approval = Approval('N', D.N_GROUP,'sample','v1','NEW',True,True,True,True,True)
+            for _ in range(2):
+                outcome = await asyncio.to_thread(deliver_once, path,
+                    Finding('Example',2,('test',)),review=lambda:approval,handoff=self.bound('N'))
+                self.assertIs(outcome, Outcome.HOLD)
+            self.client.send_message.assert_awaited_once()
+
+    async def test_flood(self):
+        self.client.send_message.side_effect = Flood()
+        self.assertIsNone(await self.run_card(D.N_GROUP,'N'))
+        self.assertEqual(self.pauses, [('N',124)])
+        self.client.send_message.assert_awaited_once()

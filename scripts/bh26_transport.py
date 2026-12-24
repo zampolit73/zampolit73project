@@ -1,0 +1,105 @@
+"""Disabled until an exclusive route and independently verified pins exist.
+
+Called by the synchronous delivery ledger on a worker thread, never by
+the reader. The account event loop owns the already authenticated client.
+No session creation, dialog search, fallback recipients or automatic retry.
+"""
+import asyncio
+from dataclasses import dataclass
+from time import monotonic
+
+from .bh26_cards import Destination
+from .bh26_delivery import Receipt, _id
+
+
+@dataclass(frozen=True, repr=False)
+class Pins:
+    n: int
+    l: int
+    n_group: int
+    l_group: int
+    owner: int
+
+    def route(self, dest):
+        people = (self.n, self.l, self.owner)
+        groups = (self.n_group, self.l_group)
+        if (any(type(x) is not int or x <= 0 for x in people)
+                or len(set(people)) != 3 or self.n_group == self.l_group
+                or any(type(x) is not int or x >= 0 for x in groups)):
+            raise ValueError("invalid route")
+        return {
+            Destination.N_GROUP: ('N', self.n, self.n_group),
+            Destination.N_OWNER: ('N', self.n, self.owner),
+            Destination.L_GROUP: ('L', self.l, self.l_group),
+            Destination.L_OWNER: ('L', self.l, self.owner),
+        }[dest]
+
+
+@dataclass(frozen=True, repr=False)
+class Check:
+    # Supplied by the trusted local authority, never by message content.
+    pins: Pins
+    exclusive: bool
+    audience_verified: bool
+    admitted: bool
+    valid_until: float  # monotonic deadline of the current claim
+    claim: str
+
+    def accepts(self, token):
+        return (self.exclusive is True and self.audience_verified is True
+                and self.admitted is True and self.claim == token
+                and monotonic() < self.valid_until < float('inf'))
+
+
+def bind(*, client, loop, pins, role, verify, peer_id, flood_error, pause):
+    """verify(card,token) freshly checks claim, audience, pause and sole ownership.
+    pause(role,seconds) durably blocks this account before another operation.
+    Supply Telethon utils.get_peer_id and FloodWaitError from the pinned runtime.
+    The caller serializes all operations for this account. No default approval.
+    """
+    async def transfer(card, token, deadline):
+        try:
+            sender, account, target = pins.route(card.destination)
+            if (sender != role or card.sender != sender or token != _id(card)
+                    or card.key[2] != card.destination.value or card.preview is not False):
+                return None
+            check = await verify(card, token)
+            if check.pins != pins or not check.accepts(token):
+                return None
+            user = await client.get_me()
+            if not user or user.bot or user.id != account:
+                return None
+            peer = await client.get_input_entity(target)
+            if peer_id(peer) != target:
+                return None
+            current = await verify(card, token)
+            if (current.pins != pins or not current.accepts(token)
+                    or not check.accepts(token) or monotonic() >= deadline):
+                return None
+            sent = await client.send_message(peer, card.text, parse_mode=None,
+                                             link_preview=False)
+            if (sent.out is True and type(sent.id) is int and sent.id > 0
+                    and sent.sender_id == account and peer_id(sent.peer_id) == target
+                    and sent.message == card.text):
+                return Receipt(card.destination, token, True)
+        except flood_error as error:
+            pause(role, max(1, int(error.seconds)) + 1)
+        return None
+
+    def handoff(card, token):
+        if not loop.is_running():
+            return None
+        try:
+            if asyncio.get_running_loop() is loop:
+                return None
+        except RuntimeError:
+            pass
+        future = asyncio.run_coroutine_threadsafe(
+            transfer(card, token, monotonic() + 20), loop)
+        try:
+            return future.result(timeout=25)
+        except Exception:
+            future.cancel()
+            # Even cancellation may follow acceptance. Keep the durable HOLD.
+            return None
+    return handoff
