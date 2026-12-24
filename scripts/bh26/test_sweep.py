@@ -67,3 +67,20 @@ for reason,num in [('upstream: ws_close',2),('upstream: tcp_reset',3),
     assert all(type(v) is int for v in vars(meter).values())
     meter.debug('WS OP_CLOSE from upstream: code=%s reason=%r',4023,object())
     assert meter.close==999
+
+tree=ast.parse(src)
+tree.body=[t for t in tree.body if isinstance(t,ast.FunctionDef) and t.name=='forum_limit']
+exec(compile(tree,'reader','exec'))
+db=setup()
+db.execute('CREATE TABLE forum_inflight(stop,ref,amount,PRIMARY KEY(stop,ref))')
+def size(retry=False,snapshot=False,tail=False):
+    return forum_limit(db,1,ref,'l',retry,not snapshot,snapshot,tail,False)
+assert size()==24 and size(True)==12
+db.execute('INSERT INTO forum_inflight VALUES(1,?,24)',(ref,))
+assert size()==12 and size(snapshot=True)==100 and size(tail=True)==4
+assert ask(db,range(1,25))
+for start in range(25,106,12):
+    assert ask(db,range(start,min(start+12,106)))
+assert ask(db,[]) and not ready(db)
+assert run(db) and ready(db)
+db.close()
