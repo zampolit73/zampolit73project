@@ -35,7 +35,7 @@ class BenchReview:
 def _card_input(snapshot: MarketReview | BenchReview):
     a = snapshot.approval
     if isinstance(snapshot, MarketReview):
-        if a.sender != 'N' or a.destination is not Destination.N_GROUP:
+        if a.sender != 'N' or a.destination not in (Destination.N_GROUP, Destination.N_OWNER):
             return None
         return market(snapshot.observations, snapshot.candidates)
     if not isinstance(snapshot, BenchReview) or a.sender != 'L':
@@ -79,18 +79,17 @@ def route(
 
 
 
-def route_lena(
+def _route_pair(
     ledger: Path, *,
-    review: Callable[[Destination], BenchReview],
+    spec: tuple, review: Callable[[Destination], BenchReview | MarketReview],
     handoff: Callable[[Card, str], Receipt | None],
 ) -> tuple[Outcome, Outcome]:
     """Run the existing route in order. No second channel on an uncertain first."""
-    group = Destination.L_GROUP
-    owner = Destination.L_OWNER
+    group, owner, kind = spec
     blocked = (Outcome.BLOCKED, Outcome.BLOCKED)
     try:
         source = review(group)
-        if not isinstance(source, BenchReview) or source.approval.destination is not group:
+        if not isinstance(source, kind) or source.approval.destination is not group:
             return blocked
         match = _card_input(source)
         if match is None:
@@ -98,12 +97,13 @@ def route_lena(
     except Exception:
         return blocked
 
-    def checked(dest: Destination) -> BenchReview:
+    def checked(dest: Destination) -> BenchReview | MarketReview:
         candidate = review(dest)
-        if (not isinstance(candidate, BenchReview)
+        if (not isinstance(candidate, kind)
                 or candidate.approval.destination is not dest
-                or candidate.request != source.request
-                or candidate.specialist != source.specialist
+                or candidate.approval.request_key != source.approval.request_key
+                or candidate.approval.version_key != source.approval.version_key
+                or replace(candidate, approval=source.approval) != source
                 or _card_input(candidate) != match):
             raise ValueError("inconsistent destination snapshot")
         return candidate
@@ -121,10 +121,22 @@ def route_lena(
     return first, route(ledger, review=lambda: checked(owner), handoff=handoff)
 
 
-def lena_action(
+_L = (Destination.L_GROUP, Destination.L_OWNER, BenchReview)
+_N = (Destination.N_GROUP, Destination.N_OWNER, MarketReview)
+
+
+def route_lena(ledger: Path, *, review, handoff):
+    return _route_pair(ledger, spec=_L, review=review, handoff=handoff)
+
+
+def route_natasha(ledger: Path, *, review, handoff):
+    return _route_pair(ledger, spec=_N, review=review, handoff=handoff)
+
+
+def _action(
     ledger: Path, *,
     admitted: Callable[[], bool],
-    review: Callable[[Destination], BenchReview],
+    spec: tuple, review: Callable[[Destination], BenchReview | MarketReview],
     handoff: Callable[[Card, str], Receipt | None],
 ) -> Callable[[], tuple[int, int]]:
     """Bind on the trusted side. The scheduler supplies no payload or address.
@@ -140,7 +152,7 @@ def lena_action(
         if admitted() is not True:
             raise PermissionError("route inactive")
 
-    def snapshot(destination: Destination) -> BenchReview:
+    def snapshot(destination: Destination) -> BenchReview | MarketReview:
         require_admission()
         return review(destination)
 
@@ -150,7 +162,7 @@ def lena_action(
 
     def invoke() -> tuple[int, int]:
         try:
-            group, owner = route_lena(ledger, review=snapshot, handoff=transfer)
+            group, owner = _route_pair(ledger, spec=spec, review=snapshot, handoff=transfer)
             return codes[group], codes[owner]
         except Exception:
             # Unknown outcome. Never feed an exception or an automatic retry
@@ -158,3 +170,11 @@ def lena_action(
             return 3, 3
 
     return invoke
+
+
+def lena_action(ledger: Path, *, admitted, review, handoff):
+    return _action(ledger, spec=_L, admitted=admitted, review=review, handoff=handoff)
+
+
+def natasha_action(ledger: Path, *, admitted, review, handoff):
+    return _action(ledger, spec=_N, admitted=admitted, review=review, handoff=handoff)

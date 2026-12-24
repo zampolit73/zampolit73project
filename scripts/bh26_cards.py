@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 class Destination(Enum):
     N_GROUP = "N_GROUP"
+    N_OWNER = "N_OWNER"
     L_GROUP = "L_GROUP"
     L_OWNER = "L_OWNER"
 
@@ -114,7 +115,7 @@ def render(a: Approval, item: Match | Finding) -> Card | None:
         # Never include the discovery account in the deduplication key.
         identity = (key(a.request_key), key(a.version_key), dest.value)
         if isinstance(item, Finding):
-            if a.sender != "N" or dest is not Destination.N_GROUP:
+            if a.sender != "N" or dest not in (Destination.N_GROUP, Destination.N_OWNER):
                 return None
             if type(item.intermediary_count) is not int or item.intermediary_count < 2:
                 return None
@@ -124,6 +125,11 @@ def render(a: Approval, item: Match | Finding) -> Card | None:
             lines = ["Наташа · Конечный заказчик", f"{status} — {clean(item.company)}",
                      f"Посредников — {item.intermediary_count}", "Основания"]
             lines.extend("• " + clean(reason) for reason in item.evidence)
+            if dest is Destination.N_OWNER:
+                if a.separate_formats_approved is not True:
+                    return None
+                lines = [f"Наташа · {status}",
+                         f"Посредников — {item.intermediary_count}. Подробности в рабочей группе Наташи."]
         elif isinstance(item, Match):
             if a.sender != "L" or dest not in (Destination.L_OWNER, Destination.L_GROUP):
                 return None
@@ -157,3 +163,4 @@ def render(a: Approval, item: Match | Finding) -> Card | None:
         return Card(a.sender, dest, identity, text)
     except ValueError:
         return None
+

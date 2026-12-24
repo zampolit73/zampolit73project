@@ -13,6 +13,7 @@ from enum import Enum
 from hashlib import sha256
 from itertools import combinations
 import json
+import unicodedata
 
 from .bh26_cards import Finding, Match, key
 
@@ -47,6 +48,8 @@ def market(observations: tuple[Observation, ...],
     Conservative rule: matching reference or two distinct specific markers.
     Never claim a confirmed company solely from a publication similarity.
     """
+    def canonical(value):
+        return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
     labels = {"project": "Описание проекта", "product": "Продукт",
               "interview": "Этапы интервью", "project_reference": "Код проекта"}
     matches = {}
@@ -57,7 +60,7 @@ def market(observations: tuple[Observation, ...],
             continue
         if not left.intermediary.strip() or not right.intermediary.strip():
             continue
-        if left.intermediary.strip().casefold() == right.intermediary.strip().casefold():
+        if canonical(left.intermediary) == canonical(right.intermediary):
             continue
         for company in attributions:
             records = (left, right, company)
@@ -68,11 +71,11 @@ def market(observations: tuple[Observation, ...],
                 continue
             common = {k for k in labels if getattr(left, k).strip()
                       and getattr(left, k) == getattr(right, k) == getattr(company, k)}
-            if "project_reference" not in common and len(common) < 2:
+            if "project_reference" not in common and len({canonical(getattr(left, k)) for k in common}) < 2:
                 continue
             identity = (company.company, left.role)
             brokers, signals, confirmed = matches.setdefault(identity, (set(), set(), set()))
-            brokers.update(r.intermediary.strip().casefold() for r in (left, right))
+            brokers.update(canonical(r.intermediary) for r in (left, right))
             signals.update(common)
             confirmed.add(company.direct_confirmation is True)
     if len(matches) != 1:
@@ -181,3 +184,4 @@ def select(req: Request, person: Profile, now: datetime) -> Selection:
                  person.location, person.available.isoformat(), person.contact, person.resume,
                  "Ставку заказчика" if not rate else "")
     return Selection(Result.MATCH if rate else Result.ASK_RATE, points, card)
+

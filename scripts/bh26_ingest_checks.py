@@ -31,7 +31,7 @@ from decimal import Decimal
 terms=[('test','2000 ₽','','',target)]
 import os,stat
 from unittest.mock import patch
-names={'offline_review','quote','normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
+names={'offline_review','quote','normalized','floor_value','rate_check','review_terms','use_direct','label','tag','families','levels','shortlist','review_repeats','review_local','ensure','prepare','inbox_schema','peer_ref','allowed_refs','work_plan','save_input','accept_page','sync_work','work_batch','heads'}
 tree.body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
 assert {n.name for n in tree.body}==names
 techs={'python':'python'}
@@ -104,6 +104,26 @@ class Tests(TestCase):
         m.edit_date=datetime.datetime.fromtimestamp(lo+2,datetime.timezone.utc)
         with self.db:save_input(self.db,self.ref,m)
         self.assertEqual(self.count(),2)
+    def test_repeat_versions(self):
+        body='test repeated marker '*12
+        b=peer_ref(salt,-2)
+        def count():
+            review_local(self.db)
+            return self.db.execute("SELECT count(*) FROM work_inbox WHERE stage='multi_source'").fetchone()[0]
+        with self.db:
+            for i in (1,2):save_input(self.db,self.ref,Msg(i,lo,body=body))
+            save_input(self.db,b,Msg(3,lo-1,-2,body))
+        self.assertEqual(count(),0)
+        with self.db:
+            for i in (4,5):save_input(self.db,b,Msg(i,lo+1,-2,body))
+        self.assertEqual(count(),1)
+        with self.db:
+            for i in (4,5):
+                m=Msg(i,lo+1,-2,'withdrawn')
+                m.edit_date=m.date+datetime.timedelta(seconds=1)
+                save_input(self.db,b,m)
+        self.assertEqual(count(),0)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM work_inbox').fetchone()[0],7)
     def test_roles(self):
         global slot
         text='Нужен senior Python на аутстафф ' + 'test '*25

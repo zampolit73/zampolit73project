@@ -20,6 +20,9 @@ class CardChecks(unittest.TestCase):
         g=replace(f,intermediary="vendor2")
         proof=Attribution("test_company","project","product")
         assert market((f,f),(proof,)) is None
+        assert market((f,replace(g,intermediary="ＶＥＮＤＯＲ1 ")),(proof,)) is None
+        same=lambda item:replace(item,product=" PROJECT ")
+        assert market((same(f),same(g)),(same(proof),)) is None
         assert market((f,g),(replace(proof,project=""),)) is None
         assert market((f,g),(proof,replace(proof,company="other"))) is None
         assert market((f,g),(proof,)).confirmed is False
@@ -157,6 +160,50 @@ class CardChecks(unittest.TestCase):
             permits=iter([True,True,True,False])
             assert action(lambda:next(permits))()==(3,0)
             assert len(calls)==4
+
+    def test_natasha_two_destinations(self):
+        from scripts.bh26_flow import natasha_action, lena_action
+        from scripts.bh26_cards import Destination as D
+        with TemporaryDirectory() as folder:
+            p=Path(folder)/'journal'
+            p.touch(mode=0o600)
+            provision(p)
+            a=Approval('N',D.N_GROUP,'q','v','NEW',True,True,True,True,True,
+                       separate_formats_approved=True)
+            x=Observation('one','role','project','product',verified=True)
+            review=MarketReview(a,(x,replace(x,intermediary='two')),
+                                (Attribution('TEST_COMPANY','project','product'),))
+            calls=[]
+            def source(dest):
+                return replace(review,approval=replace(a,destination=dest))
+            def accept(card,token):
+                calls.append(card)
+                return Receipt(card.destination,token,True)
+            def run(transport=accept,read=source):
+                return natasha_action(p,admitted=lambda:True,review=read,handoff=transport)()
+            assert lena_action(p,admitted=lambda:True,review=source,handoff=accept)()==(0,0)
+            assert route(p,review=lambda:source(D.N_OWNER),handoff=accept)==Outcome.BLOCKED
+            assert not calls
+            assert run()==(1,1) and run()==(2,2)
+            assert [c.destination for c in calls]==[D.N_GROUP,D.N_OWNER]
+            assert all(c.sender=='N' for c in calls)
+            assert 'TEST_COMPANY' in calls[0].text and 'TEST_COMPANY' not in calls[1].text
+            assert 'Вероятный' in calls[1].text
+            a=replace(a,version_key='ambiguous')
+            assert run(lambda c,k:Receipt(D.L_GROUP,k,True))==(3,0)
+            assert run()==(3,0) and len(calls)==2
+            a=replace(a,version_key='partial')
+            assert run(lambda c,k:accept(c,k) if c.destination==D.N_GROUP else None)==(1,3)
+            assert run()==(2,3) and len(calls)==3
+            a=replace(a,version_key='changed')
+            def change(d):
+                return source(d) if d==D.N_GROUP else replace(source(d),approval=replace(a,destination=d,request_key='other'))
+            assert run(read=change)==(1,0)
+            assert run()==(2,1)
+            assert len(calls)==5
+            a=replace(a,version_key='unverified')
+            review=replace(review,observations=(x,x))
+            assert run()==(0,0) and len(calls)==5
 
     def test_idempotency_and_privacy(self):
         with TemporaryDirectory() as folder:

@@ -40,7 +40,8 @@ class Receipt:
 def _id(card: Card, *, group=False) -> str:
     parts = list(card.key)
     if group:
-        parts[2] = Destination.L_GROUP.value
+        parts[2] = {Destination.N_OWNER: Destination.N_GROUP.value,
+                    Destination.L_OWNER: Destination.L_GROUP.value}[card.destination]
     return hashlib.sha256(json.dumps(
         ["bh26-v1", *parts], separators=(",", ":")
     ).encode()).hexdigest()
@@ -77,10 +78,10 @@ def provision(empty_file: Path) -> None:
         ) WITHOUT ROWID""")
 
 
-def group_recorded(path: Path, approval: Approval, item: Match) -> bool:
+def group_recorded(path: Path, approval: Approval, item: Match | Finding) -> bool:
     """Check an existing confirmation without creating a claim or sending."""
     from dataclasses import replace
-    if approval.destination is not Destination.L_GROUP or approval.ledger_state != "SENT":
+    if approval.destination not in (Destination.N_GROUP, Destination.L_GROUP) or approval.ledger_state != "SENT":
         return False
     card = render(replace(approval, ledger_state="NEW"), item)
     if card is None:
@@ -110,7 +111,7 @@ def deliver_once(
             ).fetchone()
             if existing:
                 return Outcome.ALREADY_SENT if existing == ("SENT",) else Outcome.HOLD
-            if card.destination is Destination.L_OWNER:
+            if card.destination in (Destination.N_OWNER, Destination.L_OWNER):
                 # Same request, version and pair. A speculative owner notice
                 # would claim there is a card when publication is still unclear.
                 proof = db.execute(
