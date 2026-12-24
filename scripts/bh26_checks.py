@@ -128,6 +128,36 @@ class CardChecks(unittest.TestCase):
             assert route_lena(path,review=stale,handoff=transport)==(Outcome.ALREADY_SENT,Outcome.ALREADY_SENT)
             assert len(calls)==3
 
+            from scripts.bh26_flow import lena_action
+            calls.clear()
+            current=fresh("isolated")
+            def read_local(dest):
+                return replace(current,approval=replace(current.approval,destination=dest))
+            def action(guard,send=transport):
+                return lena_action(path,admitted=guard,review=read_local,handoff=send)
+            for x in (False,None,1,"yes"):
+                assert action(lambda:x)()==(0,0)
+            assert not calls
+            invoke=action(lambda:True)
+            with self.assertRaises(TypeError):invoke("untrusted")
+            assert invoke()==(1,1) and invoke()==(2,2)
+            assert len(calls)==2
+            current=fresh("revoked")
+            flag=[True]
+            def revoke(card,token):
+                flag[0]=False
+                return transport(card,token)
+            assert action(lambda:flag[0],revoke)()==(1,0)
+            assert invoke()==(2,1) and len(calls)==4
+            current=fresh("uncertain")
+            def fail(card,token):raise TimeoutError("private diagnostic")
+            assert action(lambda:True,fail)()==(3,0)
+            assert invoke()==(3,0) and len(calls)==4
+            current=fresh("final_guard")
+            permits=iter([True,True,True,False])
+            assert action(lambda:next(permits))()==(3,0)
+            assert len(calls)==4
+
     def test_idempotency_and_privacy(self):
         with TemporaryDirectory() as folder:
             p=Path(folder)/'out.sqlite'

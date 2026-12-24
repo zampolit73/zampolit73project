@@ -119,3 +119,42 @@ def route_lena(
     if first not in (Outcome.SENT, Outcome.ALREADY_SENT):
         return first, Outcome.BLOCKED
     return first, route(ledger, review=lambda: checked(owner), handoff=handoff)
+
+
+def lena_action(
+    ledger: Path, *,
+    admitted: Callable[[], bool],
+    review: Callable[[Destination], BenchReview],
+    handoff: Callable[[Card, str], Receipt | None],
+) -> Callable[[], tuple[int, int]]:
+    """Bind on the trusted side. The scheduler supplies no payload or address.
+
+    Admission must be checked locally against the live acceptance record,
+    exclusive sender ownership, current slot and authenticated channel.
+    No callbacks are selected by incoming data. Return only numeric outcomes.
+    """
+    codes = {Outcome.BLOCKED: 0, Outcome.SENT: 1, Outcome.ALREADY_SENT: 2,
+             Outcome.HOLD: 3}
+
+    def require_admission() -> None:
+        if admitted() is not True:
+            raise PermissionError("route inactive")
+
+    def snapshot(destination: Destination) -> BenchReview:
+        require_admission()
+        return review(destination)
+
+    def transfer(card: Card, token: str) -> Receipt | None:
+        require_admission()
+        return handoff(card, token)
+
+    def invoke() -> tuple[int, int]:
+        try:
+            group, owner = route_lena(ledger, review=snapshot, handoff=transfer)
+            return codes[group], codes[owner]
+        except Exception:
+            # Unknown outcome. Never feed an exception or an automatic retry
+            # to the scheduler. The authoritative ledger requires inspection.
+            return 3, 3
+
+    return invoke
