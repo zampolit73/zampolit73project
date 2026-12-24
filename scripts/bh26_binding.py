@@ -58,6 +58,10 @@ def _norm(s: str) -> str:
 
 
 def _document(url: str) -> str | None:
+    # The editor may append a local navigation target. Only the default
+    # document tab is equivalent to the canonical document URL.
+    if url.startswith("https://docs.google.com/document/d/"):
+        url = re.sub(r"(?<=/edit)\?tab=t\.0(?:#heading=h\.[a-z0-9]{1,48})?\Z", "", url)
     m = re.fullmatch(
         r"https://(?:docs\.google\.com/document|drive\.google\.com/file)/d/"
         r"([A-Za-z0-9_-]{10,})(?:/(?:edit|view|preview))?(?:\?usp=(?:sharing|drive_link))?",
@@ -138,3 +142,4 @@ def resolve(snapshot: Snapshot, profile: Profile, fields: tuple[str, ...],
             or not profile.rate.is_finite() or minimum != profile.rate):
         return None
     return replace(profile, resume=r.resume_url.split("?")[0])
+

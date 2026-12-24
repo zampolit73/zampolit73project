@@ -67,6 +67,16 @@ class CardChecks(unittest.TestCase):
             ss=Snapshot(now,(fields,other.fields),(other,row),(ident,),True,True,True)
             snapshot=BenchReview(a,r,p,ss,fields)
             assert resolve(ss,p,fields,now)==p
+            for fragment in ("?tab=t.0", "?tab=t.0#heading=h.123abc"):
+                linked=replace(row,resume_url=p.resume+fragment)
+                shown=replace(p,resume=linked.resume_url)
+                assert resolve(replace(ss,current=(linked,other)),shown,fields,now)==p
+                public=replace(linked,permission_types=frozenset({"user","anyone"}))
+                assert resolve(replace(ss,current=(public,other)),shown,fields,now) is None
+            for bad_link in ("?tab=t.0&next=x","?tab=t.1","?tab=t.0#heading=h.x/other",
+                             "?tab=t.0#heading=h.a\n","?tab=t.0#evil","?tab=t.0?tab=t.0"):
+                linked=replace(row,resume_url=p.resume+bad_link)
+                assert resolve(replace(ss,current=(linked,other)),p,fields,now) is None
             for invalid in (replace(ident,in_approved_dec23_pool=False),
                             replace(ident,exceptions_checked=False),
                             replace(ident,specific_minimum=Decimal(4),specific_basis="RUB/h"),
