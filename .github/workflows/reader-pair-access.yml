@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2+mMto5dkmf+3ITMzh/m
-          iLh5JeMZPLgpbpJeHILtMpnc/b8QOMT9sVIzgPEHBbyVCQbK5r5HSt19liypn6U9
-          P1g7CEJIs/D8CzCW83LqmTqY70P/okXc1rP2od6y0KP61Lijz+c9awn6dLIVakYh
-          Ljlh23THs4Q/b3k3KpAMHuaTmmHTnrSdbKJexEjkMhcYatmoVr9E/QKPkxwSaGzu
-          YUtUnim/QHUu2ssi0W0ib6ocLVspYUfb/mjf63/AcZ8MlycYn57AHTNn+n/MOl2l
-          4MBoZyFtO/wEFkldIHQmgAwBEBm1eT/WhJmUAmPxIeUy4FHH20osCeKNrntClDdx
-          XbYdeAqmo9wG8E3dlGTqRYZlnmvtFQAm5I3s/Y6g3FGpxcIKmHGdRv8wmEKOoeGH
-          W8w0HyBblWqN1qazkuKa+9Kp6vd0t9t0Cn6KIHuqiEePomZM1bBeQ8WiOPFIp3xG
-          rVLFbRpcptLCWLlNI99FZayrgvRTUBr7U/RZx5rVxZx1AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApAaiiuC5UEQZrbUEByFw
+          sQ2jmo/sQ1wB5R2zfC6uTVPqG9xoMWqrW+FpgrDLtSF/vmDJXpdoKxnHvJwN0k7P
+          8JVd5wTDbpJXnUNX8SeT8qmYO/SPYQDf5DT8qx/Gevei71PUPxXI8BMQfmzXkFB7
+          kjwS+Pf9nXWyjM5F1LO/ZmOqcoH4Mt5kQEw9tgwDVTroAjP07Nejc2Py1OFqsYXl
+          ZKNJBT6jC0fRLmTFX8vSvnULKI7T0CHFjs2Fk7TEMg9TD4zAJmQu9/+FoJ19TnW/
+          8dNdP0SEhwgvTnAbZ+ZZQrgjpgPBp8dww5kaChMEWdXtNxw0PFHaHbkumquhc0/X
+          Dgeo29gIoGGy7cH/y2vFR+9FIZeb4j7Zi2XFsjkizwYp4pplxqa5I/g5Pv/3e100
+          8DcoXbbGjTa933VgsDzBk+rEv2gOkI+ivIN5R/V+j8aHqvb4zWtq22PCwB9tQ5SN
+          wNFglYRewH1PH5ED8wXpAXkLoYhOpR83Pbo3FNIk9oK9AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,27 +95,16 @@ jobs:
               slot=last[0][0]
               record=json.loads(last[0][1])
               status.extend([r[0] for r in last])
+              if status[2] or summary()!=[1,1,1]:return [88]
               def metrics(k):
-                  a=record.get(k,[])
                   p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
                   db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                   db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
-                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
-                          delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
-                          vals.append([delays.get(0,-1),delays.get(1,-1)])
+                  if not db.execute("SELECT 1 FROM sqlite_master WHERE name='bridge_state'").fetchone():return []
+                  vals=db.execute("SELECT a.attempt,a.stage,a.ws,a.tcp,a.ws_error,a.bad,a.reason,a.code,a.up,a.down,a.handshake,coalesce(b.kind,0),coalesce(b.elapsed_ds,0) FROM bridge_state a LEFT JOIN work_breaks b USING(slot,attempt) WHERE a.slot=? ORDER BY a.attempt",(slot,)).fetchall()
                   db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
-              return [summary(),status,metrics('n'),metrics('l')]
+                  return vals
+              return [summary(),status,slot,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
