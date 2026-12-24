@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA5LgBTxeL77tnXECR0WH8
-          BPRPk1di88l/QVZdGwG/62HqQnbwPTqKvxmChjWKafxGl84S0AGPjLC7/ZSTnJVh
-          aMFAbSl1qbqEJb1lkAAeN2uK3B0lTN9VeKlC/Ogwsp9e3LdThT+G1jqTOEzkn/1f
-          8FQ8Fc/aoN57HtOS+d8SiktIImcFZd/SCJUxSXc7JiImpkzNl21z8m7OIjkoE6kU
-          b8oItWDQJjLfMSnX3R+f6zfRvzc4Pj8xvOIB6np8Aqa9BDH7M/1Sk6nRuuUVJfEa
-          fmYv5M7xDkOp3c86j6An9gvVaHIKaUhzLTXzFnSLBcwDC6RhxKiiz6uJO7n2uP2S
-          qzlyNlRaqkq87xpkPtQUMp3OKcZr+Lwbc6Enktn4+SvZEy40KUT9bOI93O300AKo
-          bDT1OcKUA7iDeSoMeL7p7BAQjGXGu179r2fhlNiA5OHURa+sShuCmHpDq5yDz4D+
-          rSDURBNFzy/NelQ/aKZMVc7eQewv4mSDRI58xh+LIbc5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvLJ3XOgMU6H6Zxp7Cgua
+          bwp/lYgPC/UnFRN1RtQHA5xHnx9e0/PlrgvovDWcZvDBUR4/R1P+SEf/m84hDZg/
+          EoiYvDPD8Q7pbhhGWPsJiBsppiyVQQiN6g+OWpRfk9AELH4+KQlStAyMLb8NMlly
+          yG9z/wPiaZoFPuDm+av7VHnwpqcvIrQiIre+WpYiZPNoVoXwe66BTCIcPPA3/19M
+          lTEm+hCgga04DUrM/0Cqt0dGlY9ZKPZCytFmDs6LEZpd6EaGwurAp9bVuJPcS5QH
+          FfEL4x73vM+u4gz9HMBrDPeaT21I+HPAgJGB9NbKJkCK76fto79ARNOqmmz+vSBB
+          CzdvVl1kuVdsPQ6X+pyqDl+7iDkVidN5IB9YBjBpBF8AAmRm0eur15jppTXMNIfr
+          rPjiwF6Wo0baTC0E5VW7KC7KkTpG7779tMkl/nQQvltuyLXug2hagSdvGmvjopVH
+          dVy3Efn25sVPL4nSC5bUBtc4nfmyPRQg4CnDkT5fTg+7AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -79,9 +79,8 @@ jobs:
               if active('bh26-intake.service') or any(active('bh26-reader-'+x+'.service') for x in 'nl') or summary()!=[1,1,1]:return [98]
               if not 300<time.time()-slot<835:return [89]
               tmp=Path('/run/bh26-audience-2412')
-              tmp.mkdir(mode=0o700)
               key=tmp/'ephemeral'
-              subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',key],check=True,capture_output=True)
+              assert not key.is_symlink() and key.stat().st_uid==0 and not key.stat().st_mode&0o077
               pub=subprocess.check_output(['openssl','pkey','-in',key,'-pubout','-outform','DER'])
               assert len(pub)==294
               import sys
