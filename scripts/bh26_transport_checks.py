@@ -13,6 +13,9 @@ from .bh26_delivery import _id, provision, deliver_once, Outcome
 from .bh26_transport import bind, Check, Pins
 
 
+from .bh26_audience import Audience, Live, baseline
+
+
 class Flood(Exception):
     seconds = 123
 
@@ -26,11 +29,12 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                           send_message=AsyncMock(side_effect=lambda peer, text, **kw:
                               Obj(out=True, id=5, sender_id=11, peer_id=peer, message=text)))
         self.verify = AsyncMock(side_effect=lambda card, token:
-            Check(self.pins, True, True, True, monotonic()+60, token))
+            Check(self.pins, True, Live(-31 if card.sender=='N' else -32,
+                (11,22), 2, True, True, True), True, monotonic()+60, token))
 
     def bound(self, role):
         return bind(client=self.client, loop=asyncio.get_running_loop(),
-                    pins=self.pins, role=role, verify=self.verify, peer_id=int,
+                    pins=self.pins, role=role, approved=Audience(-31 if role=="N" else -32,33,frozenset((11,22))), verify=self.verify, peer_id=int,
                     flood_error=Flood, pause=lambda *p: self.pauses.append(p))
 
     async def run_card(self, dest, role):
@@ -57,7 +61,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_revoked(self):
         good = self.verify.side_effect
-        for changes in (dict(exclusive=False), dict(audience_verified=False),
+        for changes in (dict(exclusive=False), 
                         dict(admitted=False), dict(valid_until=0), dict(claim='old'),
                         dict(pins=replace(self.pins, owner=44))):
             self.verify.side_effect = lambda c,t: replace(good(c,t), **changes)
@@ -93,6 +97,28 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                     Finding('Example',2,('test',)),review=lambda:approval,handoff=self.bound('N'))
                 self.assertIs(outcome, Outcome.HOLD)
             self.client.send_message.assert_awaited_once()
+
+    async def test_audience_change(self):
+        good = self.verify.side_effect
+        for changes in (dict(complete=False),dict(private=False),dict(can_post_as_self=False),
+                        dict(group=-32),dict(members=(11,99)),dict(members=(11,11)),
+                        dict(reported=3),dict(members=(11,)),dict(members=(11,22,33))):
+            def changed(card,token):
+                check = good(card,token)
+                return replace(check,audience=replace(check.audience,**changes))
+            self.verify.side_effect = changed
+            self.assertIsNone(await self.run_card(D.N_GROUP,'N'))
+            self.assertIsNone(await self.run_card(D.N_OWNER,'N'))
+        self.client.send_message.assert_not_awaited()
+
+    def test_baseline(self):
+        rows = [['role','kind','peer_id','basis','as_of_utc']]
+        for k,v in [('GROUP','-31'),('OWNER','33'),('MEMBER','11')]:
+            rows.append(['N', k,v,'CONFIG','2025-01-01T00:00:00Z'])
+        self.assertEqual(baseline(rows,'N'),Audience(-31,33,frozenset([11])))
+        for bad in (rows[:-1],rows+[rows[-1]],rows+[['N','MEMBER','=12','CONFIG',rows[-1][-1]]]):
+            with self.assertRaises(ValueError):
+                baseline(bad,'N')
 
     async def test_flood(self):
         self.client.send_message.side_effect = Flood()

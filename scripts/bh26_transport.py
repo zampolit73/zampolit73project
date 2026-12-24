@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from time import monotonic
 
 from .bh26_cards import Destination
+from .bh26_audience import Audience, Live
 from .bh26_delivery import Receipt, _id
 
 
@@ -40,18 +41,18 @@ class Check:
     # Supplied by the trusted local authority, never by message content.
     pins: Pins
     exclusive: bool
-    audience_verified: bool
+    audience: Live
     admitted: bool
     valid_until: float  # monotonic deadline of the current claim
     claim: str
 
-    def accepts(self, token):
-        return (self.exclusive is True and self.audience_verified is True
+    def accepts(self, token, approved, role):
+        return (self.exclusive is True and self.audience.matches(approved, self.pins, role)
                 and self.admitted is True and self.claim == token
                 and monotonic() < self.valid_until < float('inf'))
 
 
-def bind(*, client, loop, pins, role, verify, peer_id, flood_error, pause):
+def bind(*, client, loop, pins, role, approved: Audience, verify, peer_id, flood_error, pause):
     """verify(card,token) freshly checks claim, audience, pause and sole ownership.
     pause(role,seconds) durably blocks this account before another operation.
     Supply Telethon utils.get_peer_id and FloodWaitError from the pinned runtime.
@@ -64,7 +65,7 @@ def bind(*, client, loop, pins, role, verify, peer_id, flood_error, pause):
                     or card.key[2] != card.destination.value or card.preview is not False):
                 return None
             check = await verify(card, token)
-            if check.pins != pins or not check.accepts(token):
+            if check.pins != pins or not check.accepts(token, approved, role):
                 return None
             user = await client.get_me()
             if not user or user.bot or user.id != account:
@@ -73,8 +74,8 @@ def bind(*, client, loop, pins, role, verify, peer_id, flood_error, pause):
             if peer_id(peer) != target:
                 return None
             current = await verify(card, token)
-            if (current.pins != pins or not current.accepts(token)
-                    or not check.accepts(token) or monotonic() >= deadline):
+            if (current.pins != pins or not current.accepts(token, approved, role)
+                    or not check.accepts(token, approved, role) or monotonic() >= deadline):
                 return None
             sent = await client.send_message(peer, card.text, parse_mode=None,
                                              link_preview=False)
