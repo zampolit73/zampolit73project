@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 from .bh26_cards import Approval, Card, Destination as D, Finding
 from .bh26_delivery import _id, provision, deliver_once, Outcome
-from .bh26_transport import bind, Check, Pins
+from .bh26_transport import bind, Check, Pins, owner_from_group
 
 
 from .bh26_audience import Audience, Live, baseline
@@ -30,7 +30,7 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                               Obj(out=True, id=5, sender_id=11, peer_id=peer, message=text)))
         self.verify = AsyncMock(side_effect=lambda card, token:
             Check(self.pins, True, Live(-31 if card.sender=='N' else -32,
-                (11,22), 2, True, True, True), True, monotonic()+60, token))
+                (11,22), 2, True, True, True), True, monotonic()+60, token, owner_peer=33))
 
     def bound(self, role):
         return bind(client=self.client, loop=asyncio.get_running_loop(),
@@ -51,6 +51,32 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(receipt.destination, dest)
             self.client.send_message.assert_awaited_with(
                 target, 'test **plain**', parse_mode=None, link_preview=False)
+
+    async def test_owner_resolution(self):
+        self.assertIsNotNone(await self.run_card(D.N_OWNER,'N'))
+        good=self.verify.side_effect
+        for target in (None,44):
+            self.verify.side_effect=lambda c,t:replace(good(c,t),owner_peer=target)
+            self.assertIsNone(await self.run_card(D.N_OWNER,'N'))
+        self.client.get_input_entity.assert_not_awaited()
+        self.assertEqual(self.client.send_message.await_count,1)
+
+    def test_member_metadata(self):
+        types=Obj(ChatFull=Obj,ChatParticipants=Obj,User=Obj,InputPeerUser=Obj)
+        allowed=Audience(-31,33,frozenset((11,33)))
+        member=Obj(id=33,access_hash=123,bot=False,min=False,deleted=False)
+        people=Obj(chat_id=31,participants=[Obj(user_id=11),Obj(user_id=33)])
+        response=Obj(full_chat=Obj(id=31,participants=people),users=[member])
+        def lookup():
+            return owner_from_group(response,self.pins,allowed,'N',types,
+                                    lambda u: Obj(user_id=u.id,access_hash=u.access_hash))
+        self.assertEqual(lookup().user_id,33)
+        for name in ('min','deleted','bot'):
+            setattr(member,name,True)
+            self.assertIsNone(lookup())
+            setattr(member,name,False)
+        people.participants.append(Obj(user_id=77))
+        self.assertIsNone(lookup())
 
     async def test_wrong_route(self):
         self.assertIsNone(await self.run_card(D.L_GROUP, 'N'))

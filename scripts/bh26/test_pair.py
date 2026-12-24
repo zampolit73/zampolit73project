@@ -52,9 +52,11 @@ class Pair(IsolatedAsyncioTestCase):
             return BenchReview(a,req,person,Snapshot(now,(fields,),(row,),(ident,),True,True,True),fields)
         async def verify(card, token):
             return Check(self.pins,exclusive,Live(group,(user,33),2,True,True,True),
-                         True,monotonic()+20,token)
+                         True,monotonic()+20,token,owner_peer=33)
         async def get_me():return Box(id=user,bot=False)
-        async def peer(v):return v
+        async def peer(v):
+            self.assertLess(v,0)
+            return v
         async def send(target, text, **options):
             self.sent.append((user,target,text))
             if target==self.fail:raise TimeoutError

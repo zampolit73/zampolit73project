@@ -5,7 +5,7 @@ the reader. The account event loop owns the already authenticated client.
 No session creation, dialog search, fallback recipients or automatic retry.
 """
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 
 from .bh26_cards import Destination
@@ -45,11 +45,41 @@ class Check:
     admitted: bool
     valid_until: float  # monotonic deadline of the current claim
     claim: str
+    # Never persist the owner access hash. A fresh, non-minimal User from
+    # the authenticated working group's metadata is the only source.
+    owner_peer: object = field(default=None, repr=False, compare=False)
 
     def accepts(self, token, approved, role):
         return (self.exclusive is True and self.audience.matches(approved, self.pins, role)
                 and self.admitted is True and self.claim == token
                 and monotonic() < self.valid_until < float('inf'))
+
+
+def owner_from_group(reply, pins, approved, role, types, input_peer):
+    """Resolve the owner on the current account without a private dialog lookup."""
+    expected = pins.route(Destination.N_GROUP if role == 'N' else Destination.L_GROUP)[2]
+    if role not in ('N', 'L') or approved.group != expected or pins.owner != approved.owner:
+        return None
+    info = reply.full_chat
+    if not isinstance(info, types.ChatFull) or info.id != -expected:
+        return None
+    members = info.participants
+    if not isinstance(members, types.ChatParticipants) or members.chat_id != info.id:
+        return None
+    ids = tuple(p.user_id for p in members.participants)
+    if len(ids) != len(approved.members) or frozenset(ids) != approved.members or pins.owner not in ids:
+        return None
+    users = [u for u in reply.users if isinstance(u, types.User) and u.id == pins.owner]
+    if len(users) != 1:
+        return None
+    user = users[0]
+    if user.bot or user.deleted or user.min or not user.access_hash:
+        return None
+    peer = input_peer(user)
+    if (not isinstance(peer, types.InputPeerUser) or peer.user_id != pins.owner
+            or peer.access_hash != user.access_hash):
+        return None
+    return peer
 
 
 def bind(*, client, loop, pins, role, approved: Audience, verify, peer_id, flood_error, pause):
@@ -70,13 +100,18 @@ def bind(*, client, loop, pins, role, approved: Audience, verify, peer_id, flood
             user = await client.get_me()
             if not user or user.bot or user.id != account:
                 return None
-            peer = await client.get_input_entity(target)
-            if peer_id(peer) != target:
+            personal = card.destination in (Destination.N_OWNER, Destination.L_OWNER)
+            peer = check.owner_peer if personal else await client.get_input_entity(target)
+            if peer is None or peer_id(peer) != target:
                 return None
             current = await verify(card, token)
             if (current.pins != pins or not current.accepts(token, approved, role)
                     or not check.accepts(token, approved, role) or monotonic() >= deadline):
                 return None
+            if personal:
+                if current.owner_peer is None or peer_id(current.owner_peer) != target:
+                    return None
+                peer = current.owner_peer
             sent = await client.send_message(peer, card.text, parse_mode=None,
                                              link_preview=False)
             if (sent.out is True and type(sent.id) is int and sent.id > 0
@@ -135,7 +170,7 @@ async def dispatch_pair(*, ledger, role, client, pins, approved, admitted,
         if stopped.is_set() or token != _id(card):
             raise PermissionError("inactive claim")
         snapshot = await verify(card, token)
-        if not await asyncio.to_thread(reserved, token) or stopped.is_set():
+        if not await asyncio.to_thread(reserved, token) or not await asyncio.to_thread(active) or stopped.is_set():
             raise PermissionError("lost claim")
         return snapshot
 
