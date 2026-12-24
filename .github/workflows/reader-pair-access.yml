@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqodoft8mn9p6/RIikSf5
-          EnpTIVmBHTPuUAeNXmIyr6WjiMutzgYTPRkrImiuYu+HLcRIcOkfl4GgWMLT2mQO
-          L/JkDFF+eeHjcAxYAanACwnso4RDq4Es0y1OkPJIQ+R3N4flok51wAntwIKKgZuM
-          jObPMxaHTbX7pjFrBwxQRzPe3krVrlsZlM0y9nhOCSVHI8O1CGM3HTHBplc5AUBh
-          LOsOupyu2G17sCOkqiv2Ki/irXGHVoFdJ49KmdZ25REmhrzaORQ/QqlxXzA+oZnA
-          9f1B4AHaZwry1caknfcCe8YHJMgcKPAtQSwbG6VHtKPRBBEsuP30+h/duHKZFyCB
-          mR6tAWvlvdGAJqyyTKaSecE0SWjG8KlNSHSI9PposeMtE2CdDpIhP3HcQ79WC/5R
-          9peb3fmBKZzsTshoAlRsNT5tUTCwX6Gink0HHMskWME3e6NnDF1JI6+NYb7qyfFC
-          8UJPpwFPQWJjIUYcs9iU1ShSIT2Ra0z/ORhnNMrdZ8aXAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA9XeZMJ0lsmxbiU2iT2aI
+          xvjJJRkaNNfSxk9ZpS58KFzKmzEwCfJ1+wWztdNpAf4qykrPz6jnAbdfjB2C81xz
+          SpfVdUP0iFhYeXefy4U+IGJjQMKtZrD1M3QDQaocoDBfrXT1kPzGDmkfqM3ke+pX
+          DIgNKtEdXcDjRu9uQXlpPoS/wVL1GsBmVMK7yCA4nWseZeBiMRmK23L3RXL6wtM2
+          9nmF8Sy4zFnKDAFItxfHJ52fRwi/vpDUeFAEOcOZXuPLACeHhEPk0IJvwjMi7IB1
+          lDCvnFVS5lIz/klXiuHrgLTlf94m288UqQqIxm3DMxR064xRFcmlonxx7izdI0QQ
+          aQH3go1xP1Kr9DwtyBorRW7gn0dhaJCl8xlsayuOsjuBXDR4cBUZqO6Nn5FNaHBS
+          svI8Dn1A9BET/yyW2Chx63kS75SxmYUR9Ug+XnDHU15Xp79FjzTNmwXaHZLZhtno
+          icpEV1Dj8q3IjyN1+pWFY6jPTQqFZDxtZEXPolnpWJ8BAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -195,6 +195,19 @@ jobs:
                           leads.add(value)
                       if re.search(r'(?:код проекта|id проекта|идентификатор проекта|project id|project code)\s*:',value):ids.add(value)
                   printout=[slot,end,a,proof[:7],floor,len(rows),len(set(r[0] for r in rows)),sum(r[3]<a for r in rows),len(texts),counts,periods,len(leads),sum(len(texts[x])>1 for x in leads),len(ids),facts,qualified]
+                  duplicate={x for x in texts if len(x)>=100 and len(texts[x])>1}
+                  def numbers(values):
+                      return [len(values),sum(len(texts[x]) for x in values),len(set().union(*(texts[x] for x in values)))]
+                  def labels(values):
+                      return [sum(bool(re.search(p,x)) for x in values) for p in
+                          [r'(?:посредник|интегратор|компания-посредник|посредник проекта)\s*:',r'(?:конечный заказчик|конечный клиент|end client)\s*:',r'(?:заказчик|клиент|компания)\s*:',r'(?:проект|продукт)\s*:']]
+                  repeat=duplicate & leads
+                  stripped=collections.defaultdict(set)
+                  for x in leads:
+                      flat=re.sub(r'https?://\S+|@[\w_]+|[\w.+-]+@[\w.-]+',' ',x)
+                      flat=' '.join(re.findall(r'[а-яa-z0-9+#]+',flat))
+                      if len(flat)>=120:stripped[flat]|=texts[x]
+                  printout.extend([numbers(leads),numbers(repeat),sorted(len(texts[x]) for x in repeat),labels(leads),labels(duplicate),sum(len(refs)>1 for refs in stripped.values()),sum(len(x)>=100 for x in texts),len([1 for x in texts if len(texts[x])>1])])
                   assert not db.total_changes
                   return printout
           try:print(json.dumps(main(),separators=(',',':')))
