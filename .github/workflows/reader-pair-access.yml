@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoBh9eFmg6jy7HMvSEpxv
-          b2TOgR/MFaA16dpRKUin8tDcQsJVLm2MP+L2hto2vLubqULAzR5pqB4j4d6sn0qs
-          mhVTvxE6dtIKJjwMyS0UhhyJz5RatcEjDoIKPhYv36cbPeSXRBNjr+ihrlbGbb7F
-          vxScJ9zhMH3oW5aW7q2+uankTGMz54WqhIbCJb6LNATITxZssLRt1p+y8O6p9uEm
-          V6O5zXCt0Erx7qY5P3K6pL7BRPAnZAIJ+txENLKxhzQhSQ9bYSTWyAGo/vnCaHRr
-          25zlivsXsns/6XkPMZ1nkVeBaMOCGw/+fLqwNt+2579t7gt8rTkCXTPkW0MNTDRX
-          tWvOeIcuOtl2lIaIYtAptjrzkgNxYWsFMeX0HbB/ouuTaNzm6ZNmrbOz+kgDWWRG
-          0KBwO6KdMN8T/KXidwpOdGbTwDZOeN2c8qQzhe1HfBErXfxCI+Rhtjws9MglwX7z
-          s/XFwagpQ/Wg69SGygmaLUoMAli/KiWjrYOLKydZWRPNAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2G5YjZjpuhLcSu6p7Oo9
+          gARsSD7AlzD4nZZhOn/kRxYlMDcVfT5vmDYqQBxm6irA0E7pLHgwaKxrKnsL4VHO
+          cyWfpbNSb2io4M1SOzi2GPvvUTlCnSD4qBYqflEETPt8ApdBhM3bRXrt5mNc/Rk0
+          mbKmtt1lhrSRmT5J0A23fzOzIz7ETkptG5eW5UUFW4amF17VehrjKdkZ4dQ8RWD6
+          1+IdTphFL8k67Y8bPQXbxj9etuA+2PAOOHF+ltGBD4dmgVKHsuNiITEyuzxyn7b2
+          Gzjnyosluu1hAYUyyQXmDmrE6CWQlOPcYIs351A/GYO2aZ3Qud5YjEiEEsWQDVf0
+          n2vSC1eoaE6v18rNgG9l7qDdWSExWjDKZ+SJfrLdJOgKq9P/7oGRxRNxsJ5PUfPl
+          R7tskJcEL7kVexKpQKP4hju5rYiR/yngfafk3pmMp54b/HSPOrseN3PjxVBss/Nj
+          OP6uub3HsSr//qoXaNzVUubVnit8HoKwZnbqa/5gwYwbAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -164,13 +164,16 @@ jobs:
                       sealed=lastproof[1:2]+lastproof[10:11] if len(lastproof)==11 else [0,0]
                       receipts=db.execute("SELECT count(*),coalesce(sum(state='SENT'),0) FROM delivery_log_v1").fetchone() if 'delivery_log_v1' in tables else (-1,-1)
                       errors=db.execute("SELECT count(*) FROM delivery_errors").fetchone()[0] if 'delivery_errors' in tables else 0
+                      if k=='n' and 'clue_stats' in tables:
+                          errors+=db.execute("SELECT coalesce(sum(fault),0) FROM clue_stats WHERE slot>=?",(slot-2700,)).fetchone()[0]
                       pending=db.execute("SELECT count(*) FROM work_pending").fetchone()[0]
                       return [a[0],a[13],a[22],*proof[2:8],*sealed,pending,*receipts,errors]
                   finally:db.close()
-              def replay(start):
+              def replay():
                   import ast,re,unicodedata,collections,itertools
                   from contextlib import closing
-                  end=min(start+86400,int(time.time()))
+                  start=1798056000
+                  end=min(1798142400,int(time.time()))
                   src=Path('/opt/bh26-collector/read3.py').read_bytes()
                   assert hashlib.sha256(src).hexdigest()=='3f3fdeb5d169224faa7e0973de46502d396be2b7b61f95b9de3eaf62a8f11e52'
                   names={'label','market_fields','valid_project_code','corroborated','attributed','review_repeats','clue','align'}
@@ -178,7 +181,6 @@ jobs:
                   assert len(defs)==len(names)
                   ns={'target':end,'tag':lambda s:hashlib.sha256(s.encode()).hexdigest(),'re':re,'unicodedata':unicodedata}
                   exec(compile(ast.Module(defs,[]),'dry','exec'),ns)
-                  exec('def clue(text):\n    if not isinstance(text,str) or not 90<=len(text)<=16000:return\n    s=label(text)\n    if re.search(r\'закрыт|стоп|приостанов|неактуал|отбой|отменен|на паузе|ищу работу|предлагаем специалистов|наши специалисты\',s):return\n    if not re.search(r\'ищем|требу(?:ется|ются)|ваканси|нуж(?:ен|на|ны)|запрос|hiring|looking for|потребность|на проект|позиция\',s):return\n    tech=set(re.findall(r\'(?<![\\w])(?:java|python|go|golang|php|kotlin|scala|typescript|javascript|react|angular|vue|node\\.?js|c#|\\.net|c\\+\\+|swift|flutter|android|ios|1[сc]|devops|sre|qa|aqa|аналитик|dwh|etl|sql|postgresql|postgres|kafka|clickhouse|redis|mongodb|oracle|hadoop|spark|airflow|kubernetes|k8s|docker|spring|hibernate|fastapi|django|flask|grpc|graphql|rest|soap|gitlab|linux|ansible|terraform|selenium|playwright)(?!\\w)\',s))\n    tech={dict(golang=\'go\',postgres=\'postgresql\',k8s=\'kubernetes\',nodejs=\'node.js\').get(t,t) for t in tech}\n    if not tech:return\n    if not re.search(r\'аутстаф|outstaff|почасов|субподряд|b2b|t\\s*&\\s*m|₽/ч|руб./час|ставк|рейт|грейд|задачи|требования\',s):return\n    f=attributed(text) or {}\n    named={}\n    clean=[]\n    for raw in unicodedata.normalize(\'NFKC\',text).splitlines():\n        line=label(raw).strip(\' •*-—\')\n        hit=re.fullmatch(r\'(конечный заказчик|конечный клиент|end client|посредник|интегратор|компания-посредник|посредник проекта)\\s*(?:[:—–-]|\\bэто\\b)\\s*(.+)\',line)\n        if hit:\n            k=\'customer\' if hit[1] in (\'конечный заказчик\',\'конечный клиент\',\'end client\') else \'broker\'\n            val=hit[2].strip()\n            if k in named:return\n            named[k]=val\n            if k==\'customer\' and val in (\'скрыт\',\'не указан\',\'nda\',\'конфиденциально\',\'под nda\'):continue\n            if not re.fullmatch(r\'[а-яa-z0-9 «»".-]{3,80}\',val) or not re.search(r\'[а-яa-z]\',val) or re.search(r\'\\d{6,}|неизвест|скрыт|конфиденц|\\bnda\\b\',val):return\n            if val in (\'банк\',\'крупный банк\',\'финтех\',\'ритейл\',\'телеком\',\'заказчик\',\'посредник\',\'интегратор\',\'клиент\',\'нет\',\'неизвестно\'):return\n            f.setdefault(k,raw.strip()[len(raw.strip())-len(val):] if label(raw.strip()[-len(val):])==val else val)\n            continue\n        if re.search(r\'контакт|телеграм|telegram|резюме|подписыв|отклик|писать|присыла|обращаться|рекрутер|зарплат|ставк|рейт|заказчик|клиент\\s*:\',line):continue\n        clean.append(re.sub(r\'https?://\\S+|@[\\w.]+|[\\w.-]+@[\\w.-]+|\\+?\\d[\\d ()-]{8,}\\d\',\' \',line))\n    # Accept clearly attributed quoted names in prose, not brand mentions\n    # in skill lists, recruiter signatures, role labels or previous employers.\n    prose=re.findall(r\'(?i)\\b(?:для конечного (?:заказчика|клиента)|конечный (?:заказчик|клиент)(?: проекта)?\\s*(?:—|-|это)|end client is)\\s+[«"]([А-ЯЁA-Zа-яёa-z0-9 .-]{3,65})[»"]\',text)\n    if prose:\n        if len({label(v) for v in prose})!=1 or re.search(r\'(?i)\\b(?:не для|пример|ранее|предыдущ|прошл|бывш|под nda)\',text):return\n        if (\'customer\' in named and label(prose[0])!=named[\'customer\']) or label(prose[0]) in (\'банк\',\'компания\',\'крупный банк\',\'финтех\',\'ритейл\',\'nda\',\'страховая компания\'):return\n        if not re.search(\'[А-ЯЁA-Za-zа-яё]\',prose[0]) or re.search(r\'\\d{7,}\',prose[0]):return\n        f.setdefault(\'customer\',prose[0])\n    if f.get(\'broker\') and label(f[\'broker\'])==label(f.get(\'customer\',\'\')):return\n    tokens=re.findall(r\'[a-zа-я][a-zа-я0-9+#.]{2,}\', \' \'.join(clean))[:450]\n    if len(tokens)<8:return\n    words=[w.strip(\'.\') for w in tokens if w not in tech and len(w)>3 and w not in {\'работы\',\'опыт\',\'опыта\',\'знание\',\'умение\',\'требования\',\'задачи\',\'проект\',\'обязательно\',\'обязанности\',\'работа\',\'формат\',\'удаленно\',\'срок\',\'грейд\',\'middle\',\'senior\',\'junior\',\'условия\',\'команда\',\'разработка\',\'участие\',\'нужен\',\'ищем\',\'навыки\',\'плюсом\',\'будет\',\'стек\',\'разработчик\',\'технологий\',\'понимание\',\'лет\',\'более\',\'хорошее\',\'работать\'}]\n    phrases=set(zip(words,words[1:],words[2:]))\n    grade=set(re.findall(r\'\\b(?:junior|middle|senior|lead|мидл|сеньор|джун|лид)\\b\',s))\n    prices=set(re.findall(r\'(?<!\\d)([1-9]\\d{2,4})\\s*(?:руб\\.?|₽|rub)\\s*(?:/|в )\\s*(?:ч|h)\',s))\n    return f,tech,grade,prices,phrases,tag(\'plain/\'+s)\n\ndef align(records):\n    # Exact copies form one lead, never two independent witnesses.\n    from collections import defaultdict,Counter\n    groups=defaultdict(set)\n    bykey={}\n    data=[]\n    for ref,mid,ver,body in records:\n        c=clue(body)\n        if not c:continue\n        groups[c[-1]].add(ref)\n        if (ref,c[-1]) in bykey:continue\n        bykey[ref,c[-1]]=True\n        data.append(((ref,mid,ver),c,market_fields(body)))\n    stats=[len(groups),sum(len(v)>1 for v in groups.values()),0,0,0,0,0]\n    if len(data)>1500:return [],stats[:-1]+[1]\n    freq=Counter(ph for _,c,_ in data for ph in c[4])\n    idx=defaultdict(list)\n    links=defaultdict(set)\n    for i,(key,c,_) in enumerate(data):\n        f,t,g,p,phr,fp=c\n        overlap=Counter()\n        for ph in sorted(phr):\n            if freq[ph]>12:continue\n            overlap.update(idx[ph])\n            idx[ph].append(i)\n        for j,hits in overlap.items():\n            k,(b,u,h,q,other,token),_=data[j]\n            if key[0]==k[0] or token==fp or hits<2:continue\n            if not t&u or g and h and g.isdisjoint(h):continue\n            if any(x in f and x in b and label(f[x])!=label(b[x]) for x in (\'project\',\'product\',\'code\')):continue\n            shared=phr&other\n            unique={word for ph in shared if freq[ph]<=12 for word in ph}\n            if len(unique)<7 or len(shared)*2<min(len(phr),len(other)):continue\n            stack=len(t&u)>=3 and len(t&u)*2>=len(t|u)\n            money=len(p)==len(q)==1 and p==q\n            if not (stack or money and len(t&u)>=2 or len(unique)>=13 and len(t&u)>=2):continue\n            links[i].add(j);links[j].add(i)\n    seen=set()\n    additions=[]\n    for root in sorted(links):\n        if root in seen:continue\n        comp=set()\n        todo=[root]\n        while todo:\n            i=todo.pop()\n            if i in comp:continue\n            comp.add(i)\n            todo.extend(links[i]-comp)\n        seen.update(comp)\n        stats[2]+=1\n        customers={label(data[i][1][0][\'customer\']) for i in comp if data[i][1][0].get(\'customer\')}\n        if len(customers)>1:\n            stats[3]+=1\n            continue\n        if not customers:continue\n        customer=next(iter(customers))\n        if any(label(data[i][1][0].get(\'broker\',\'\'))==customer for i in comp):continue\n        stats[4]+=1\n        # For outbound evidence require a single, directly linked pair with\n        # distinct attributed brokers and no clash with an existing project key.\n        if len(comp)!=2:continue\n        rows=[data[i] for i in sorted(comp)]\n        brokers={label(c[0].get(\'broker\',\'\')) for _,c,_ in rows}\n        if \'\' in brokers or len(brokers)!=2 or any(fact for _,_,fact in rows):continue\n        if any(len(c[4])<5 for _,c,_ in rows):continue\n        if all(c[0].get(\'customer\') for _,c,_ in rows) and rows[0][1][4]==rows[1][1][4]:continue\n        anchor=next(c for _,c,_ in rows if c[0].get(\'customer\'))\n        mark=tag(\'project-clues-v1/\'+customer+\'/\'+repr(sorted(anchor[4])))\n        for key,c,_ in rows:\n            f=c[0]\n            additions.append((*key,mark,tag(\'broker/\'+label(f[\'broker\'])),tag(\'customer/\'+customer) if f.get(\'customer\') else None))\n        stats[5]+=1\n    return additions,stats\n',ns)
                   path=Path('/var/lib/private/bh26-reader-n/bh26-window-v1.sqlite')
                   assert not path.is_symlink() and path.stat().st_nlink==1
                   with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db,closing(sqlite3.connect(':memory:')) as temp:
@@ -199,7 +201,6 @@ jobs:
                            AND i.ref IN (SELECT ref FROM progress WHERE ts=1797976800)""",(start,end,end,end)).fetchall()
                       assert len(rows)<=5000
                       temp.executemany('INSERT INTO work_inbox VALUES(?,?,?,?,?,?)',rows)
-                      exec('def review_repeats(db):\n    # A repost is only a lead. Ignore expired and superseded versions.\n    rows=db.execute("""SELECT i.ref,i.mid,i.version,i.body FROM work_inbox i\n        WHERE i.stamp>=? AND i.stamp<? AND i.stage IN (\'review\',\'multi_source\')\n        AND NOT EXISTS (SELECT 1 FROM work_inbox j WHERE j.ref=i.ref AND j.mid=i.mid AND j.version>i.version)\n        ORDER BY i.stamp,i.ref,i.mid LIMIT 5001""",(target-14*86400,target))\n    seen=set()\n    primary=set()\n    signals=[]\n    facts=[]\n    for idx,(ref,mid,version,body) in enumerate(rows):\n        if idx>=5000:\n            # Suppress ambiguous results when a complete rebuild cannot be guaranteed.\n            facts.clear()\n            signals.clear()\n            seen.clear()\n            break\n        if \':\' in body or \'：\' in body:\n            facts_row=market_fields(body)\n            if facts_row:facts.append((ref,mid,version,*facts_row))\n        if len(body)<100:continue\n        fp=tag(\'market/\'+label(body))\n        if (fp,ref) in seen:continue\n        if fp in primary:signals.append((ref,mid,version))\n        primary.add(fp)\n        seen.add((fp,ref))\n    with db:\n        db.execute("""CREATE TABLE IF NOT EXISTS market_evidence(\n            ref BLOB,mid INTEGER,version INTEGER,markers TEXT,broker TEXT,customer TEXT,\n            PRIMARY KEY(ref,mid,version))""")\n        db.execute(\'DELETE FROM market_evidence\')\n        db.executemany(\'INSERT INTO market_evidence VALUES(?,?,?,?,?,?)\',facts)\n        db.execute("""CREATE VIEW IF NOT EXISTS market_review AS\n            SELECT markers FROM market_evidence GROUP BY markers\n            HAVING COUNT(DISTINCT broker)>=2 AND COUNT(DISTINCT customer)=1 AND COUNT(DISTINCT ref)>=2""")\n        db.execute("DELETE FROM work_repeat")\n        db.executemany("INSERT INTO work_repeat VALUES(?,?)",seen)\n        db.execute("UPDATE work_inbox SET stage=\'review\' WHERE stage=\'multi_source\'")\n        db.executemany("UPDATE work_inbox SET stage=\'multi_source\' WHERE ref=? AND mid=? AND version=?",signals)\n\n',ns)
                       ns['review_repeats'](temp)
                       qualified=temp.execute('SELECT count(*) FROM market_review').fetchone()[0]
                       facts=temp.execute('SELECT count(*),count(distinct broker),count(customer) FROM market_evidence').fetchone()
@@ -236,23 +237,15 @@ jobs:
                           prior=coverage(db,'n',cursor)
                           if len(prior)!=11 or not prior[9] or prior[1]!=cursor or prior[0]>=cursor:break
                           cursor=prior[0]
-                      extra,stats=ns['align']([item[:3]+(item[4],) for item in rows])
-                      history=db.execute('''SELECT i.ref,i.mid,i.version,i.body FROM work_inbox i
-                              WHERE i.stamp>=? AND i.stamp<? AND i.version<? AND NOT EXISTS
-                              (SELECT 1 FROM work_inbox j WHERE j.ref=i.ref AND j.mid=i.mid AND j.version>i.version AND j.version<?)
-                              AND i.ref IN (SELECT ref FROM progress WHERE ts=1797976800) LIMIT 5001''',(end-1209600,start,end,end)).fetchall()
-                      current=[item[:3]+(item[4],) for item in rows]
-                      earlier=[item for item in history if ns['clue'](item[3]) and ns['clue'](item[3])[0].get('customer')]
-                      anchored=0
-                      for item in current:
-                          if not ns['clue'](item[3]):continue
-                          if any(ns['align']([item,old])[1][4] for old in earlier[:250]):anchored+=1
-                      stats.extend([len(history),len(earlier),anchored])
-                      return [end,a,int(0<cursor<=start),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,stats]
-              return [slot,replay(1798056000),replay(1798142400)]
-          try:print(json.dumps(main(),separators=(',',':')))
-          except Exception as e:
-              import traceback
-              print(json.dumps([97,traceback.extract_tb(e.__traceback__)[-1].lineno,type(e).__name__]))
+                      return [int(0<cursor<=start and a>=1798142400),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,int(0<cursor<=start)]
+              try:day=replay() if slot<1798401600 else []
+              except Exception:day=[-1]
+              return [summary(),status[:6],ledger,metrics('n'),metrics('l'),day]
+          print(json.dumps(main(),separators=(',',':')))
+          
+          
           PYTHON
           echo
+
+
+
