@@ -84,3 +84,21 @@ for start in range(25,106,12):
 assert ask(db,[]) and not ready(db)
 assert run(db) and ready(db)
 db.close()
+
+tree=ast.parse(src)
+tree.body=[t for t in tree.body if isinstance(t,ast.FunctionDef) and t.name=='resume_forum']
+exec(compile(tree,'reader','exec'))
+db=setup()
+db.execute('CREATE TABLE forum_inflight(stop,ref,amount,PRIMARY KEY(stop,ref))')
+db.execute('INSERT INTO forum_inflight VALUES(1,?,24)',(ref,))
+for stop,attempt,phase,n in [(1,0,7,1),(1,1,7,3),(1,1,8,1),(2,1,7,1)]:
+    interrupted_forum=[ref]
+    attempted_forums={ref}
+    assert resume_forum(db,stop,attempt,phase,n,3) is None
+    assert ref in attempted_forums
+interrupted_forum=[ref]
+assert resume_forum(db,1,1,7,1,3)==ref
+assert ref not in attempted_forums
+assert forum_limit(db,1,ref,'l',1,True,False,False,False)==12
+assert resume_forum(db,1,1,7,2,3) is None
+db.close()
