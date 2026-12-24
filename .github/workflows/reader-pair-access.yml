@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApyQON9NyRtDuEtTC6X4v
-          IM1zqvL6ggVHA5TSWCtGNF0KjWTz+/jSA5tTXEnPERThdFU5eUMuA4mRwosEbe1W
-          Ce8PgQ4wMpP+YGqTlTMHa6fPvRizhVaS+vPr7CpOxDHKRaRXvmaZHmJGlqEDLbvR
-          i2lhCZ2xLXXeiBbrclBEJDS/FpkhoBCkRbxAhEnF8pA/3byrj1q69NVHW0BnKmHd
-          BErZlM1GQz+38twevXgdYFp92uCSblNMWvXcbDu0hJ3LAr/UvgihtiBNBDf+JJCi
-          8wS1NcNNjm3eUBIsj0qgGc4rK+AbK6pAFdIMi52m3E65KSYWtPTA3kVwALxmS3m8
-          ZnaDqLlZEMWwjj9l6BiVn+C0iAVtDJZZYlFCfgVbfetJqVGQmWGyuGNZH0cdSpcj
-          xrAtW3ubPsdJXoDxGSBX+ckAI3t344pvYynFJLJDKmHdqjWO8bKovSBxIsAXuV1m
-          rO2fbaX1EsB0ycljjsDlmp6+SCxFIQuHF1IdzIEIncMzAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtahD30nLfWOBmXgctP/T
+          EBeP2OyTZSIwxFvcdGpmUG/Hzv9lJmdXWm3Sta2g71AGTjtTMPmw0nyc07ICOijB
+          670IYPf7CIID9wn4NQU1MkKzCdkwbJd2dh1wUvN/khn96n4FmbNAgAuLZMS1ynCh
+          HOB5R9+0RWk8TzPZ/OR7NXur1wJmtuo0glv0G3Bb7OTZgHy7siTX7x92zKXp14/P
+          cjl+dXdxq64KrQuLC1W0fr5OtLw/9liWcLLDeQHVy/Ild3OCKnOZF7w7f7gzS7w6
+          hyLLYKt6WOICEKBan0R0sJEEGF+Uplz4iZVW2aybJtxN/O/QiRoztCH9Oc36D7++
+          QAz8ZoTXnvk5iNI0VRrFSEKtQ07Cxa65xFGm0ctBwOHPngzK/cWZqoutUN/oTsnC
+          89QW0Ao7Zcd3XlzNgxUeGR8rzkjvWjYPEYoiIcMUIYuFwF3Y35RRSZJRKo3wWXqS
+          395jkCnwbtbgBSFUjNE0Ped3o7BP3FzHmuihcCnA9mZLAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -89,33 +89,25 @@ jobs:
                       except Exception:pass
               status.append(code)
               con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
+              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 16').fetchall()
               con.close()
               if not last or not last[0][1]:return [summary(),status,96]
               slot=last[0][0]
               record=json.loads(last[0][1])
-              status.extend([r[0] for r in last])
               def metrics(k):
-                  a=record.get(k,[])
+                  rows=[json.loads(data).get(k,[]) for ts,data in last if data]
+                  rows=[a for a in rows if len(a)==28]
                   p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
                   db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                   db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
-                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
-                          delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
-                          vals.append([delays.get(0,-1),delays.get(1,-1)])
+                  breaks=list(db.execute("SELECT attempt,stage,elapsed_ds,kind FROM work_breaks WHERE slot>=? AND slot<=?",(last[-1][0],slot)))
                   db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
-              return [summary(),status,metrics('n'),metrics('l')]
+                  return [len(rows),sum(a[0]==1 for a in rows),sum(a[13]==0 for a in rows),sum(a[13]==1 for a in rows),
+                          sum(a[16]>=100000 for a in rows),sum(a[16]//10000%10==6 for a in rows),sum(a[16]//10000%10==6 and a[13]==0 for a in rows),
+                          len(breaks),sum(b[3]==1 for b in breaks),sum(b[1]==4 for b in breaks),
+                          sum(b[1]==4 and b[0]==1 for b in breaks),sum(b[1]==4 and b[2]<=40 for b in breaks),
+                          [a[13]*10+a[0] for a in rows]]
+              return [summary(),status,last[-1][0],slot,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
