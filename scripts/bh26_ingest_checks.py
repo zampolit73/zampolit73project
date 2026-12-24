@@ -288,6 +288,24 @@ class Tests(TestCase):
         self.accept([Msg(8,lo)])
         self.assertIsNone(self.db.execute("SELECT 1 FROM work_pending").fetchone())
         self.assertEqual(self.db.execute('SELECT resumed FROM work_recovery').fetchone()[0],1)
+    def test_lena_retry_after_cooldown(self):
+        global slot,status,started,F
+        slot='l'
+        status=[0]*28
+        started=time.monotonic()
+        F=Box(messages=Box(GetHistoryRequest=lambda **kw:kw))
+        with self.db:
+            self.db.execute('UPDATE work_peer SET last=?,off=100 WHERE ref=?',(target-1800,self.ref))
+            self.db.execute('INSERT INTO work_pending VALUES(?,?,100,3)',(self.ref,target-3000))
+        seen=[]
+        async def link(req):
+            seen.append((req['offset_id'],req['limit']))
+            return Box(messages=[])
+        try:
+            with patch('asyncio.sleep',return_value=None):asyncio.run(sync_work(self.db,link,self.plan,2))
+            self.assertEqual(seen,[(100,4),(0,12)])
+            self.assertEqual(self.db.execute('SELECT count(*) FROM work_pending').fetchone()[0],0)
+        finally:slot='n'
     def test_pending_rollback(self):
         with self.db:
             self.db.execute("INSERT INTO work_pending VALUES(?,?,2,2)",(self.ref,target-900))

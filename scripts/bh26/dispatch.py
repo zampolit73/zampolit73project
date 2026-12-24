@@ -23,7 +23,7 @@ def main():
     if not eligible(time.time(),slot):return [88]
     if summary()!=[1,1,1] or not 60<time.time()-slot<670:return [99]+summary()
     import hashlib
-    for name,digest in [('read3.py','ae0ff991b7a7a25c62a0fee016fa1ddd419b94c14758612e3ce9c5644a164239'),('gate.py','0b2977e1260ccfef32f0a7a227aa53ae92f54375ab3194f2c42a6d81adfd4e64'),('selection3.py','16045ed2826ee2a5fbc6df80da0c6f749d0883100d4d5bc9453e8a2424b29203')]:
+    for name,digest in [('read3.py','11426ae12418a2836fadd02bf94b97ff2cda03fd80c9902e10acf3ae791d6128'),('gate.py','0b2977e1260ccfef32f0a7a227aa53ae92f54375ab3194f2c42a6d81adfd4e64'),('selection3.py','16045ed2826ee2a5fbc6df80da0c6f749d0883100d4d5bc9453e8a2424b29203')]:
         p=Path('/opt/bh26-collector')/name
         if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
     record=query()
