@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAukvVCHaKq/gC5BR6SKV0
-          5ku0pYq91bCb25DNiC66LC3yf4phdv7ODaJbCUB42JwPrLAp/mVHrzaj6XbEDZz4
-          kHKIrxz/T7RVQ8Dvth1iUrqo+1ave8Nz8u530BAL3t+PQU81lDjy455m+z60uAkK
-          mBn0dU85nqCUDkxtye6ep5l9+hERi4Qkj8QD6UmHruLik0ELVnx+hFVQE+2TUS/b
-          cZssWaVaJ150D1IrYxOtNx1pPJ5ClfnWQEfkYq32BrvhHd2LuzNx+fcd2EeJ+sjV
-          R//HQeCOkxBCzug5Mp4j+usJervBlWTleYDzCLvd8EeYwi0vsue1VXJgajrq1VLD
-          u1cGDmUyFHkE0RXBZhTih6Dp+MuIJO4LO5ulAryuq6GMUm+tlislqDRGbq0d2hlK
-          YByjkyq+dgm155GD+gh+coG1jbVIzxeIbv70Ldsa9qL0+c5BLFX7Gtimtg3yhjtn
-          QBR90NAaIq+pqAYktcOXgWRhcX5qPWHrrE0AClhaPTY9AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4txX6lS9ER8JznI4KIGi
+          6+KYILre3j3n/AyNrhO1sL7P2clrwrUbFhE+0oyr9hDshU24xtF4LsOEfq2wxk9O
+          jxlhs4RKarA9NNDkv3yUzlpItfUgx83hDgufJ8Jgwa7ZC5xVDpd70Iyg8yJSNgjK
+          8Z/nWsjFSCQQcrSy4MofoTxfVE63LFflSujUJM/3wCkWn/3VL62EfMeGyfPu8zlF
+          UtJNpHpUVTP7EjsPpso3l/ux8tFoXC6gvzy44QVxsj7Y/AuuxdijSSyEvFRaONYT
+          Oy8tB2U2W24KFNHmP/igARb3YodUeO7dUrXv8op4c3mhVVPoqIW5oRQaijpA5Nxr
+          w1DEqQqy3VOMIAd3lEvEw2z2eLK2WtJq6iU2/RhK7wZYUoMon+cZlRhwbLBfbg8n
+          /ht5B68u9ky4atBU4dQV5V241uXvI3wse9dYL/AaTixVfNar0TKqqM5udOPuq6/I
+          SdlYK4VBLgIe6fnryA0e+9n6aqif+mf3pwu5h8M92CLFAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,24 +76,46 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='bd029382061458d7cde096e33b6d63c6012e25839d00d2869860e84f7701fdda':return [95]
-              if active('bh26-intake.service') or any(active('bh26-reader-'+x+'.service') for x in 'nl') or summary()!=[1,1,1]:return [98]
-              if not 300<time.time()-slot<835:return [89]
-              tmp=Path('/run/bh26-audience-2412')
-              key=tmp/'ephemeral'
-              for p in (tmp,key):assert not p.is_symlink() and p.stat().st_uid==0 and not p.stat().st_mode&0o077
-              try:
-                  import base64
-                  data=base64.b64decode('DH9UWiTAN/Yo+Svmve0akg09ddK5wJ6WUQw1XSlUMhXJcZiB9Fy/Up2wzNmMi80LpqWCEaEPW7WNlWQjP2amGnYTL6vRKQW6ebFOhWy9MLeoDIfvcSrDDQ4P1mEZM/Yjs7YMvMCSKZkxfEhW+Rg/S3pDsQ/1iBY3FWfthPNSamP8Ub05YPpEyC18gbMtI5ThxHfxCF0plSUUl3vCaMFhOR1a18X0L/4dc2FgJWEqvGviZ9QB3pVvdFXsw/IQZ6S+NNv6YsXO2cma2WWnN+pze0rI4XS4kjvQlvrT2Ln20j3YXU8bR7AASiwAazuAkA3+7iHEc1zxQs2ZPvcbmsHY8A==')
-                  ident=subprocess.check_output(['openssl','pkeyutl','-decrypt','-inkey',key,'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=data).decode()
-                  src=Path('/opt/bh26-collector/selection3.py').read_bytes()
-                  assert hashlib.sha256(src).hexdigest()=='16045ed2826ee2a5fbc6df80da0c6f749d0883100d4d5bc9453e8a2424b29203'
-                  ns={'ident':ident}
-                  exec(src.decode().split('    ident=path.read_text()')[0]+'    assert re.fullmatch(\'[A-Za-z0-9_-]{35,70}\',ident)\n    url=\'https://sheets.googleapis.com/v4/spreadsheets/\'+ident+\'/values/Routes!A1:E1000?valueRenderOption=FORMULA\'\n    req=urllib.request.Request(url,headers={\'Authorization\':\'Bearer \'+access})\n    with urllib.request.urlopen(req,timeout=10) as r: rows=json.load(r)[\'values\']\n    if rows[0]!=[\'role\',\'kind\',\'peer_id\',\'basis\',\'as_of_utc\']:return [92]\n    if not all(len(row)==5 and row[0] in (\'N\',\'L\') and row[1] in (\'GROUP\',\'OWNER\',\'MEMBER\',\'GROUP_WEB\') and row[3]==\'CONFIG\' and re.fullmatch(\'-?[1-9][0-9]{0,18}\',row[2]) and (row[1]==\'GROUP_WEB\' or row[2].startswith(\'-\')==(row[1]==\'GROUP\')) and row[4].endswith(\'Z\') for row in rows[1:]):return [93]\n    counts=[sum(r[:2]==[role,kind] for r in rows[1:]) for role in (\'N\',\'L\') for kind in (\'GROUP\',\'OWNER\',\'MEMBER\',\'GROUP_WEB\')]\n    if counts != [0,1,8,1,0,1,5,1]:return [94]\n    import sqlite3,contextlib\n    result=[1]+counts\n    for role in (\'N\',\'L\'):\n        group=int(next(r[2] for r in rows if r[:2]==[role,\'GROUP_WEB\']))\n        if not -1000000000000<group<0:return [95]\n        dbpath=Path(\'/var/lib/private/bh26-reader-\'+role.lower())/\'bh26-window-v1.sqlite\'\n        assert not dbpath.is_symlink() and dbpath.is_file() and not dbpath.stat().st_mode&0o077\n        with contextlib.closing(sqlite3.connect(dbpath.as_uri()+\'?mode=ro\',uri=True,timeout=1)) as db:\n            db.execute(\'PRAGMA trusted_schema=OFF\')\n            db.execute(\'PRAGMA query_only=ON\')\n            assert db.execute("SELECT type FROM sqlite_master WHERE name=\'work_peer\'").fetchone()==(\'table\',)\n            hits=set(row[0] for row in db.execute(\'SELECT did FROM work_peer WHERE did IN (?,?)\',(group,group-1000000000000)))\n            result.extend([int(group in hits),int(group-1000000000000 in hits)])\n    if result[9:]!=[1,0,1,0]:return [96]\n    pack={}\n    for role in (\'N\',\'L\'):\n        vals=lambda kind:[int(r[2]) for r in rows[1:] if r[:2]==[role,kind]]\n        group=vals(\'GROUP_WEB\')[0]\n        members=vals(\'MEMBER\')\n        if len(set(members))!=len(members):return [91]\n        pack[role.lower()]=[group,vals(\'OWNER\')[0],members]\n    if pack[\'n\'][1]!=pack[\'l\'][1] or pack[\'n\'][0]==pack[\'l\'][0]:return [90]\n    dst=Path(\'/run/bh26-audience-check.json\')\n    with dst.open(\'x\') as out:\n        json.dump(pack,out)\n        out.flush()\n        os.fsync(out.fileno())\n    return result\n',ns)
-                  return ns['check']()
-              except Exception:return [97]
-              finally:
-                  key.unlink()
-                  tmp.rmdir()
+              def prop(u,k):
+                  return subprocess.run(['systemctl','show','--value','-p',k,'bh26-intake.'+u],capture_output=True,timeout=6).stdout.strip()
+              status=[active('bh26-intake.timer'),int(prop('timer','UnitFileState')==b'enabled'),active('bh26-intake.service'),int(prop('service','Result')==b'success')]
+              outcome=subprocess.run(['journalctl','--quiet','--no-pager','-o','cat','-u','bh26-intake.service','-n','12'],capture_output=True,timeout=8)
+              code=-1
+              for line in outcome.stdout.splitlines():
+                  if line.startswith(b'{"slot":'):
+                      try:
+                          item=json.loads(line)
+                          if type(item['code'])==int and 0<=item['code']<=99 and item['slot']<=time.time():code=item['code']
+                      except Exception:pass
+              status.append(code)
+              con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
+              con.close()
+              if not last or not last[0][1]:return [summary(),status,96]
+              slot=last[0][0]
+              record=json.loads(last[0][1])
+              status.extend([r[0] for r in last])
+              def metrics(k):
+                  a=record.get(k,[])
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  db.execute('PRAGMA trusted_schema=OFF')
+                  vals=[]
+                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
+                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
+                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
+                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
+                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
+                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
+                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
+                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
+                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
+                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
+                          delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
+                          vals.append([delays.get(0,-1),delays.get(1,-1)])
+                  db.close()
+                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
+              return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
           
