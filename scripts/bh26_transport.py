@@ -104,3 +104,50 @@ def bind(*, client, loop, pins, role, approved: Audience, verify, peer_id, flood
             # Even cancellation may follow acceptance. Keep the durable HOLD.
             return None
     return handoff
+
+
+async def dispatch_pair(*, ledger, role, client, pins, approved, admitted,
+                        review, verify, peer_id, flood_error, pause):
+    """One reviewed pair on an existing account loop. No background work.
+
+    The host must hold exclusive delivery ownership until return. A cancellation
+    revokes pending work and joins the ledger worker before releasing ownership.
+    """
+    from threading import Event
+    from contextlib import closing
+    from .bh26_delivery import _connect
+    from .bh26_flow import natasha_action, lena_action
+
+    if role not in ('N', 'L'):
+        return 0, 0
+    stopped = Event()
+
+    def active():
+        return not stopped.is_set() and admitted() is True
+
+    def reserved(token):
+        with closing(_connect(ledger)) as db:
+            return db.execute(
+                "SELECT state,confirmed_utc FROM bh26_delivery WHERE id=?", (token,)
+            ).fetchone() == ('HOLD', None)
+
+    async def guarded(card, token):
+        if stopped.is_set() or token != _id(card):
+            raise PermissionError("inactive claim")
+        snapshot = await verify(card, token)
+        if not await asyncio.to_thread(reserved, token) or stopped.is_set():
+            raise PermissionError("lost claim")
+        return snapshot
+
+    handoff = bind(client=client, loop=asyncio.get_running_loop(), pins=pins,
+                   role=role, approved=approved, verify=guarded, peer_id=peer_id,
+                   flood_error=flood_error, pause=pause)
+    action = natasha_action if role == 'N' else lena_action
+    worker = asyncio.create_task(asyncio.to_thread(
+        action(ledger, admitted=active, review=review, handoff=handoff)))
+    try:
+        return await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        stopped.set()
+        await asyncio.shield(worker)
+        raise
