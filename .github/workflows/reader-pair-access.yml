@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp2XYm10nHMTsxBz7zT4n
-          4AqKFTUNJ1U7biOvkVMlPD+osYeqNRcPSXcRzOcWvkScu6PHu2hmC9Sc+5Zv4TQP
-          PIX0grIUw/npP9I38oIefy3H+fIstt0mm59IRay0ARKC0GPea6QrTfuGjQQQQ5UV
-          zW0CjiQYi7XfW5a/8PWRxmnfxrq2XK3p8J5xXkK4yF2+N1N95dcTzzupklDQUk+i
-          Hdgx4BeAocTjH88jnatP2CAqUpgOrfReb/TKQ/YbOjLXHD7cp++znhfQ2yrIZX+f
-          T093NRllLdHbuIZPf6Ts5CfFSY4Sl1UBfU6+oggIyJYjIAW4I5nOR/IgpJLvaYe2
-          RTpjicDnSPiNpu8luxqaoCj5G3M72oU+wFahK4QCaftx1kz0FVSGEnN+BBIZvnWQ
-          rjTTBcU36DdRxLW1tHZkyEhoS+D3Y5W/qu4QwXx0i5mrym1tdw7DpTfyswKIRh0G
-          WMIwYKg+8rIYKOSTdevfvtPzDTF//GB9x/Sjpe3Ihet3AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzwKMx7xOENxV0ieIWoR5
+          131unz92/m9A9HehLw7yOnYNV8ymyFFdJpPoK2+pR/mqIajbcZ/0IcsD4SIvmUQn
+          LeYIFIGkwOt323Q0+dFnUfGTmWUt9WQnURDOAEDOZV066eKkUgRqwZr/uKFdJVZg
+          zSm/kVakQpyHa5gRXY3YPBAFrWxAwtoacI8qPTOkDCJx7SimwTq64CVq+9MBdRqm
+          mZcJK6TfYKa9OAWxoyn22vaPtThGYAIYuG0YZ/tt2ec3316XnNHWqUrT0LEk5WlI
+          Tbsabstzfoy0MkHIxF5RMa4FAKMv0VNWIzgQlwgJ90BlyRONtHdv8pUTJZrSTL8o
+          NkY6Y4EXlAsvPNBJp1DXy6Uc3XU9ICJKq/biVcN4WpW5R3SbX4Y2Sn2tssP1dqcG
+          +5T8ClQNZfwBFvF3kGtx7YfAQiwgeYEG32V153Yjgh+AloEgsRA7DoGfFMmyBbaK
+          5xgVGkXv9Mr4zTA7vElTCL0LeP3dpyuiiS9WmgTLnZDfAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -113,11 +113,8 @@ jobs:
                       if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
                           delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
                           vals.append([delays.get(0,-1),delays.get(1,-1)])
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='audience_audit'").fetchone():
-                      vals.append(db.execute("SELECT slot,result FROM audience_audit ORDER BY slot DESC LIMIT 1").fetchone())
-                  else:vals.append(None)
                   db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals[-1:]]
+                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
               return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
