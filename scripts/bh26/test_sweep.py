@@ -41,3 +41,29 @@ assert run(db)
 db.execute('INSERT INTO topic_history VALUES(1,?,?)',(ref,b'unknown'))
 assert not run(db) and not ready(db)
 print('sweep tests ok')
+
+# A large list cannot close on a reported count alone. Resume after process loss.
+db=setup()
+assert ask(db,range(1,49)) and ask(db,range(49,97))
+saved=sqlite3.connect(':memory:')
+db.commit()
+db.backup(saved)
+db.close()
+assert ask(saved,range(97,106)) and ask(saved,[]) and not ready(saved)
+assert run(saved) and ready(saved)
+saved.close()
+
+# The in-process bridge is allowed to retain numeric classifications only.
+tree=ast.parse(src)
+tree.body=[t for t in tree.body if isinstance(t,ast.ClassDef) and t.name=='BridgeCounters']
+exec(compile(tree,'reader','exec'))
+for reason,num in [('upstream: ws_close',2),('upstream: tcp_reset',3),
+                   ('client: dummy',8),('normal',1),('upstream: unknown',7)]:
+    meter=BridgeCounters()
+    meter.info('synthetic WS session closed (%s)',object(),object(),reason,'size',4,'size',0,5)
+    meter.debug('WS OP_CLOSE from upstream: code=%s reason=%r',1001,object())
+    meter.warning('WS connect failed',object())
+    assert (meter.reason,meter.close,meter.up,meter.down,meter.connect)==(num,1001,1,0,2)
+    assert all(type(v) is int for v in vars(meter).values())
+    meter.debug('WS OP_CLOSE from upstream: code=%s reason=%r',4023,object())
+    assert meter.close==999
