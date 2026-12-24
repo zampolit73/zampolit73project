@@ -134,6 +134,20 @@ class Tests(TestCase):
             save_input(self.db,self.ref,Msg(4,lo,-1,body.replace('Omega','Other')+'Gamma'))
             review_local(self.db)
             self.assertEqual(self.db.execute('SELECT count(*) FROM market_review').fetchone()[0],0)
+    def test_offline_batch(self):
+        global slot
+        slot='l'
+        try:
+            with self.db:
+                self.db.execute('CREATE TABLE local_review(stop INTEGER,digest TEXT PRIMARY KEY)')
+                for i in range(1,602):
+                    save_input(self.db,self.ref,Msg(i,lo,body='irrelevant'))
+            review_local(self.db)
+            self.assertEqual(self.db.execute("SELECT count(*) FROM work_inbox WHERE stage='pending'").fetchone()[0],1)
+            review_local(self.db)
+            self.assertEqual(self.db.execute("SELECT count(*) FROM work_inbox WHERE stage='pending'").fetchone()[0],0)
+            self.assertEqual(self.count(),601)
+        finally:slot='n'
     def test_refresh(self):
         global slot
         slot='l'
