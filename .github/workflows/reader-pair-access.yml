@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtD8Zq53HjV0V0SNdYmB8
-          09MipfNzjpBK7DJm47VsVAgGdYLq+UTZFRulRANqvKSDhyTCA7FMqVJuVgYGawRR
-          0e9pr5je2v5mOzTrkiAyLLU+v8zMkBRjgESb+UiKtDFON79mcsoumedrJHDP4NeL
-          AAJdUSxuFeX1e4So0pzmBKNCHK77+SjZzkMVPvar8EH8vX8yPDjwWFEB0jMils4D
-          WzfNxIsG0GynQU/RdBVH069l708bPm6jC8A3RGtn+Sqnb6efVqRhaX0H/No+MDms
-          3E+Hs8dgt7WGL2hEaX/yZ8pI2pMpUZC+TBYsRQn6Rdz2yySYqIvBF34QgKU7PPaV
-          vmUNpWuVW7YQTxSiCaJeOrHGEv0C4FQv6SaKYNuUHYYzCvqrTm+XZtwi7VrRyYRs
-          GoZ+/41XG1N9DWrLOdC0GOHyLFwyXfNGsOuA6tS9NnumPYQmvzLR0CxQzTgC2ZZE
-          ort2C62FI6T5Oje0d9xd8ckodnEf7UHRAuzd2H0J4UNBAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAw67FgtF8KjVuA4sJB63m
+          XyfyZat0UTuCInskm/ffJd00uxrQ/6U6n1EU3weQ09bKgOBXi+w+KpTkAcr0qT3f
+          0UrZRwq5YYh655cfbUJ75knQb2wlI7FBIAOBYO93lRFPRNIiIYqtOAiVbW8ffkyx
+          W/FRgecJ6ybqzD91aEPiLXFnTRrr4qL/wCTQFzuk6GYDnYoBxpnETPPnmaGFvKrx
+          ftK3jtkKTvS1jNMFuozYNlC6ynzgU3DOtNC7zcY7DA95a7nJicvE9WitksD2reTn
+          8q2lVZxFQI9Y/nr+p+7DcPGIXbhZT6/L/uRuxKlkCOjZFNXpkPcOOzEUkFrhkdqg
+          Apsuh3bZdlgKgXwA0hlDjJZjneQ4KlhPPGDTLG19ih923JiyuKqMiym8fajyFJDU
+          o0kZzE5APwuEa5HZeb9f30EPaK9S8Mbn0GdQHPDaWs+srkaEpQV4lkBfHVWe00ki
+          8qRHiWTH7AmGKH4/m0k/PbYZQDnrd/Y95izPsIhjk8hjAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -169,11 +169,10 @@ jobs:
                       pending=db.execute("SELECT count(*) FROM work_pending").fetchone()[0]
                       return [a[0],a[13],a[22],*proof[2:8],*sealed,pending,*receipts,errors]
                   finally:db.close()
-              def replay():
+              def replay(start,finish):
                   import ast,re,unicodedata,collections,itertools
                   from contextlib import closing
-                  start=1798056000
-                  end=min(1798142400,int(time.time()))
+                  end=min(finish,int(time.time()))
                   src=Path('/opt/bh26-collector/read3.py').read_bytes()
                   assert hashlib.sha256(src).hexdigest()=='3f3fdeb5d169224faa7e0973de46502d396be2b7b61f95b9de3eaf62a8f11e52'
                   names={'label','market_fields','valid_project_code','corroborated','attributed','review_repeats','clue','align'}
@@ -237,10 +236,12 @@ jobs:
                           prior=coverage(db,'n',cursor)
                           if len(prior)!=11 or not prior[9] or prior[1]!=cursor or prior[0]>=cursor:break
                           cursor=prior[0]
-                      return [int(0<cursor<=start and a>=1798142400),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,int(0<cursor<=start)]
-              try:day=replay() if slot<1798401600 else []
+                      return [int(0<cursor<=start and a>=finish),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,int(0<cursor<=start)]
+              try:day=replay(1798056000,1798142400) if slot<1798401600 else []
               except Exception:day=[-1]
-              return [summary(),status[:6],ledger,metrics('n'),metrics('l'),day]
+              try:today=replay(1798142400,1798143623) if slot<1798401600 else []
+              except Exception:today=[-1]
+              return [summary(),status[:6],ledger,metrics('n'),metrics('l'),day,today]
           print(json.dumps(main(),separators=(',',':')))
           
           
