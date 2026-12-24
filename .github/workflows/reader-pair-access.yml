@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1Q2VBI985IxczCJCa/Ml
-          2KMYQYO2sOukSh++kyBuK4NCYpcP/2m/m6eevj/42Eyz7cEHiwV3M/Ugtbqv0Fsw
-          cbsZLEPjwzh0gMdqhX1XTHbE28YPWuFPp0RMdyKTlLLuLkOeMc4mCsJUWaIYa5nc
-          HONIcPrXGKsUNbd8Cj2X2KILWtOahijIevctfe2NWrvOjJU/4xoV97HkwVQ9QNci
-          MmeTvwPIZA+gXeQxE1X+l6I7rlJJy/dEsYsi+ghx/RbD2ZNW07sH7dGXDsfhIPEH
-          itJOHnsTWxA5+IQ1COl7aQD0n1fyc+uQ+T6i1FX3pqFDDrdhP3KumAhJI2qxXuWI
-          g+MVt8133DdAr6yoe18EOtcAysFuNz6v4LfClKQ7PW2Pn8xuyV4MfLw2l/D8G/Ku
-          KJLuZ7KHpyfn+CCKcW2VcsdZ3C4cQzRqYcU+L8yIpgkleaS8z8SjUsQAEwXo/OI5
-          wjQPywZPCGcfgMdsLeowS2Ew9vLZD6tYda1LyiJSyVAdAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAl5iiT+UMPn4Pe2zQ4dUH
+          0kpQ8Zs3mV4xDNDmmgp/Z6Ap5ZPbD3PDNvGlVPNftdg/jbk2eG7RycQieSQUGLVf
+          V0kegbPlkia3Qw8Y7SQ++sHM+sOBNdXC/WSrTtqoyIDknl9t0xCQpo+42su6Flri
+          ujNwxc3Z0NqbgKFueW1oUXZx3eAEFFYQeEoJdlQTaD1JAw6Ngf57EBbsxDS/JMRt
+          CJYq6Yu3HfGZPjyG3mGCpJBqam97GjHmDQ2URJhS00Vk8IvnpS0XEnjVdeKSTuIJ
+          TyxaFPpNc5D2FNJFOdC1dWzddSab9Prq6FLNOK+o8QiYhRE+AkZTDYJIM7ELXtfc
+          5fL+mDzlXZ2O/xBfBuSDNjmmk8gSVeuo5EMadOAlc3QknJ/YoTAj485VE3tMayeE
+          psbb+/e/zvBuw5hukvMcuQT7+ClAPNdX9FN/dVyKQRMGXf+J51imIUTrvSOJMK2F
+          UR8di8Tc8MMH2IAMZUUJgkxr+Bd9jIXp0isCHchdbWoJAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,26 +95,70 @@ jobs:
               slot=last[0][0]
               record=json.loads(last[0][1])
               status.extend([r[0] for r in last])
+              """Read-only proof of a fixed interval. No live flags, sends or cursor writes."""
+
+              def coverage(db, account, cutoff):
+                  # Closed boundaries are half-open. A dialog preview is never a proof.
+                  anchor, seed, size = {'n':(1797976800,1798029900,89),'l':(1797992100,1798029000,75)}[account]
+                  expected={r[0] for r in db.execute('SELECT ref FROM progress WHERE ts=?',(anchor,))}
+                  peers={r:(forum,floor) for r,forum,floor in db.execute('SELECT ref,forum,floor FROM work_peer')}
+                  if len(expected)!=size or expected!=set(peers):
+                      return [-1]
+                  forums={ref for ref,(is_forum,_) in peers.items() if is_forum}
+                  if not forums:return [-2]
+                  def window(start,end):
+                      def rows(fields,table,key='stop'):
+                          return db.execute('SELECT '+fields+' FROM '+table+' WHERE '+key+'=?',(end,)).fetchall()
+                      main=dict(rows('ref,done','progress','ts'))
+                      complete={k for k,v in main.items() if v==1}
+                      inventory={r:(n,d,c) for r,n,d,c in rows('ref,total,dated,complete','topics')}
+                      conflicts=set(rows('ref','topic_conflict'))
+                      index={(r,t):d for r,t,d in rows('ref,topic,dated','topic_index')}
+                      probes={(r,t):(done,seen) for r,t,done,seen in rows('ref,topic,done,seen','topic_probe')}
+                      history=set(rows('ref,topic','topic_history'))
+                      proved=set()
+                      for ref in forums:
+                          marks=[d for (k,_),d in index.items() if k==ref]
+                          if marks and inventory.get(ref)==(len(marks),sum(marks),1) and (ref,) not in conflicts:
+                              proved.add(ref)
+                      outstanding=sum(probes.get(i,(0,0))[0]!=1 for i in index)
+                      mismatch=len(history-index.keys())+sum(v[1]>0 and i not in history for i,v in probes.items())
+                      compatible=(set(main)==expected==complete and proved==forums==inventory.keys()
+                                  and all(r in forums for r,_ in index) and probes.keys()==index.keys()
+                                  and not outstanding and not mismatch and not conflicts)
+                      # Older archive checks may lack persisted bodies. Only count windows
+                      # created after durable ingestion and covered by the bootstrap range.
+                      prior=max(seed,start)
+                      gap=sum(floor<prior for _,floor in peers.values())
+                      valid=(compatible and 1798054200<=end<=cutoff and 1797969600<=start<end
+                             and not gap and not db.execute("SELECT 1 FROM work_pending LIMIT 1").fetchone())
+                      return [start,end,len(complete & expected),len(proved),len(forums),len(index),outstanding,mismatch,gap,int(valid)]
+                  windows=db.execute('SELECT start,stop FROM bhwindows WHERE stop<=? ORDER BY stop DESC LIMIT 3',(cutoff,)).fetchall()
+                  if not windows:return [-3]
+                  checks=[window(a,b) for a,b in windows]
+                  # Conservative count. Never skip a broken window to join two good ones.
+                  consecutive=0
+                  for i,entry in enumerate(checks):
+                      if not entry[-1] or (i and entry[1]!=checks[i-1][0]):break
+                      consecutive+=1
+                  return checks[0]+[consecutive]
+
               def metrics(k):
-                  a=record.get(k,[])
                   p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
                   db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                   db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
-                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
-                          delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
-                          vals.append([delays.get(0,-1),delays.get(1,-1)])
-                  db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
+                  db.execute('PRAGMA query_only=ON')
+                  db.execute('BEGIN')
+                  try:
+                      result=coverage(db,k,slot)
+                      if len(result)<11:return result
+                      prior=coverage(db,k,result[0])
+                      previous=prior[:3]+prior[8:11] if len(prior)>=11 else []
+                      result.append(previous)
+                      result.append(db.execute("SELECT count(*),sum(floor>=?),sum(floor>=?),sum(off>0) FROM work_peer",(result[0],result[1])).fetchone())
+                      result.append(db.execute("SELECT count(*) FROM work_pending").fetchone()[0])
+                      return result
+                  finally:db.close()
               return [summary(),status,metrics('n'),metrics('l')]
           print(json.dumps(main(),separators=(',',':')))
           
