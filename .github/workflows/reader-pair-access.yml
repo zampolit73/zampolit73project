@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA00TfQaizRdAenNN7/41a
-          4yvQ4B6ApAHtWyaC68Hh/LSpPmEJm7z/hdfwHxrD9Hj1IyxzLa+69IjKTOYLkkau
-          h90LvaBawafYU1YftzgDQND/p4K+q/e7CMWXbWeVzoOw7vBLiZdGHu9DEPmmJAHs
-          7Wg1KZ/8fTrN0X0OwhE4Dl+TGc+d+T1QVb76RxUhATzHcozXMP1HfMELQoAy9nkN
-          a3J5hOY+HPt1DSreGOzWA4gUcTIsftbhiTNNDPSW+HK/APBpZ4Ww8VhWrbUVo9ae
-          tNj5zq/sJ+M2MadzFx7Z9Pt3ezKD1aIgYvM/QZTjKlSUlsbpdJjG2/GfJAAzmOX/
-          CL1mRPlGp5rV29rnC382hud5GCUKO44lKUUfy1qAxJecq1xwW5SEJN4MLQbMqH6X
-          z3DTHLtEkVYxWc4JTcC6KR2uIPXlhdfgafTIaPRSq+tuMXJcuRiFHV+M/XgvHZTJ
-          JzqrMtXvGWSShvSAZvGnZEOmY3W80+ynfrjzPhSJeXBLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtD8Zq53HjV0V0SNdYmB8
+          09MipfNzjpBK7DJm47VsVAgGdYLq+UTZFRulRANqvKSDhyTCA7FMqVJuVgYGawRR
+          0e9pr5je2v5mOzTrkiAyLLU+v8zMkBRjgESb+UiKtDFON79mcsoumedrJHDP4NeL
+          AAJdUSxuFeX1e4So0pzmBKNCHK77+SjZzkMVPvar8EH8vX8yPDjwWFEB0jMils4D
+          WzfNxIsG0GynQU/RdBVH069l708bPm6jC8A3RGtn+Sqnb6efVqRhaX0H/No+MDms
+          3E+Hs8dgt7WGL2hEaX/yZ8pI2pMpUZC+TBYsRQn6Rdz2yySYqIvBF34QgKU7PPaV
+          vmUNpWuVW7YQTxSiCaJeOrHGEv0C4FQv6SaKYNuUHYYzCvqrTm+XZtwi7VrRyYRs
+          GoZ+/41XG1N9DWrLOdC0GOHyLFwyXfNGsOuA6tS9NnumPYQmvzLR0CxQzTgC2ZZE
+          ort2C62FI6T5Oje0d9xd8ckodnEf7UHRAuzd2H0J4UNBAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -164,13 +164,16 @@ jobs:
                       sealed=lastproof[1:2]+lastproof[10:11] if len(lastproof)==11 else [0,0]
                       receipts=db.execute("SELECT count(*),coalesce(sum(state='SENT'),0) FROM delivery_log_v1").fetchone() if 'delivery_log_v1' in tables else (-1,-1)
                       errors=db.execute("SELECT count(*) FROM delivery_errors").fetchone()[0] if 'delivery_errors' in tables else 0
+                      if k=='n' and 'clue_stats' in tables:
+                          errors+=db.execute("SELECT coalesce(sum(fault),0) FROM clue_stats WHERE slot>=?",(slot-2700,)).fetchone()[0]
                       pending=db.execute("SELECT count(*) FROM work_pending").fetchone()[0]
                       return [a[0],a[13],a[22],*proof[2:8],*sealed,pending,*receipts,errors]
                   finally:db.close()
-              def replay(start):
+              def replay():
                   import ast,re,unicodedata,collections,itertools
                   from contextlib import closing
-                  end=min(start+86400,int(time.time()))
+                  start=1798056000
+                  end=min(1798142400,int(time.time()))
                   src=Path('/opt/bh26-collector/read3.py').read_bytes()
                   assert hashlib.sha256(src).hexdigest()=='3f3fdeb5d169224faa7e0973de46502d396be2b7b61f95b9de3eaf62a8f11e52'
                   names={'label','market_fields','valid_project_code','corroborated','attributed','review_repeats','clue','align'}
@@ -198,10 +201,6 @@ jobs:
                            AND i.ref IN (SELECT ref FROM progress WHERE ts=1797976800)""",(start,end,end,end)).fetchall()
                       assert len(rows)<=5000
                       temp.executemany('INSERT INTO work_inbox VALUES(?,?,?,?,?,?)',rows)
-                      ns['review_repeats'](temp)
-                      live=temp.execute("SELECT count(*) FROM market_review").fetchone()[0]
-                      report=temp.execute("SELECT scanned,reposts,clusters,conflicts,named,qualified,fault FROM clue_stats").fetchone()
-                      exec('def review_repeats(db):\n    # A repost is only a lead. Ignore expired and superseded versions.\n    rows=db.execute("""SELECT i.ref,i.mid,i.version,i.body FROM work_inbox i\n        WHERE i.stamp>=? AND i.stamp<? AND i.stage IN (\'review\',\'multi_source\')\n        AND NOT EXISTS (SELECT 1 FROM work_inbox j WHERE j.ref=i.ref AND j.mid=i.mid AND j.version>i.version)\n        ORDER BY i.stamp,i.ref,i.mid LIMIT 5001""",(target-14*86400,target))\n    seen=set()\n    primary=set()\n    signals=[]\n    facts=[]\n    for idx,(ref,mid,version,body) in enumerate(rows):\n        if idx>=5000:\n            # Suppress ambiguous results when a complete rebuild cannot be guaranteed.\n            facts.clear()\n            signals.clear()\n            seen.clear()\n            break\n        if \':\' in body or \'：\' in body:\n            facts_row=market_fields(body)\n            if facts_row:facts.append((ref,mid,version,*facts_row))\n        if len(body)<100:continue\n        fp=tag(\'market/\'+label(body))\n        if (fp,ref) in seen:continue\n        if fp in primary:signals.append((ref,mid,version))\n        primary.add(fp)\n        seen.add((fp,ref))\n    with db:\n        db.execute("""CREATE TABLE IF NOT EXISTS market_evidence(\n            ref BLOB,mid INTEGER,version INTEGER,markers TEXT,broker TEXT,customer TEXT,\n            PRIMARY KEY(ref,mid,version))""")\n        db.execute(\'DELETE FROM market_evidence\')\n        db.executemany(\'INSERT INTO market_evidence VALUES(?,?,?,?,?,?)\',facts)\n        db.execute("""CREATE VIEW IF NOT EXISTS market_review AS\n            SELECT markers FROM market_evidence GROUP BY markers\n            HAVING COUNT(DISTINCT broker)>=2 AND COUNT(DISTINCT customer)=1 AND COUNT(DISTINCT ref)>=2""")\n        db.execute("DELETE FROM work_repeat")\n        db.executemany("INSERT INTO work_repeat VALUES(?,?)",seen)\n        db.execute("UPDATE work_inbox SET stage=\'review\' WHERE stage=\'multi_source\'")\n        db.executemany("UPDATE work_inbox SET stage=\'multi_source\' WHERE ref=? AND mid=? AND version=?",signals)\n\n',ns)
                       ns['review_repeats'](temp)
                       qualified=temp.execute('SELECT count(*) FROM market_review').fetchone()[0]
                       facts=temp.execute('SELECT count(*),count(distinct broker),count(customer) FROM market_evidence').fetchone()
@@ -238,27 +237,15 @@ jobs:
                           prior=coverage(db,'n',cursor)
                           if len(prior)!=11 or not prior[9] or prior[1]!=cursor or prior[0]>=cursor:break
                           cursor=prior[0]
-                      extra,stats=ns['align']([item[:3]+(item[4],) for item in rows])
-                      history=db.execute('''SELECT i.ref,i.mid,i.version,i.body FROM work_inbox i
-                              WHERE i.stamp>=? AND i.stamp<? AND i.version<? AND NOT EXISTS
-                              (SELECT 1 FROM work_inbox j WHERE j.ref=i.ref AND j.mid=i.mid AND j.version>i.version AND j.version<?)
-                              AND i.ref IN (SELECT ref FROM progress WHERE ts=1797976800) LIMIT 5001''',(end-1209600,start,end,end)).fetchall()
-                      current=[item[:3]+(item[4],) for item in rows]
-                      earlier=[item for item in history if ns['clue'](item[3]) and ns['clue'](item[3])[0].get('customer')]
-                      anchored=0
-                      for item in current:
-                          if not ns['clue'](item[3]):continue
-                          if any(ns['align']([item,old])[1][4] for old in earlier[:250]):anchored+=1
-                      assert tuple(stats)==report
-                      stats.extend([len(history),len(earlier),anchored,live])
-                      return [end,a,int(0<cursor<=start),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,stats]
-              with sqlite3.connect(Path('/var/lib/private/bh26-reader-n/bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True) as live:
-                  live.execute('PRAGMA trusted_schema=OFF')
-                  tick=live.execute('SELECT slot,clusters,named,qualified,fault FROM clue_stats ORDER BY slot DESC LIMIT 1').fetchone()
-              return [slot,replay(1798056000),replay(1798142400),tick,metrics('n')]
-          try:print(json.dumps(main(),separators=(',',':')))
-          except Exception as e:
-              import traceback
-              print(json.dumps([97,traceback.extract_tb(e.__traceback__)[-1].lineno,type(e).__name__]))
+                      return [int(0<cursor<=start and a>=1798142400),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,int(0<cursor<=start)]
+              try:day=replay() if slot<1798401600 else []
+              except Exception:day=[-1]
+              return [summary(),status[:6],ledger,metrics('n'),metrics('l'),day]
+          print(json.dumps(main(),separators=(',',':')))
+          
+          
           PYTHON
           echo
+
+
+
