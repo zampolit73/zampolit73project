@@ -120,6 +120,15 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 baseline(bad,'N')
 
+    def test_web_requires_independent_binding(self):
+        rows = [['role','kind','peer_id','basis','as_of_utc']]
+        for k,v in [('GROUP_WEB','-31'),('OWNER','33'),('MEMBER','11')]:
+            rows.append(['N', k,v,'CONFIG','2025-01-01T00:00:00Z'])
+        for group in (None, -32, 31, -1000000000031):
+            with self.assertRaises(ValueError):
+                baseline(rows,'N',work_group=group)
+        self.assertEqual(baseline(rows,'N',work_group=-31).group,-31)
+
     async def test_flood(self):
         self.client.send_message.side_effect = Flood()
         self.assertIsNone(await self.run_card(D.N_GROUP,'N'))

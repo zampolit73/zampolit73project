@@ -15,11 +15,11 @@ class Audience:
     members: frozenset[int]
 
 
-def baseline(rows, role):
+def baseline(rows, role, *, work_group=None):
     if role not in ('N', 'L') or not rows or rows[0] != [
             'role','kind','peer_id','basis','as_of_utc']:
         raise ValueError('invalid schema')
-    found = {k: set() for k in ('GROUP','OWNER','MEMBER')}
+    found = {k: set() for k in ('GROUP','OWNER','MEMBER','GROUP_WEB')}
     for row in rows[1:]:
         if len(row) != 5 or any(type(x) is not str for x in row):
             raise ValueError('invalid row')
@@ -29,7 +29,7 @@ def baseline(rows, role):
         if not re.fullmatch(r'-?[1-9][0-9]{0,18}', raw):
             raise ValueError('invalid peer')
         value = int(raw)
-        if abs(value) >= 2**63 or (value < 0) != (kind == 'GROUP'):
+        if abs(value) >= 2**63 or (value < 0) != (kind in ('GROUP','GROUP_WEB')):
             raise ValueError('unexpected peer type')
         if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z',stamp):
             raise ValueError('invalid date')
@@ -44,6 +44,13 @@ def baseline(rows, role):
         if value in found[kind]:
             raise ValueError('duplicate')
         found[kind].add(value)
+    if found['GROUP_WEB']:
+        # 'work_group' comes only from the independently authenticated
+        # account's unique, approved basic Chat (never from the sheet).
+        if (found['GROUP'] or type(work_group) is not int
+                or not -10**12 < work_group < 0 or found['GROUP_WEB'] != {work_group}):
+            raise ValueError('unverified web reference')
+        found['GROUP'].add(work_group)
     if len(found['GROUP']) != 1 or len(found['OWNER']) != 1 or not found['MEMBER']:
         raise ValueError('incomplete baseline')
     return Audience(found['GROUP'].pop(), found['OWNER'].pop(), frozenset(found['MEMBER']))
