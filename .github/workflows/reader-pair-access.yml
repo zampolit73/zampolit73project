@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Read only latest BH26 timer and ingestion counters
+      - name: Prepare one-use public key for private configuration reference
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0DU3HLQX1TheGvMAeTck
-          DWTp1ZeZa+6/cQMp3+n8mBwH3MM4cS+h1ywVTwruXA8Phv1mwQCcyWrDJHAtIPEz
-          oJcKDPJ4uWXsguVrZbtpj4kIXhE2vMIEddyHyFqLfhhT6cE64hbjcOEWtIyNCbdK
-          QK1r/5bEEG0rVXLyCWfegRNhV/Nd32PGOJ20v6ZVdi9ewN8dKX33d75BCQGxpPmO
-          s1XPJvzO98IDfSd0yorgxiJnT8dRiqghKPRHdU76FVkrZoKrPu+PNhk0rF776Ztc
-          C73MQSFzgfT8aGmADNktwVUdgISB9FB39iPbM5SEgKkCQIA2uBvgqy9xV3HO6v3Y
-          J2LwjBIye7GTt+R8mD4xbnaesh05vFJTpwK2DOC8t5ZjfJANncwlgmCnEg8UOeTh
-          pXJ1uwXfw0hqxDeSUx7u8ivVHgCRWSp0fP9ncloqQq2fI6+QgPL4bQdJtJYU6eZ0
-          5EwVpKbT71zOukjGy4gA9TDhzli6QLbVD3dPHQzQaZiLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuEGxspCGUEOG0fOq/K4Y
+          nTk6FSt1NM6wQkI6EdeR+OKBJRAlhHfCwwgTqAe3Q6MYWJP+IYALjDqHISNnEwLf
+          VuUswN3JruuzkfhFvhajdWV2tZzj/YWyFlN8Zq51tcabV6jx8jMxX3QkijPznnXX
+          ORyfCudCoANN9tOisxRgvqHN6ObF7X6W4SAzoxVplidvoQRW2M7w4B3WCtBbR36B
+          uXVo/K++7QHI3fKgROwRjPrMDMzvGJouDRLDTFYrPtIKvcoqKC93Za13/bxDJv6j
+          gjUa1cpCQJ4UCVpt9+SpS0YoA1Tc5dsZT0SF47ZEQ2gy0tYdE+1k9kNNt0r7ehOY
+          UDXFBlfNBo1AwHvc1BeC6eYYD4GPTkHFAjeR6AMcQY+quGTYGJzlSViRVRJAeEck
+          mU4Llx8aFwTyQwMu2+jE+iDzvcDn1pJcJAK7YvGV4J728oU1Zvl0STRf9Wpce0PE
+          8l4nbXJ7bpHN4+S3qGHRxAzXQMCce33QC1uP2RFhXIqTAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,7 +49,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | xxd -r -p | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -76,46 +76,17 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='bd029382061458d7cde096e33b6d63c6012e25839d00d2869860e84f7701fdda':return [95]
-              def prop(u,k):
-                  return subprocess.run(['systemctl','show','--value','-p',k,'bh26-intake.'+u],capture_output=True,timeout=6).stdout.strip()
-              status=[active('bh26-intake.timer'),int(prop('timer','UnitFileState')==b'enabled'),active('bh26-intake.service'),int(prop('service','Result')==b'success')]
-              outcome=subprocess.run(['journalctl','--quiet','--no-pager','-o','cat','-u','bh26-intake.service','-n','12'],capture_output=True,timeout=8)
-              code=-1
-              for line in outcome.stdout.splitlines():
-                  if line.startswith(b'{"slot":'):
-                      try:
-                          item=json.loads(line)
-                          if type(item['code'])==int and 0<=item['code']<=99 and item['slot']<=time.time():code=item['code']
-                      except Exception:pass
-              status.append(code)
-              con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
-              con.close()
-              if not last or not last[0][1]:return [summary(),status,96]
-              slot=last[0][0]
-              record=json.loads(last[0][1])
-              status.extend([r[0] for r in last])
-              def metrics(k):
-                  a=record.get(k,[])
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  vals=[]
-                  if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_log'").fetchone():
-                      vals=db.execute("SELECT stage,requests,pages,added,errors,ms FROM work_log WHERE slot=? ORDER BY stage",(slot,)).fetchall()
-                      vals=[list(v[1:]) for v in vals if v[0] in ('heads','sync')]
-                      vals.extend(db.execute('SELECT count(*),sum(last>0),sum(floor>=?),sum(off>0) FROM work_peer',({'n':1798029900,'l':1798029000}[k],)).fetchone())
-                      vals.extend(db.execute("SELECT count(*),coalesce(sum(stage='stack_grade'),0),coalesce(sum(stage='multi_source'),0) FROM work_inbox").fetchone())
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_pending'").fetchone():
-                          vals.extend([db.execute("SELECT count(*) FROM work_pending").fetchone()[0],db.execute("SELECT coalesce(sum(resumed),0) FROM work_recovery WHERE slot=?",(slot,)).fetchone()[0]])
-                      if k=='l' and db.execute("SELECT 1 FROM sqlite_master WHERE name='work_terms'").fetchone():
-                          vals.append(list(db.execute("""SELECT max(slot),count(*),count(distinct ref||':'||mid),sum(flag='nominal'),sum(flag='below'),sum(flag='ask'),sum(flag='manual'),sum(flag='profile_missing'),sum(flag='stale'),sum((constraints & 128)!=0),sum((constraints & 8)!=0),sum((constraints & 64)!=0) FROM work_terms""").fetchone()))
-                      if db.execute("SELECT 1 FROM sqlite_master WHERE name='work_breaks'").fetchone():
-                          delays=dict(db.execute('SELECT attempt,elapsed_ds FROM work_breaks WHERE slot=?',(slot,)))
-                          vals.append([delays.get(0,-1),delays.get(1,-1)])
-                  db.close()
-                  return [a[i] for i in (0,11,12,13,14,16,22,25,27) if i<len(a)]+[vals]
-              return [summary(),status,metrics('n'),metrics('l')]
+              if active('bh26-intake.service') or any(active('bh26-reader-'+x+'.service') for x in 'nl') or summary()!=[1,1,1]:return [98]
+              if not 300<time.time()-slot<835:return [89]
+              tmp=Path('/run/bh26-audience-2412')
+              tmp.mkdir(mode=0o700)
+              key=tmp/'ephemeral'
+              subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',key],check=True,capture_output=True)
+              pub=subprocess.check_output(['openssl','pkey','-in',key,'-pubout','-outform','DER'])
+              assert len(pub)==294
+              import sys
+              sys.stdout.buffer.write(pub.hex().encode()+b'\n')
+              sys.exit(0)
           print(json.dumps(main(),separators=(',',':')))
           
           
