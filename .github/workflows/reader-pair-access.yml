@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAiX1K7X6x0vyg2nhzlEWY
-          9TnryGY8yhO+WZ/cMQ+es4bMkqYDb4yETuLPRyh+8EaEeY6KcffsFwKk6sjCtTAm
-          kgSSbr4f7TXmw1+/HI4YiF72nHgyYOnu7qahvMf99Dvv28kVG9aXPmIPJRbIeCFO
-          WtXa8ZwxkarSyhUr9q1jEwTN3vdDXL44jPy6ppbk8uua+Sc0/RlOicVoR/CWpe4i
-          2uPpE13B6bHTFQ6NEv3neJfrXE69wYb+SeiS5Ln4EqCmCKqcWZzk54pNsytp1NCa
-          8OXKYzcnLPHOuKDN+ojwAxcx7zKTocUE1Pep2scTqzuDaz0E7kcnoJkkligSjJbc
-          Fe0e5ni44HzGGuowXibnzBK3vWiX4a1s6056GydphfCg1oyr9EJJK88vIKyxZT4A
-          QPvG6rs3BUshey85F1oZfzdERfZ2I//lZjidgh4o4Dp5YKepHGpLe+/btlyh+421
-          XUklFAamjdNW77HtKoMe8/uD50r2PHUks51iZKUzGbC5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzLgnXW+BVGrzahSOYYV4
+          iByfQlPKEoYigrrv9Ig+2JTzmBTZKm5ZG6549C1cK/BZJlAu0F5bUnp5d6qdqUa+
+          FX2LJTxfe8Etb48x9XtBIXFN/1zUtKBZc1WKAnHWNwLPm+pB7b1wEhV0/fWUBE+W
+          Y9BcawHagFRSWLd7kqfscNuQRkFF5segFqenwUv/k/A5FRIovLMBRVkkK8vXBTvB
+          85raqakCa+IpWaMLi+e46pCF2Y9hFrQ9/0EYYADjfjx/I74aXTVWhn2hEq/KF8LE
+          xVlG3oQig/ouVh8c1qE8+2ZPFY9hvyX6BK4/9LSWh2/Q+ipcyEzJUnTPR8GY3M0i
+          BLwfeAz1gIzWmkOc1bKrCEXO3UHYIuOQFM7NSFG4TxiNon0DEyfc4t38L5dx2MyF
+          Dm5MGI538s1Odtd0lWS2C6Viji8v33KpOlVThq3RNgpPKMNLtuTW6oKT1DMD4srp
+          rJUMI67vBBJ3bH7dDysmgXyv4VJPcRhTqAyfO7bimoePAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -95,7 +95,10 @@ jobs:
                           seen.add(s)
                           if not re.search(r'ищем|требу(?:ется|ются)|ваканси|нуж(?:ен|на|ны)|запрос|hiring|looking for|потребност|проект|аутстаф|ставк',s):continue
                           fields=[n for n,pat in enumerate(['ищу работу|предлагаем специалист|наши специалисты','конечн.{0,5}(?:заказчик|клиент)','заказчик|клиент','закрыт|стоп','дедлайн','только в штат','ставк|рейт','требован','проект','бенч|резюме','партнёр|партнер']) if re.search(pat,s)]
-                          rows.append([role,stamp,sorted(env['families'](s)),sorted(env['levels'](s)),fields,len(s)])
+                          for p in [r'(?:конечн.{0,5}(?:заказчик|клиент)|(?:^|\n)[^\w]{0,5}(?:заказчик|клиент))\s*[:— -]?[^\n]{0,70}']:
+                              for m in re.finditer(p,text,re.I):
+                                  if not re.search(r'@|\d{5}|http|t\.me|контакт|резюме|присла',m[0],re.I):
+                                      rows.append([len(s),m[0].strip()])
                   return {'stats':[len(seen),len(rows)],'scan':rows}
               except Exception as e:
                   import traceback
