@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArEb0Z47XfHK93MBCeuJm
-          1bRWauZpomK00QIQHvHj9S3zdhynjxb7gNhUbEOgctNXsbp+HdlrzzP9QDQl/Zgj
-          Ux6gWV6hEmxhZPmb1YNndEThuigektfH/MUJykPpcnCuy+GC934ok5z+XNzd1enq
-          /yiKAN9vZz3ZdMBBkpw9K8yX8Cdp9A1JpAQQW1GmCO5hqOJN0wrFtm/fP+zg/0O7
-          fE6YS/K9eBc3oiweO8VPWJHJnBLwz1hZHbbXV5Ss4ng2byUe+Nfgjcq4bREGq5nG
-          sIr680xCkmGlK185QYo2++g90Zw3hIC6PmVSAJL8a9F+5t1d45nMfOEi4sLQeLZ7
-          cQuMaIQmjTccWsMYWF3a52lBffLJN2ectP8Ba+qYfW65BtipgUYmgNVA6Ad3egpL
-          BPJ+DxXiinDg03SbBYhZM4s7oURJSxn5zI8NifDtWBenZfOUqjJRTKdRiVn5JWP1
-          oMqtmCuuM1QJO0Nbi+4wsGHB4ZNz8RqjKt52xcixTnpNAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn2VxlZipjLdKKv6XCP7h
+          9gYRIBNUn6TwL2cbKUNYLwBrlA1h5IvUQc5sOePMeNhRLK1inTFPwQcEKJlfEk7p
+          jUdLEgWu862Zl0KSaiTOHlkn1vCysorYEJ+r/ndG90+lq64slGDiDNxvM2aA2ChH
+          VNrePRTi7BTj4jAEziJ2/j/tiPaQ3L5mgKmCaNBC2nXNjvd8yT1QTBR/pk4pBSaC
+          pC4L/egNc3TUNdpnpWPg9GdQtnYpvE6IAtSGzMPxig+GrzXaSCUl1loaPXh9aD2x
+          hQJzqlquNJM/OtEW/byAUJXfdORvkzm0bx3Ax12LviysmWF5X5kEC9MD5wyTjgsE
+          IfedZjIE1EBQ4HUaWR2hEJpt0oB/0ES6noT6HJNAcudUC2sgBYJvO4zvrQo+louy
+          3mwb+tvjmyrTYz839KWtwt4yOs9RjgNfMHBMKFaIvmClCePsDyEU5p58dSvIrg0z
+          /zCqz/UDcXmVD/hUeGVmREFan/nt2D9NYNIHTb8e9w2RAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -79,13 +79,12 @@ jobs:
               try:
                   import urllib.request,re
                   out=[]
-                  for url in ['https://hireseeker.ru/vacancy-list/format/remote/erp_development','https://hireseeker.ru/robots.txt','https://opendata.trudvsem.ru/api/v1/vacancies?text=Hadoop&limit=4','https://career.habr.com/vacancies?q=Hadoop','https://career.habr.com/robots.txt']:
+                  for u in ['https://hireseeker.ru/vacancies.atom','https://t.me/s/itworkhubchannel/819','https://hireseeker.ru/vacancy-list/format/remote/erp_development','https://t.me/s/it_implant_outstaffing/887']:
                       try:
-                          req=urllib.request.Request(url,headers={'User-Agent':'IRLIX Bench Hunter/3.0 (public job search)'})
-                          with urllib.request.urlopen(req,timeout=9) as r:
-                              a=r.read(2000000).decode('utf8','ignore')
-                              out.append([r.status,len(a),len(re.findall('/vacanc',a)),('Vanessa' in a or 'Hadoop' in a),a[:1400] if 'robots' in url else ''])
-                      except Exception as e:out.append([type(e).__name__,getattr(e,'code',0)])
+                          with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'IRLIX Bench Hunter/3.0 (public job search)'}),timeout=6) as r:
+                              a=r.read(2500000).decode('utf8','ignore')
+                              out.append([len(a),a[:300],[(p[:30],len(p),'Rancher' in p) for p in a.split('data-post="')[1:] if 'Rancher' in p],a.count('<entry'),a.find('Vanessa'),re.findall('href="(/vacancy/[^"]+)"',a)[:3]])
+                      except Exception as e:out.append(type(e).__name__)
                   return {'stats':out}
               except Exception as e:
                   import traceback
