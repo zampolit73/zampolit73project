@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwMFXniLsFxLQDQJ4sL8S
-          VEH9XbTPPGeeb07c7jO9AHtUxGbFBzP0wruutqRUFVTcmCHO8gPq+ex269HtvQYM
-          TXwwVwhY9OblWy4uPxJITtZTHVS/+5Yg6EIi58nS1rHzrE14B4xeXVK+bCm6/Dqv
-          hweH63e5odXGpcOs3t73pIvEXlaVNrw1cra45yzFhKRnJXACqu1eo7wrvgCNl7qT
-          3edNgb/6o027jaP88lOq+WWUDTv1I78TjzSD/+MXniUSl8r/8E8mQLj/yovmSapP
-          kkvKg9tr474P8wTvPOK7bRbrOb+pJpAbtXrmqsGN5a8Pd+UOVmL7UzW5wL56Z05O
-          WnyHBpQ6amr80jftOx1uOVzbKM4HchylexErNukAdqn+Q7c1NJI6Hc67iN8N+FLN
-          z7Jl/mWQ/jQHk7OnCzX7NcqGCOiGbuyjHU0QnuTNmr9EVO3smpUcEDqpcRAFNayV
-          VBq270GrQU9HybXBL8po2Chp9tcZN32zVLDJoGUtGs4PAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzA3ei2+GQgolJ+PhuFi/
+          0p9OScHvQhTD5X+v1XaP2PBBgrwTtwWmFdDDXPCQTzulTvlPwUSA/+QMFqEtKU56
+          j3EACAAoJhWJAmdLuzF21WgZBkL1RSdJpNZsG1Zg4YedsUgFbnyfvM6yu1oYqTJZ
+          ZHpcWBDFS6MVprNqokgm+J1w9bDOGSWGBhJRFvH79GWDxR006rQ3L4VWpTIxSzmH
+          H3BNmcpR5UPfbgREE91XPtnpS7h2W76HkozZlekazXTRvfEHvn7AkaIEge4eA7rU
+          jxi7+ftp0oyc0j4c6ukkwSic7mZ8w6i0iYrGA8DJe7Bn7b4CW057jGbxi4V5ScOf
+          sDFYR58lR3bhA4/1d4APNyLaeGoA1PEJX9mIXmB58o/TLWiZRv6Fp3gVkdIry1B3
+          NVYegc/CznN3qoFu4KFBFAdqWiYXvv77Njb8MX1NFJjDAjF+L9twkBWdEZWowUw5
+          W7TejuK+UbJ5NV3nlPZpEy+huNlE/k9hnzJwJnfWacTXAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,14 +77,16 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='0157412c0acf10c5589f18e64a282b277f3ddc0fa25ab117d415ce1127ac36fb':return [95]
               if active('bh26-intake.service'):return [88]
-              output=[]
+              db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+              import collections
+              out=[]
               for k in 'nl':
+                  sample=[json.loads(x)[k] for x, in db.execute('select result from runs where result is not null order by slot desc limit 220') if k in json.loads(x)]
+                  d=collections.Counter(a[16]//10000%10 for a in sample if a[15])
                   p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  limit=slot-86400
-                  def rows(sql):return db.execute(sql,(limit,)).fetchall()
-                  output.append([rows("select count(*),sum(ws),sum(tcp),sum(ws_error),sum(bad),sum(down) from bridge_state where slot>=?"),rows("select b.reason,b.code,w.kind,count(*),round(avg(w.elapsed_ds)) from work_breaks w left join bridge_state b using(slot,attempt) where w.slot>=? group by 1,2,3 order by 4 desc limit 3"), rows("select stage,count(*) from work_breaks where slot>=? group by 1 order by 2 desc limit 3")])
-              return output
+                  src=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  out.append([d,len(sample),sum(a[13]==0 for a in sample),[a[13] for a in sample[:8]],src.execute('select count(*),max(tries) from work_pending').fetchone(),src.execute('select count(*),max(amount) from forum_inflight where stop=(select max(ts) from progress)').fetchone(),src.execute("select count(*),sum(state='SENT') from delivery_log_v1").fetchone()])
+              return out
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
