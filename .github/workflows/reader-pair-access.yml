@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyGmokhEjgDow5DywX7Kv
-          ncNKpuXkGYY5Vo4+I6q8PeXSZfVYDe5K+p5R+e2YS9o5YzQ+IFjxz90H6LMCgV/M
-          x0pFC09+K9eQ48fE7KmIOuRnMA77HYpWVbvB9AQN7QGF8v9bZRidL/1jNerexvBL
-          SEK7T4QmlkNmndS165OUBBA75mp7fPqgot2sorSsHfvXno0V5LtsrC4KWAhyXoLS
-          jcKgQEAO7O7PaMG+twQ6Tqa2v56n8l6oNzlmCmXWPy85PtgNFteiD3HWceC8X3xy
-          3QirfuOxIwzSi08mTOrdu+2n0EPd4S8zznqq/qMia9D8MnxxqCgO8NtmgZ4dJV9A
-          /tJ3Ye2IC23l/1imSpjy7NAYbJi02XiUm0hbCjr0ZQ/50fLMfrsBwvGhhjj8PTYp
-          4Dd4aC7HLT0eox+Zawc1/GunmkAiXuD88JTzaOp+JCYAkKjNijpqTAOElfcmNAm7
-          Xe1wNewMZJYyJnTfJPsHaffUrrIIB2PL9PJe1PdlIzS3AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwULhJoOrCkrV4JONXff5
+          8RohEJTz0MMg/+GnqExChBaU3Fxa0tOnPmjOsHtxD5lfb3vqmTTrQQw6XShDDaHG
+          4eWocQhYTbvnnt7X+AJyE8UTjDPva16SNcc2uRJkLI5HABPzn6KGcXnw5SzvJ4qY
+          /7CKNNV6ESQhC/XZtozOv6tPCOoUZjPJedUOVtMSWAY58uFcqCt4WaIbZTaF/X49
+          NMB67vQC7xMCXlS8+HScLejd1smboG7gmB6lQYdFaNS46jV8XwS01IT2FuyUsF1A
+          DCFPFZ0T/8lN9jVk61z3FBdPM9uoNUlU2moZYVnbrUJu90FRoPt0yeQWGET0K/kh
+          ic4VEqnQHgI6yytJwJCw8ICIL9MnrF+pRECMTx0NKDBQXWnKVGjWig4DM/HY+uvF
+          GLgl6vs1+Ht5R+ZE7SbR1TNaYs0rtdjCmCNZsyGLUbvtSUYOwCz4rWNRM7X+DHD+
+          tHX6ds3/lMBoe4SrVzkQ5mW5xLRO4TT6oSsLnirfJcG9AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -119,6 +119,7 @@ jobs:
                           work.update(role=r,replay=True)
                           ns['payload']=json.dumps([slot,profiles,[],None,[],work,[]]).encode()+b'\n'
                           a,tags=ns['once'](r)
+                          preview['rpc']=[a[0],a[13],a[14],a[15]]
                           if a[13]==1:break
                       jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True,preview)
                   for rec in preview['records']:
@@ -135,7 +136,7 @@ jobs:
           import zlib,base64
           from cryptography.hazmat.primitives.asymmetric import padding
           from cryptography.hazmat.primitives import serialization,hashes
-          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyGmokhEjgDow5DywX7Kv\nncNKpuXkGYY5Vo4+I6q8PeXSZfVYDe5K+p5R+e2YS9o5YzQ+IFjxz90H6LMCgV/M\nx0pFC09+K9eQ48fE7KmIOuRnMA77HYpWVbvB9AQN7QGF8v9bZRidL/1jNerexvBL\nSEK7T4QmlkNmndS165OUBBA75mp7fPqgot2sorSsHfvXno0V5LtsrC4KWAhyXoLS\njcKgQEAO7O7PaMG+twQ6Tqa2v56n8l6oNzlmCmXWPy85PtgNFteiD3HWceC8X3xy\n3QirfuOxIwzSi08mTOrdu+2n0EPd4S8zznqq/qMia9D8MnxxqCgO8NtmgZ4dJV9A\n/tJ3Ye2IC23l/1imSpjy7NAYbJi02XiUm0hbCjr0ZQ/50fLMfrsBwvGhhjj8PTYp\n4Dd4aC7HLT0eox+Zawc1/GunmkAiXuD88JTzaOp+JCYAkKjNijpqTAOElfcmNAm7\nXe1wNewMZJYyJnTfJPsHaffUrrIIB2PL9PJe1PdlIzS3AgMBAAE=\n-----END PUBLIC KEY-----".encode())
+          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwULhJoOrCkrV4JONXff5\n8RohEJTz0MMg/+GnqExChBaU3Fxa0tOnPmjOsHtxD5lfb3vqmTTrQQw6XShDDaHG\n4eWocQhYTbvnnt7X+AJyE8UTjDPva16SNcc2uRJkLI5HABPzn6KGcXnw5SzvJ4qY\n/7CKNNV6ESQhC/XZtozOv6tPCOoUZjPJedUOVtMSWAY58uFcqCt4WaIbZTaF/X49\nNMB67vQC7xMCXlS8+HScLejd1smboG7gmB6lQYdFaNS46jV8XwS01IT2FuyUsF1A\nDCFPFZ0T/8lN9jVk61z3FBdPM9uoNUlU2moZYVnbrUJu90FRoPt0yeQWGET0K/kh\nic4VEqnQHgI6yytJwJCw8ICIL9MnrF+pRECMTx0NKDBQXWnKVGjWig4DM/HY+uvF\nGLgl6vs1+Ht5R+ZE7SbR1TNaYs0rtdjCmCNZsyGLUbvtSUYOwCz4rWNRM7X+DHD+\ntHX6ds3/lMBoe4SrVzkQ5mW5xLRO4TT6oSsLnirfJcG9AgMBAAE=\n-----END PUBLIC KEY-----".encode())
           data=zlib.compress(json.dumps(main(),ensure_ascii=False,separators=(',',':')).encode())
           assert len(data)<30000
           for i in range(0,len(data),300):
