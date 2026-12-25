@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA9cBHX0kdjHLksBQEcNJM
-          nLUeT1jmkctyT0cgV/WXOR1R9DI4NkC3JJjwA6HXYwcwKnWmDZAXLW1nA8o6lpNt
-          z8Wtv9ibbFf+Zi1MtkGrvu4tBBaPj7Ue/8sOZ/to2UcgPbT0zttAwKBkbqX2svO2
-          Lq7obNCu1DtnuEtu3102600v4alR6qKlJhydvW9ugvRcu8k/J8+8HBCBENUIiMzM
-          UF36vYpVmxarO0oagujI2ZXc7AkaRZzQ7VbnnDR7meapKQQ+lQ+FSlOWikRFTidh
-          7kUOOLJ8EXlOKTtsUTJpdlJUawc+w0U3MqfDgAisuJp5NKi4fWni88iaFI1X7RHK
-          raWFYnG3GSaFp6l42OseZDIKV46GRtLaBU9TzMptjlp5y5wzDObpsKH9syqQSb5E
-          rDGQPtnZrTbKxBQzzpKa522fLi/dT3MnZJGszRpY6QnUSp2lKPjw5jogaii5gppU
-          JaVlV+0pq5Rn/HaHdail/nw71EDQzGoYskSKtB/COUVtAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsnhA3Lna7c7p1XPDjwkM
+          1Q+q5qD9SipI6jmPftreDZJ80mTrW+ZDMzvpzNvPswj/MEkdqIBT4zmfaXhRsQwW
+          JD5p5FjzCSgEd/z8roTEtvcVe3OqRh7NdVt7cp1nPB9u7ulbW3vDgqb4LM2jDDaM
+          tnw71hFf8w8YtUYwnKtnLQKrBlonWtCL46o6HpUMkaB8M/FMirXjbtJX3NdjHrZq
+          IwvDZjnfDwfcZPL6bn4Kiz1UjqslU1S4uV+E9xdMttn+Joii2PSh8Uqe3BGmfdtJ
+          AgWLfIxCnHTbO099TnHqFizrtzdwncRgbR9WHqMtWqke2DQxPuXlGZS/frubHuDN
+          4q1cPtgKXqLUP4w2jTnRssTBtGV6v98Ne84MnBFBhZRRZQ2CQpKmnfrRd7uw87pu
+          ciGBQiw1Ea4ZJXKNw84mvXxGoNTq0gwpyuyvotceXmYK4QcwYqq4fuq8Ulzc4moq
+          GzUizVwnt8LWRWtQkHHglYJR2kUnX9PCcPN7DhZoLqmlAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -89,7 +89,7 @@ jobs:
                   if db.execute('select resume from config where k=1').fetchone()[0]>time.time():return [91]
                   if any(active('bh26-reader-'+k+'.service') for k in 'nl'):return [93]
                   import hmac,re
-                  mode="verify"
+                  mode="dry"
                   if not (mode in ['dry','verify','send','receipt']):return [85]
                   if mode!='dry' and time.time()-slot> (608 if mode=='send' else 796):return [84]
                   folder=Path('/opt/bh26-collector')
@@ -99,6 +99,12 @@ jobs:
                   ns=dict(sys=sys,time=time,json=json,sqlite3=sqlite3,os=os,stat=stat,hashlib=hashlib,hmac=hmac,re=re,subprocess=subprocess,Path=Path,base=base,check=check,ts=slot)
                   exec(g[g.index('SETTINGS='):g.index("if sys.argv[1:]==['ready']")]+g[g.index('def coverage('):g.index('\naudiences,secure={},[]')],ns)
                   
+                  import inspect
+                  fragment=g[g.index('def shared_jobs('):g.index('\naudiences,secure={},[]')]
+                  fragment=fragment.replace("    for a in cases:\n        x=a.x","    for a in cases:\n        x=a.x").replace('        candidates=[];distance=[];', '        candidates=[];distance=[];').replace("            if len(recent)<3", "            distance.append([j,sorted(recent),sorted(missing),depth,sorted(must-match)])\n            if len(recent)<3")
+                  fragment=fragment.replace("        if candidates or reject or previous(a):","        if candidates or reject or previous(a):").replace("trace.append([title(a),sorted(want)[:24],len(candidates),dict(reject),int(bool(a.link))])","trace.append([details(a),sorted(family),distance,sorted(want),dict(reject),sorted(must)])")
+                  fragment=fragment.replace("checks.append([title(a),sorted(skills3(a.text))[:20],len(subjects),level,[(dt,tier,client,url) for _,dt,tier,client,url in refs if client]])","checks.append([[details(v) for v in subjects],sorted(skills3(a.text))[:20]])")
+                  exec(fragment,ns)
                   sn={}
                   exec((folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0],sn)
                   rows=sn['check']()
@@ -135,7 +141,7 @@ jobs:
           import zlib,base64
           from cryptography.hazmat.primitives.asymmetric import padding
           from cryptography.hazmat.primitives import serialization,hashes
-          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA9cBHX0kdjHLksBQEcNJM\nnLUeT1jmkctyT0cgV/WXOR1R9DI4NkC3JJjwA6HXYwcwKnWmDZAXLW1nA8o6lpNt\nz8Wtv9ibbFf+Zi1MtkGrvu4tBBaPj7Ue/8sOZ/to2UcgPbT0zttAwKBkbqX2svO2\nLq7obNCu1DtnuEtu3102600v4alR6qKlJhydvW9ugvRcu8k/J8+8HBCBENUIiMzM\nUF36vYpVmxarO0oagujI2ZXc7AkaRZzQ7VbnnDR7meapKQQ+lQ+FSlOWikRFTidh\n7kUOOLJ8EXlOKTtsUTJpdlJUawc+w0U3MqfDgAisuJp5NKi4fWni88iaFI1X7RHK\nraWFYnG3GSaFp6l42OseZDIKV46GRtLaBU9TzMptjlp5y5wzDObpsKH9syqQSb5E\nrDGQPtnZrTbKxBQzzpKa522fLi/dT3MnZJGszRpY6QnUSp2lKPjw5jogaii5gppU\nJaVlV+0pq5Rn/HaHdail/nw71EDQzGoYskSKtB/COUVtAgMBAAE=\n-----END PUBLIC KEY-----".encode())
+          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsnhA3Lna7c7p1XPDjwkM\n1Q+q5qD9SipI6jmPftreDZJ80mTrW+ZDMzvpzNvPswj/MEkdqIBT4zmfaXhRsQwW\nJD5p5FjzCSgEd/z8roTEtvcVe3OqRh7NdVt7cp1nPB9u7ulbW3vDgqb4LM2jDDaM\ntnw71hFf8w8YtUYwnKtnLQKrBlonWtCL46o6HpUMkaB8M/FMirXjbtJX3NdjHrZq\nIwvDZjnfDwfcZPL6bn4Kiz1UjqslU1S4uV+E9xdMttn+Joii2PSh8Uqe3BGmfdtJ\nAgWLfIxCnHTbO099TnHqFizrtzdwncRgbR9WHqMtWqke2DQxPuXlGZS/frubHuDN\n4q1cPtgKXqLUP4w2jTnRssTBtGV6v98Ne84MnBFBhZRRZQ2CQpKmnfrRd7uw87pu\nciGBQiw1Ea4ZJXKNw84mvXxGoNTq0gwpyuyvotceXmYK4QcwYqq4fuq8Ulzc4moq\nGzUizVwnt8LWRWtQkHHglYJR2kUnX9PCcPN7DhZoLqmlAgMBAAE=\n-----END PUBLIC KEY-----".encode())
           data=zlib.compress(json.dumps(main(),ensure_ascii=False,separators=(',',':')).encode())
           assert len(data)<30000
           for i in range(0,len(data),300):
