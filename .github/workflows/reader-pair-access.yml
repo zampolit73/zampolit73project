@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Stage pinned transport in isolated BH26 directory and verify imports
+      - name: Compare no-login Telegram transports within reader network policy
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAt44KQtUOkxp7ZtpWmUxA
-          oBOJ73gCDgTK+HDW0luKNI0L9V9/SWy6gf8plfGdLPl4NVd9dKt0XNR/WnWmwDYW
-          P205Oqnz9TSIt+PSQbsEtO9H4sylTnIhPlCaLT/yyugh3Mqr21uQlnjroiUoeE1b
-          mVrAhx8k4GjE0aYBmbHgJB8mKnNFazLb6zbfiAIssEB+hGnDrsptSpVi3DPs8fHq
-          OGBh2m0cFEFi9BPTJLTQ6VSm6spsIqksC63QAzTUW91aPfCEpshPdxdSNywmmVFP
-          kvBIR9ga1PBrH0ERYPPdfC3AEQ+oAKXuVF1UgAM4NLItywqtCskR6lMj6CIjym/C
-          oXhnsrCid+yVuX9nqDT+J0dSTDg8RLISvZIfFh5eAt3pwPpE7uF0L1m/HcoYUUHR
-          heTM0rCPICt9fAPvVvrgAzzdz+MdZozl+J58+l1fkbkQgGG+8DrhTt3S3V2Ev0OK
-          cHGlMAIpfdMNDN4pp742a4qwCVME7fmx50G8e2S3wk3tAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArl9EilSr9EdR8qHJSuos
+          AV6r1xNYkwlbgIvABgxAX1r0N7Ex8x9INyHWNFCw2yqdUJsnNOLX811pGPlfZzRP
+          XktNqlRNF8JHstj5trxUmRkDWlcpuCpDEwIxKaSJxfMdrjIQ0kOhA5DqRTAHURv6
+          8Ch4ZP/MKzYOoBp8slLjIh6tysowWIMxmmE23DEz+4yq5y0P1uoZmA6uTake91+r
+          /CVogEIClLUdgOO/c3ZCpH3FhvAWkVl48gQvl4Gm1nSUNgt/x74plao9bu/9/upo
+          esvR5bNN1ftcMPjUSurGuPedJUJ00ZTTwWUnkTwDJr1D7fWWcg0X13VK1oVhVMNS
+          ktEc5b5MjHoSHtt7jjQdtiL53WjW4T2F9g9OMX51P9b9SmznUIJLhBdbd2QK6BYe
+          deJsJHVUWZY6WeMa77jKZhzXNOqUQhMVBtKEdTntegU9164ko4ZCelg8S/8LCg2j
+          UK5iNKReKNiqCEm9SQEa0HXQdHsUaXQBP/Ctqi3d4i//AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -47,7 +47,9 @@ jobs:
           ASKPASS
           chmod 700 prompt.sh
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
-          cat >provision <<'PYTHON'
+          timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+            -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -74,64 +76,52 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='6cab7008b4b38bc6a7882020c8726bd994cb4e3c9d93a05c130cab4016fb96cd':return [95]
-              import tempfile,hashlib,zipfile,io,base64,shutil,stat
-              root=Path('/opt/bh26-collector')
-              dest=root/'transport-1.12.0'
-              assert os.getuid()==0 and not root.is_symlink() and root.stat().st_uid==0 and not root.stat().st_mode&0o022
-              if dest.exists():return [10]
-              with tempfile.TemporaryDirectory(dir=root) as td:
-                  d=Path(td)
-                  payload=base64.b64decode('PAYLOAD')
-                  assert hashlib.sha256(payload).hexdigest()=='DIGEST'
-                  with zipfile.ZipFile(io.BytesIO(payload)) as z:
-                      for name in z.namelist():
-                          assert not name.startswith('/') and '..' not in name and name.endswith('.py')
-                          p=d/name
-                          p.parent.mkdir(parents=True,exist_ok=True)
-                          p.write_bytes(z.read(name))
-                          p.chmod(0o644)
-                  for p in d.rglob('*'):
-                      if p.is_dir():p.chmod(0o755)
-                  d.chmod(0o755)
-                  check=subprocess.run(['/usr/bin/setpriv','--reuid=nobody','--regid=nogroup','--clear-groups','--no-new-privs','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import sys;sys.path.insert(0,sys.argv[1]);import proxy,proxy.tg_ws_proxy;assert proxy.__version__=='1.12.0'",str(d)],capture_output=True,timeout=12)
-                  if check.returncode:
-                      import re
-                      return [11,check.returncode,re.findall(r"ModuleNotFoundError: No module named '([a-z0-9_]+)'",check.stderr.decode())[:1]]
-                  os.rename(d,dest)
-              return [1,len(list(dest.rglob('*.py')))]
-          try:print(json.dumps(main(),separators=(',',':')))
-          except Exception as e:
-              import traceback
-              print([type(e).__name__,traceback.extract_tb(e.__traceback__)[-1].lineno])
+              script="""
+              import asyncio,sys,json,time,logging
+              logging.disable(logging.CRITICAL)
+              sys.path.insert(0,'/opt/bh26-collector/transport-1.12.0')
+              from proxy import tg_ws_proxy as t
+              from proxy.config import proxy_config as cfg
+              from proxy.utils import DC_DEFAULT_IPS
+              cfg.fallback_cfproxy=False
+              async def main():
+                  out=[]
+                  for dc in (2,4):
+                      try:
+                          r,w=await asyncio.wait_for(asyncio.open_connection(DC_DEFAULT_IPS[dc],443),4)
+                          w.close()
+                          await w.wait_closed()
+                          out.append(1)
+                      except Exception:out.append(0)
+                      for n in (0,1,2):
+                          cfg.pool_size=n
+                          pool=t.ws_pool
+                          key=(dc,False,False)
+                          start=time.monotonic()
+                          await pool.get(dc,False)
+                          for i in range(60):
+                              if len(pool._idle.get(key,[]))>=n:break
+                              await asyncio.sleep(.1)
+                          count=len(pool._idle.get(key,[]))
+                          elapsed=round((time.monotonic()-start)*1000)
+                          await asyncio.sleep(1)
+                          hits=0
+                          for i in range(count):
+                              ws=await pool.get(dc,False)
+                              if ws:
+                                  hits+=1
+                                  await ws.close()
+                          await pool.close()
+                          out.append([count,hits,elapsed])
+                  return out
+              print(json.dumps(asyncio.run(main())))
+              """
+              import textwrap
+              script=textwrap.dedent(script)
+              flags=['DynamicUser=yes','NoNewPrivileges=yes','ProtectSystem=strict','ProtectHome=yes','PrivateTmp=yes','RuntimeMaxSec=68','MemoryMax=192M','RestrictAddressFamilies=AF_UNIX AF_INET','IPAddressDeny=any', 'IPAddressAllow=127.0.0.1/32 91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24']
+              r=subprocess.run(['systemd-run','--quiet','--wait','--pipe','--collect',*['--property='+v for v in flags],'/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-'],input=script.encode(),capture_output=True,timeout=75)
+              if r.returncode:return [r.returncode]
+              return json.loads(r.stdout)
+          print(json.dumps(main(),separators=(',',':')))
           PYTHON
-          python3 -I - <<'PACK'
-          import io,zipfile,hashlib,urllib.request,json,sys,os,base64,tarfile
-          from pathlib import Path
-          files={'proxy/network_debug.py': '4a4d014c764439df076d15cbbaae819411fd0c5da0cf7fb9b3a630bf0ddeca2d', 'proxy/pool.py': '9715fe93827763e5fe970bc965159280b7c6f17e4b256d4068a66ff86f693727', 'proxy/_aes.py': '5b07f23c1d65140fb933e2c31d42817012d2ff4b60664f69146fe2554d54d528', 'proxy/event_loop.py': '3b40bf3ad1575ba827fc7d188794d01fd07c58519294d93bd0a7fbcbbd501ee5', 'proxy/config.py': '7d3b83a72d9d91db397a19c25cb5a3b5211f8c5aaf52235b7e03e0bc7293c6be', 'proxy/__init__.py': 'da93f6a2c146d36bd651ade2ebf06f3b82de013f5456d7d040cd29ca5cbbfa51', 'proxy/utils.py': 'c5b21a40cca33b1a7b230192ecdf132e8a59b765232547d372dc2fb53f4f8de8', 'proxy/bridge.py': 'be1332cfc1c76f327cbb00b7a57c47a725bfd9d361d5a8135d94e89c16971118', 'proxy/h2_transport.py': '3cf17bb062cd09cdc028fd44f1706fc03243ed3b7348162135242a8e4c07fcf9', 'proxy/fake_tls.py': '623800b3aec63f542cc5ec7d5e277c8f33f0ee97d3bd0f09f6d389ae70e649e4', 'proxy/cf_websocket.py': '792afb55861f89303bd8af97108030aaae760c476516306581135334e43279aa', 'proxy/balancer.py': '3d4330488b968e146286b14790c0814eae3efe5d0f26206572369ca6368eed24', 'proxy/cf_h2.py': 'aaf04c059d7533ba91abe4f201a5bf9ee6db01c312ff129fb841d4e69082aee7', 'proxy/stats.py': '4a54b09e384d77677e48bef81ac0ecfc201278ec5462aafd7ce4a5edd91270a7', 'proxy/raw_websocket.py': '8b0fb019c9a38e35adac8d3c77374257419d577e1adf870d8ebab04df8657949', 'proxy/tg_ws_proxy.py': '4b8f5ede4537328f019750c206d01df7a72dc7a2739625291238177d60d11fc2'}
-          tag='3fc8b9ee984fc36f52d59b2323735dc8d681864d'
-          def get(url):
-              with urllib.request.urlopen(url,timeout=15) as r:return r.read()
-          out=io.BytesIO()
-          with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
-              tar=tarfile.open(fileobj=io.BytesIO(get('https://codeload.github.com/Flowseal/tg-ws-proxy/tar.gz/'+tag)),mode='r:gz')
-              for n,h in files.items():
-                  b=tar.extractfile('tg-ws-proxy-'+tag+'/'+n).read().decode().replace('\r\n','\n').rstrip()+'\n'
-                  assert hashlib.sha256(b.encode()).hexdigest()==h,n
-                  z.writestr(n,b)
-              for spec in 'h2/4.3.0 hpack/4.1.0 hyperframe/6.1.0 httpx/0.28.1 httpcore/1.0.9 h11/0.16.0 anyio/4.12.1 sniffio/1.3.1 idna/3.11 typing_extensions/4.15.0'.split():
-                  info=json.loads(get('https://pypi.org/pypi/'+spec+'/json'))
-                  wheel=next(a for a in info['urls'] if a['filename'].endswith('-none-any.whl') and not a['yanked'])
-                  assert wheel['url'].startswith('https://files.pythonhosted.org/')
-                  data=get(wheel['url'])
-                  assert hashlib.sha256(data).hexdigest()==wheel['digests']['sha256']
-                  with zipfile.ZipFile(io.BytesIO(data)) as pkg:
-                      for n in pkg.namelist():
-                          if n.endswith('.py') and n.split('/')[0] in (spec.split('/')[0],'typing_extensions.py'):z.writestr(n,pkg.read(n))
-          b=out.getvalue()
-          p=Path('provision')
-          p.write_text(p.read_text().replace('PAYLOAD',base64.b64encode(b).decode()).replace('DIGEST',hashlib.sha256(b).hexdigest()))
-          PACK
-          timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
-            -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <provision 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           echo
