@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsMRPmp7CrJg4dnq3Jt1D
-          XVFZL6vSkMryMviLdqqFz+sGb4bVCnZpghcJQUvJuX5YitlEC5WCkSGs3vGJEIeT
-          sTs0UAbsoN8CGVW0mUMUfX9P/OmrDoQ9GAK5QMkDouutY1csieksp3fI1gJapyfx
-          E1gnR12M2rc074z0X7dNPtLSJ2hGW2Qz/uWzhKpChz1HUch/tdFIO78cNN7xo87t
-          GKmS+EXGxR/owz7Kcg0g/S3h1sCONCCyBXqOgseABAAIcRcN0Lv6C1Tz4Pf6P51X
-          X8ZwxvZuC7DuMQdT+86mKS9A2NI7Brky3XW8PBV4OwMQn9ZbbdqHTZuu7JGzN4V6
-          KVcZZX85jlv7dYDr72IKBiWS4fLG2pmmKecw4WInTu7+MYMd9xsoOtY04wlt1pm6
-          BeC/sEhsk7nsX8a6T0c58AiRJnQTqQQ6zmkdQdVDqMzFPRcOw0PXMaDGKA2AQgy6
-          ZpQyCoRNfqyinneSMqyICbUVGnhlfnZnXbsyBzQ80cd7AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnxAvMvfPAvQ+BMeNNaTt
+          n+lySlWobZ5oOWk3EZvxuW8jnyuU6aWG0/NPKxaZlfez6MZGNoLmBhVypPMofc7W
+          GWvoec0TASR9ztqwNKKdZcapA1uaISOGqV0YPSXaJp2PO6bgMj0SgDcZFiJLuOZI
+          zDSQ3ZQuAd1PiAhciHl9+dVZxnhvwVvDVLakB7IiarG+03idZJzgz/7hC5F842me
+          GXnXU1aw5QjmCpZS0ijBzcVlYWlNUS99EDyD578/+lk2qSVsp9JQRNm24/rH9BFD
+          VrX8hGLLMTIHVXrpO5ejb/YpURU9nOLN0j7HSm/zbdrB6TruRWV5xEEeIL0S2wMd
+          FSyl7JCsLVAf/U4tTrf8UQ48o/cI/Az1C5qSYLiUQ0IWgDHsaSDzTKgBA4mqf1pp
+          3DZfISqmfqY3IhpQ1pDmD1qIsnd1DGRaVtlxCR68AOkHVUGeQEU6LlA/rHYLBg4c
+          WUt+iAvBDoYLaQsmdMLIhQVJloo3BZpnO0DLUslHMtJ9AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -78,17 +78,18 @@ jobs:
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='bc32dda6f19ae98360494fe27972c920344663d9fe8041e6e1a581a9e96c686f':return [95]
               source=Path('/opt/bh26-collector/selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0]
               if 'dst.open' in source:return [0]
-              source+="""
+              import textwrap
+              source+=textwrap.dedent("""
               try:
                   r=check()
                   print(json.dumps([len(r),len(private),len(private[1]) if private else 0]))
               except Exception as exc:
                   import traceback
                   print(json.dumps([type(exc).__name__,getattr(exc,'code',0),[f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename=='<stdin>']]))
-              """
+              """)
               import textwrap
               r=subprocess.run(['/usr/bin/python3','-I','-B','-'],input=textwrap.dedent(source).encode(),capture_output=True,timeout=45)
-              return json.loads(r.stdout) if r.returncode==0 else [r.returncode]
+              return json.loads(r.stdout) if r.returncode==0 and r.stdout else [r.returncode]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
