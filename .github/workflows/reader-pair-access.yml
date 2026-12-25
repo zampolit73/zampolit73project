@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn2VxlZipjLdKKv6XCP7h
-          9gYRIBNUn6TwL2cbKUNYLwBrlA1h5IvUQc5sOePMeNhRLK1inTFPwQcEKJlfEk7p
-          jUdLEgWu862Zl0KSaiTOHlkn1vCysorYEJ+r/ndG90+lq64slGDiDNxvM2aA2ChH
-          VNrePRTi7BTj4jAEziJ2/j/tiPaQ3L5mgKmCaNBC2nXNjvd8yT1QTBR/pk4pBSaC
-          pC4L/egNc3TUNdpnpWPg9GdQtnYpvE6IAtSGzMPxig+GrzXaSCUl1loaPXh9aD2x
-          hQJzqlquNJM/OtEW/byAUJXfdORvkzm0bx3Ax12LviysmWF5X5kEC9MD5wyTjgsE
-          IfedZjIE1EBQ4HUaWR2hEJpt0oB/0ES6noT6HJNAcudUC2sgBYJvO4zvrQo+louy
-          3mwb+tvjmyrTYz839KWtwt4yOs9RjgNfMHBMKFaIvmClCePsDyEU5p58dSvIrg0z
-          /zCqz/UDcXmVD/hUeGVmREFan/nt2D9NYNIHTb8e9w2RAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwOz5xsoGOp1kYXrJZhCT
+          cvnFUtrYaVjwMcK8P/NZiD3SlghdHyj3P04J2duQhlupC5DHVQaJwFgA/YPcA8X4
+          Ju0NmbeWSK2e00YbgEbuJGalarNXOLtc4tmoD1iqXh1CfrXKigzvQ9+s3mRP/de5
+          l9ho7h/oHMdW+74nPecmHXbgYZud6daK/otl5qeWZEd7Sfj8o6ogLhG8V50Us6sa
+          /F/AlzwKkp5pgUQRnjhShzIP0nz9gygeo/+UcRHV5JGFURlaPrT/lbnIwLVwOIdO
+          6aTa7h4pb0T18tIljijWBngwgh7V1Nli87YvIVrr9CbeNMtqpH4GkSHkYlH7mTHG
+          0F3IdJtcnEEETixhrx/7Khdc83NuRE2fVc1TykjR3DUsSJhsfHAvQkfQUFOaww4x
+          SQc343y1utBg4cpVwISgQ68BOR1CDbhgrWLW7TdLOJRxC2YPZ/dYECK0xR0cF/co
+          4qzOqf27jucDAdilyEcyZi++IbZESZL6TG1wjcFkKakdAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,7 +49,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | python3 -c 'import sys,zlib,base64,subprocess; data=zlib.compress(sys.stdin.buffer.read(),9); assert len(data)<30000; [print(base64.b64encode(subprocess.run("openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256".split(),input=data[i:i+300],capture_output=True,check=True).stdout).decode()) for i in range(0,len(data),300)]'
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -77,15 +77,9 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='0278d581aac714125a48d09b2c965fdbcb766dce35f120390f0c714be09926f9':return [95]
               try:
-                  import urllib.request,re
-                  out=[]
-                  for u in ['https://hireseeker.ru/vacancies.atom','https://t.me/s/itworkhubchannel/819','https://hireseeker.ru/vacancy-list/format/remote/erp_development','https://t.me/s/it_implant_outstaffing/887']:
-                      try:
-                          with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'IRLIX Bench Hunter/3.0 (public job search)'}),timeout=6) as r:
-                              a=r.read(2500000).decode('utf8','ignore')
-                              out.append([len(a),a[:300],[(p[:30],len(p),'Rancher' in p) for p in a.split('data-post="')[1:] if 'Rancher' in p],a.count('<entry'),a.find('Vanessa'),re.findall('href="(/vacancy/[^"]+)"',a)[:3]])
-                      except Exception as e:out.append(type(e).__name__)
-                  return {'stats':out}
+                  import urllib.request
+                  with urllib.request.urlopen(urllib.request.Request('https://hireseeker.ru/vacancies.atom',headers={'User-Agent':'IRLIX Bench Hunter/3.0 (public job search)'}),timeout=10) as r:a=r.read(2500000).decode()
+                  return a.split('<entry>')[1][:215]
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
