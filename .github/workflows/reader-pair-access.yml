@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4jIsHAhnb/pXLQWLM1ld
-          VKZQXDu7H5Qa/uezG39fMU1AyfIz/gMpCxpCuXJIgI8Sbq91LIePWRXpQo/0qDAX
-          PIoJJNU9g63sloXQc04kSmUm85mBQSVGobmUsOl9+RDONv+GJBdLdWYrD33rRm1h
-          jySRHbNi6ivQVTmYuG7MvQ/ugyaKzN7oCQq6tBoTC2R3AVq0OSJCBDWGHn5CsLfl
-          g+z8YtRm9uxEyW9k4u0+1L3rdgl61HQrVCUOzdkOFFnhsziXyGqrjfbpNl949qUQ
-          eIdmwH9zTSXBlJG/G6DM4zkWyG3mUs4pgdYmHb1UK6hbHg8Yk11X6aTfzTUPBiHU
-          eT0axI7kUXiTPr3ODFC6i/VHkUn9yNrsUByX1NxVOKjY4GQrbpUFJ3y+d1NzxhZU
-          CSgKryGBT5Uuu0hMV4AEVJxmJQniwcEkfwk+D4pA4EDkbDM7G72DgQe0WkP852YK
-          0dyjKi8t8gMm+WKjHIP7jE3RnIp2uh6qq9xc7kgw5m4DAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAs8CDHTMuKPe+f5vSLDi5
+          y9ArUY7RXH9yh+/HqoCz8DThPD40Fyp1hQaxL7JGwPOa0Mb4hp922xEuqWO1bCRY
+          muonWKAf/MyY8f0ies3aCPmKDQQpaVZFJhNipfGxucHGxl+uqz8GM6ximOjhERwg
+          RenlZkIkkVdRdDeLl3fbsPfDasfpnpPdwseg5rd+Dr0MnuSWLqdS+O8goKaN9bKu
+          c0JXKBuDOTadC0mr0ZyxzPTVhKfnuawuElqoDKb+3pGH5ZeqYgumguowEbd6ai0C
+          ratR+xu17sC3ogWt6Q2xuv1gVf94BNmiX2iXZNQxHYh/suKdOUlSPWw5lEOBpsVF
+          kGlu4qZeNcm1v8F7sZX6zBJZWzTDWdwQMYd0GBJ7HsLMQ+rICmi6iYvuyn6/fdrk
+          yUBxO2921ak6boIzcwmJSk5VkNvn4M9w9LhlbmB2grZh9F/Y6XpkzLF8wZP+523f
+          /g3BPvvcWrJ0ydwG3iNRQBcq6Py6o3OFpGnNlHznGWoXAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -176,7 +176,7 @@ jobs:
                   db.execute('PRAGMA trusted_schema=OFF')
                   a=record.get(k,[])
                   if len(a)!=28:return [96]
-                  out.append([db.execute('select attempt,stage,elapsed_ds,kind,reason,code,up,down from work_breaks left join bridge_state using(slot,attempt) where slot=?',(slot,)).fetchall(),db.execute('select stage,requests,pages,errors,ms from work_log where slot=?',(slot,)).fetchall(),db.execute('select count(*),max(amount) from forum_inflight where stop=?',(a[21],)).fetchone()])
+                  out.append([db.execute('select attempt,work_breaks.stage,elapsed_ds,kind,reason,code,up,down from work_breaks left join bridge_state using(slot,attempt) where slot=?',(slot,)).fetchall(),db.execute('select stage,requests,pages,errors,ms from work_log where slot=?',(slot,)).fetchall(),db.execute('select count(*),max(amount) from forum_inflight where stop=?',(a[21],)).fetchone()])
               return out
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
