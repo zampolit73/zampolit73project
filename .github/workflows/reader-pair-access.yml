@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnxPkDN/u0YZB1FdHwH2E
-          ENGQxnOYGzZDSyuAZZSfw3os0i7Jf9csmNyaWsD4yMTDML6sBZT+it3upPsohEN9
-          mrKHqkdWANj0iEEn5Dh3pRtz1RGHT0+p8s4MvjgEHnsm3RjUeBO+TrxcqXIRQoVh
-          SlyEdyRDg8lbRuhGbRMVCqzicI8t9GWQ1O7pNUzqjyI5b10UO07KsJTCPX5oLWw+
-          3cn6f3ah/1HqEgTX+0cXE2x4Jn30Fz/OHWR1JvnqFDiPtADsSd9U5w1PPlf9aRmm
-          WuL1N2bJY/Q/ggt4IiCy4R+2oY+bvEa77WqHaWsLaoGqDkov7HC15qJNVMjQr+1p
-          l23crhlvFAiAj37k/koDNGQTQj5wQ9q2NlDXJWiZtPIMO1VoqezhIOnhN7AhWF/U
-          dK9In4M9sP0c5CTG0Vv6k4G9Jb6KZ53GtoZW2SLFuG20Tz0E71AcwJ2fKgr1jBzF
-          eeGkIx19ckw64HLefR2HkAMidjqolIqYtDbxQjmjNnonAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp9ISwSZtKYWPrPLOElOG
+          1HMKkp3bz1NGZrcDyWdX5oTAMAZhJsp9tuVIhk6hCCDBeMnUtnxfHW5iZl4CIuqx
+          7hyMzYVdqiKbENy8M4snVyniHAJwOhXGAJmWDkj7cvOj0UawIQGgREbIAOK9HFxT
+          yvmatofGoQMvt4P7R0VXibwe1Gce6xlYPvLKTTggqD8Yk1gRiVxrEHhzTUW1hZnH
+          u+DoG7VuNdncpjpQi3aOUNB8CZurCJgKG8Hae64JIE3cvAlDIGEzbUh2p8E7EULk
+          8IbGew8DR1HZN17+hxncYpwMPxinDT18A9/LM7rnsOrfwAbuM7GAob/P7kEj3WNA
+          L/ZV5BaezwNVj0K1wBvMf0KyEjqPrSX4V8vrBqUF6X2dY64iVmZdg1pKPKRPysmN
+          0mw93nZXnUEfx90DP9R+Z5uqKQi3IUR0opc80+cZnZjL8IqAiWvkxj54WpQgk07M
+          EMx1Dd/AilXp2m71V1RIVc44o6Uk0I5LnhPUUPN9wJMnAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -91,7 +91,7 @@ jobs:
                   import hmac,re
                   mode="send"
                   if not (mode in ['dry','verify','send','receipt']):return [85]
-                  if mode!='dry' and time.time()-slot> (575 if mode=='send' else 755):return [84]
+                  if mode!='dry' and time.time()-slot> (642 if mode=='send' else 755):return [84]
                   folder=Path('/opt/bh26-collector')
                   g=(folder/'gate.py').read_text()
                   def check(ok):
@@ -126,7 +126,7 @@ jobs:
                       return [[stats[k] for k in 'nin lin texts leads cases repeated clusters named review fit excluded ask n_total l_total n_verified l_verified profiles revoked conflicts format unmatched below n_units l_units'.split()],[[len(jobs[r]['verify']),len(jobs[r]['cards']),sum(len(c[1].encode('utf-16-le'))//2 for c in jobs[r]['cards']),ledger(r)] for r in 'nl']]
                   before=report()
                   if mode=='dry':return [auth,before]
-                  if mode=='send' and (auth!=2 or any(not ledger(r) and len(jobs[r]['cards'])!=1 for r in 'nl') or stats['revoked'] or time.time()-slot>575):return [86,auth,before]
+                  if mode=='send' and (auth!=2 or any(not ledger(r) and len(jobs[r]['cards'])!=1 for r in 'nl') or stats['revoked'] or time.time()-slot>642):return [86,auth,before]
                   results=[]
                   for role in 'nl':
                       j=jobs[role]
