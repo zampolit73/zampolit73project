@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: BH26 bounded reconnect and persistent delivery queue
+      - name: Check installed card templates with synthetic data only
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsQrJBCeHAoXM1TDEDmb0
-          lFZWnnolVdH1TVnO8Qq+wMP5V/ZxaIvLw/NqWf+kYYBnlG3/4Wu1A4tKk7UccxQE
-          tVUdG0kFyv7yJs9YE9bib5xSSecT4IP/WggxjIQAgVLY5NmqUN25X2VV5jw+HWB/
-          wBoikzI2viLBAaSDI6ygr0uGnMjGq8ejDVIBTVB4Pq1LP4MG51zagy1Znpc7YUGs
-          /Y6xeh27CwN5Yl6KYSbc6h0LwA4hkNi9TEhQP4n33Td7Sp3yovu4kb/p+RkeJZGW
-          aKhZL6ZG8ynZSJthp1senVT3pWvg6RUH6kJlanb1G84Rf0mf9VkdV2i28bxdRKnQ
-          2joGd8d85yaSpRthj4OBTvX+sWF25GBgA/u0HF16kg5fYA+Qg0UZGoxlmEsF2nFs
-          GeBMGwiFhVKwRYRsm2kvFf4XAMl86Dqm7kgEy9UCjc1VpoCPZsKHlxHvcWy/7VUX
-          hsQn5E2bo4ki6J1aZJHrHqeRo3ECHrrlqp9+Iz0kNCSTAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtJUn7wYUH/eUbriwcsZG
+          yL2F5KERLWWYnxMYBhXihSY+XPlf9y5/cWEPIwBklClAASViFnaLburPRKXSLHn/
+          H4mob/Q5A3i5d7fyJcrGYSx+FanpY1cOGg8vyo/ToEfAsX8dnN+U6sxrcGil5/Tt
+          kZLSdUyVF2Oj4LrsmB9noodIEQTTNQxMZ4/i19LIrT6kV2R0Bnw6xQT/fY7H5aC1
+          jJWgheHiWdfIMLrDWPYHV4ocFa9Hye+Q6yazs0CtALcTlo9snhTBBrHmfFFE7QBW
+          EqjTXpdh7NsHnSaz6IUY8mXiKbaZBlJtXo5j40vPyVNgzyI9oNMe+LfBIX8Fi1tG
+          D5xF1DX8CpUM14AMaSWlQncyFwcbCSAr4P2O9qtkz3RpcV3x6Cps3N9sqJ7t4qXi
+          0WWsBZes1oCK+WCngkBKJlOjSJFua7ouuXkbQKPXQJ5V5iEnkaIOkxPhT6iHrXVN
+          dydsz/TcDAEWUxj5KexKLMbw5JD57zWujK38BgbsNubbAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=1798200900
+          slot=int(time.time())//900*900
           base=Path('/var/lib/bh26-collector')
           permit=Path('/run/bh26-collector/permit')
           unit="bh26-collector.service"
@@ -67,117 +67,27 @@ jobs:
               row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
               db.close()
               return None if not row else json.loads(row[0] or '{}')
-          def upgrade():
-              import hashlib,tempfile,fcntl
-              folder=Path('/opt/bh26-collector')
-              old={'read3.py': '6ab9a2c69fddbd43a59151a8da1f14a4fce63f379dae8861afa8c3c34431f6a0', 'gate.py': '4fdca7f31438cc1410c65ddea475faca6d40aaf1c2c233a24735d95907d925d9', 'selection3.py': '67cee3256d2cea92277a5c5189591c318c4d47d1633eb52c16bf9423360139bf', 'dispatch.py': '285518281617999aa1a85987bd74dd544aa1eb9dcb8dc9949608899c3480d292'}
-              expected={'read3.py': 'a31e1c717db094b52e6ab177e64f2a88494c2b06c48a8f48514b75f1b47456af', 'gate.py': 'c9aace55491fb9640995b7e8bbacbbb006169424efd41880cb5658637225318f', 'selection3.py': '67cee3256d2cea92277a5c5189591c318c4d47d1633eb52c16bf9423360139bf', 'dispatch.py': 'e7d16c563d828f665be04f79250961ab7de1aae80d809b69fd17dd7818a05975'}
-              patches={'read3.py': [(1183, 1184, "            ensure(not brief or (slot in ('n','l') and len(brief)<=350 and brief.startswith(('Наташа' if slot=='n' else 'Лена')+' · ')))\n")], 'gate.py': [(234, 234, "    def skill(t):\n        return {'python':'Python','java':'Java','js':'JS / TS','net':'.NET','data':'Data Engineering','sa':'Системный аналитик','ba':'Бизнес-аналитик','1c':'1С','devops':'DevOps','go':'Go','ios':'iOS','android':'Android','flutter':'Flutter','scala':'Scala','rust':'Rust','cpp':'C++'}.get(t,t.upper())\n"), (235, 236, "        families=', '.join(sorted(skill(t) for t in tech(item.x)))[:64]\n"), (238, 238, "    def clip(s,n=85):\n        text=clean(str(s))\n        return text if len(text)<=n else text[:n-1].rstrip()+'…'\n    def field(item,pattern,n=68):\n        vals=[]\n        for line in item.text.splitlines():\n            m=re.fullmatch(r'[^\\w]{0,8}(?:'+pattern+r')\\s*(?:[:：]|[–—-]\\s+)\\s*(.{1,500})',line.strip(),re.I)\n            if not m:continue\n            value=clean(m[1])\n            if not value or re.search(r'@|https?://|t\\.me/|\\d{7,}',value,re.I):continue\n            if value not in vals:vals.append(value)\n        return clip(vals[0],n) if len(vals)==1 else ''\n    def broker(a):\n        return field(a,'посредник|посредник проекта|интегратор|компания-посредник',48)\n    def sector(a):\n        return field(a,'сектор|отрасль|сфера|домен|индустрия',42) or 'уточнить'\n    def conditions(a):\n        place=field(a,'локация|география|город|регион',46)\n        fmt=field(a,'формат(?: работы)?|режим работы',44)\n        start=field(a,'старт(?: проекта)?|дата выхода|выход|начало',38)\n        term=field(a,'срок(?: проекта)?|длительность(?: проекта)?|продолжительность',38)\n        return ' · '.join([name+' — '+(value or 'уточнить') for name,value in [('Локация',place),('формат',fmt),('старт',start),('срок',term)]])\n    def money(n):\n        return format(n,',f').replace(',',' ').replace('.',',')+' ₽/ч'\n    def quote_text(a):\n        flag,price,_=env['quote'](a.text)\n        if flag=='numeric':return money(price)\n        return 'не указана' if flag=='ask' else 'сверить условия в источнике'\n    def needs(a):\n        info=field(a,'требования(?: к кандидату)?|обязательные требования|ключевые навыки|стек|технологии',200)\n        if info:return info\n        clue=env['clue'](a.text)\n        stack=sorted(clue[1] if clue else tech(a.x))\n        return 'В тексте упомянуты '+', '.join(stack[:11])+'. Обязательные навыки сверить с заявкой.'\n    def size(s):return len(s.encode('utf-16-le'))//2\n    def source_line(a):\n        if a.link:return a.link\n        return link(a)+' · '+time.strftime('%d.%m',time.gmtime(a.when+14400))+' · искать по «'+clip(title(a).split(' · ')[0],36)+'»'\n    def candidate(item,entry,num):\n        _,_,price,doc,review,p=entry\n        _,name,contact,position,stack,level,place,limits,*_=p\n        rate=env['quote'](item.text)[1]\n        gap=('запас над минимумом '+money(rate-price)) if rate is not None else 'разница неизвестна'\n        common=', '.join(sorted(skill(s) for s in tech(label(stack))&tech(item.x)))\n        match='Предварительно' if review else 'Подходит по стеку, грейду и ставке'\n        checks=' · '.join(t[0].upper()+t[1:] for t in review)\n        if grade(item.x) and grade(label(level)) and len(grade(item.x))==1 and 'уточнить грейд' not in review:\n            common+=' и грейд'\n        if tech(item.x)-tech(label(stack)):\n            common+=' · проверить '+', '.join(sorted(z.upper() for z in tech(item.x)-tech(label(stack))))[:60]\n        return '\\n'.join(filter(None,[\n            str(num)+'. '+clip(name,70)+' · '+clip(position,60)+' · '+clip(level,32),\n            match+' · совпадение по профилю — '+common,\n            'Стек — '+clip(stack,115)+' · '+clip(place,55),\n            'Доступность — подтвердить дату выхода',\n            'Минимум — '+money(price)+' · '+gap,\n            'Ограничения — '+clip(limits,130) if limits else '',\n            'До подачи — '+checks if checks else '',\n            'Контакт — '+clean(contact),\n            'https://docs.google.com/document/d/'+doc+'/edit']))\n    def selection_card(a,choices):\n        ordered=sorted(choices)\n        best=ordered[0]\n        review=best[4]\n        action=('Запросить у посредника ставку и условия НДС.' if 'Уточнить ставку' in review else\n                'Согласовать ограничения до подачи.' if review else 'Согласовать подачу первого кандидата.')\n        heading='🔎 Подбор · '+title(a)\n        detail='\\n'.join([heading,'Посредник — '+(broker(a) or 'уточнить')+' · отрасль — '+sector(a),\n                'Ставка по заявке — '+quote_text(a),conditions(a),\n                'Требования — '+needs(a),'Источник — '+source_line(a)])\n        foot='\\n\\n➡️ '+action+' Начать с кандидата №1. Для расчёта маржи нужна себестоимость.'\n        cards=[]\n        for entry in ordered[:3]:\n            part=candidate(a,entry,len(cards)+1)\n            if size(detail+'\\n\\n'+'\\n\\n'.join(cards+[part])+foot)>3650:break\n            cards.append(part)\n        if not cards:return '',None\n        if len(ordered)>len(cards):foot+='\\nПоказано '+str(len(cards))+' из '+str(len(ordered))+' предварительных совпадений.'\n        brief='Лена · '+title(a)+'\\nКандидатов в карточке — '+str(len(cards))+'. '+action\n        return detail+'\\n\\n👥 Кандидаты по приоритету\\n'+'\\n\\n'.join(cards)+foot,brief\n    def intelligence(pair,hint,confidence):\n        first=pair[0]\n        company=hint[1] if hint else 'не установлен'\n        found={label(broker(a)):broker(a) for a in pair if broker(a)}\n        who=', '.join(found.values()) or 'не указаны'\n        evidence=[]\n        if hint:evidence.append(hint[2])\n        if len(pair)>1:\n            clues=[env['clue'](a.text) for a in pair]\n            if all(clues):\n                keywords=sorted(set.intersection(*(c[1] for c in clues)))\n                phrases=set.intersection(*(c[4] for c in clues))\n                if keywords:evidence.append('общие технологии — '+', '.join(keywords[:10]))\n                if phrases:evidence.append('совпадающих фрагментов текста — '+str(len(phrases)))\n            fields=[env['market_fields'](a.text) for a in pair]\n            if all(fields) and len({f[0] for f in fields})==1:evidence.append('совпали идентификаторы проекта')\n        rates=[env['quote'](a.text) for a in pair]\n        comparison='Для сравнения нужны сопоставимые почасовые ставки.'\n        if len(rates)==1:comparison='Для сравнения нужна вторая публикация.'\n        if len(rates)>1 and all(flag=='numeric' for flag,_,_ in rates):\n            nums=[v for _,v,_ in rates]\n            comparison='Разница между ставками — '+money(max(nums)-min(nums))+'. Сверить НДС и условия.'\n        chain='порядок участия компаний не подтверждён'\n        if hint and found:\n            chain='Ирликс → '+(' или '.join(found.values()))+' → '+company+' (гипотеза)'\n        action=('Сверить продукт и подразделение у посредника. Проверить в CRM прямой контакт с предполагаемым заказчиком.' if hint else\n                'Запросить код проекта и название продукта у источников. Сверить ответы до выхода на заказчика.')\n        if not hint and any(v=='совпали идентификаторы проекта' for v in evidence):\n            action='По общему идентификатору сверить подразделение и конечного заказчика у посредников. Проверить прямой контакт в CRM.'\n        head=['🕵️ Разбор · '+title(first),('Гипотеза о заказчике — '+company if hint else 'Конечный заказчик не установлен'),'Уверенность — '+confidence,\n              'Публикаций в разборе — '+str(len(pair))+' · разных чатов — '+str(len({a.ident for a in pair})),\n              'Посредники ('+str(len(found))+') — '+who,'Цепочка — '+chain,\n              '\\nОснования\\n'+'\\n'.join('• '+v for v in evidence or ['Совпадение требует проверки']),\n              '\\nСравнение условий']\n        for j,a in enumerate(pair):\n            head.extend([str(j+1)+'. '+(broker(a) or 'Посредник не указан')+' · ставка — '+quote_text(a),conditions(a),source_line(a)])\n        brief='Наташа · '+title(first)+'\\n'+('Гипотеза — '+company if hint else 'Заказчик не установлен')+'. '+('Уверенность — '+confidence+'.' if hint else 'Нужно уточнить проект.')\n        return '\\n'.join(head+[comparison,'\\n➡️ '+action]),brief\n"), (279, 280, "        if size(body)>3900:stats['oversize']+=1;return\n"), (312, 313, "        pair=[first]\n        for a in cluster:\n            if a.ident not in {b.ident for b in pair} and len(pair)<5:pair.append(a)\n        if hint and label(hint[1]) in {label(broker(a)) for a in pair}:\n            stats['conflicts']+=1\n            continue\n        confidence='недостаточно данных для названия компании'\n"), (314, 316, "            corroboration={a.ident for a,n,b in facts if a in pair and n and b=='заказчик указан в заявке'}\n            confidence='средняя' if len(corroboration)>1 and len({a.x for a,n,b in facts if a in pair and n})>1 else 'низкая'\n"), (317, 323, "        text,brief=intelligence(pair,hint,confidence)\n        queue('n',pair,text,brief if not day and audiences['n'][1]==audiences['l'][1] else None)\n"), (353, 354, ''), (355, 362, "        text,brief=selection_card(item,choices)\n        if text:queue('l',[item],text,brief if not day else None)\n")], 'selection3.py': [], 'dispatch.py': [(131, 132, "    for name,digest in [('read3.py','a31e1c717db094b52e6ab177e64f2a88494c2b06c48a8f48514b75f1b47456af'),('gate.py','c9aace55491fb9640995b7e8bbacbbb006169424efd41880cb5658637225318f'),('selection3.py','67cee3256d2cea92277a5c5189591c318c4d47d1633eb52c16bf9423360139bf')]:\n")]}
-              new={}
-              def good(path):
-                  return not path.is_symlink() and not path.stat().st_uid and not path.stat().st_mode&0o022
-              def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
-              def idle():
-                  return (not any((Path('/run/bh26-collector')/n).exists() for n in ['selection','permit'])
-                      and all(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0 for u in ['bh26-collector.service','zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service'])
-                      and subprocess.check_output(['systemctl','show','--value','-p','SubState','bh26-collector.service']).strip()==b'exited'
-                      and all(subprocess.run(['systemctl','is-active','--quiet','bh26-reader-'+s+'.service'],capture_output=True).returncode!=0 for s in ['n','l']))
-              assert os.getuid()==0 and good(folder) and idle()
-              import time
-              assert 300<time.time()-slot<630 and completed()
-              lock=open('/var/lib/bh26-collector/lock','a')
-              fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-              for n,v in old.items():assert good(folder/n) and digest(folder/n)==v
-              for name,changes in patches.items():
-                  parts=(folder/name).read_text().splitlines(True)
-                  for i,j,t in reversed(changes):parts[i:j]=[t]
-                  new[name]=''.join(parts)
-              for n,v in new.items():
-                  compile(v,n,'exec')
-                  assert hashlib.sha256(v.encode()).hexdigest()==expected[n]
-              
-              # Make a private, consistent pre-upgrade snapshot. Never copy session files.
-              import shutil,contextlib
-              snapshot=base/('pre-cards-'+str(slot))
-              assert not snapshot.is_symlink() and not snapshot.exists()
-              snapshot.mkdir(mode=0o700)
-              paths=[base/'runs.sqlite']+[Path('/var/lib/private/bh26-reader-'+s)/'bh26-window-v1.sqlite' for s in ('n','l')]
-              assert shutil.disk_usage(base).free>3*sum(p.stat().st_size for p in paths)+256*1024*1024
-              for label,src in zip(['runs','n','l'],paths):
-                  assert not src.is_symlink() and src.is_file() and not src.stat().st_mode&0o077
-                  assert src.stat().st_nlink==1
-                  dest=snapshot/(label+'.sqlite')
-                  with contextlib.closing(sqlite3.connect(src.as_uri()+'?mode=ro',uri=True)) as source,contextlib.closing(sqlite3.connect(dest)) as out:
-                      source.execute('PRAGMA trusted_schema=OFF')
-                      out.execute('PRAGMA trusted_schema=OFF')
-                      source.backup(out)
-                      assert out.execute('PRAGMA quick_check').fetchall()==[('ok',)]
-                      if label!='runs':
-                          anchor,n={'n':(1797976800,89),'l':(1797992100,75)}[label]
-                          assert out.execute('SELECT count(*) FROM progress WHERE ts=?',(anchor,)).fetchone()[0]==n
-                          if out.execute("SELECT 1 FROM sqlite_master WHERE name='work_peer'").fetchone():
-                              assert out.execute('SELECT count(*) FROM work_peer').fetchone()[0] in (0,n)
-                  assert dest.stat().st_mode&0o077==0
-              assert idle() and 300<time.time()-slot<630 and completed()
-              assert not active('bh26-intake.service') and active('bh26-intake.timer')
-              def put(name,data):
-                  fd,tmp=tempfile.mkstemp(dir=folder)
-                  try:
-                      with os.fdopen(fd,'wb') as f:
-                          f.write(data)
-                          f.flush()
-                          os.fchmod(fd,stat.S_IMODE((folder/name).stat().st_mode))
-                          os.fsync(fd)
-                      os.replace(tmp,folder/name)
-                  finally:Path(tmp).unlink(missing_ok=True)
-              for name in new:
-                  p=snapshot/name
-                  with p.open('xb') as f:
-                      f.write((folder/name).read_bytes())
-                      f.flush()
-                      os.fsync(f.fileno())
-                  assert digest(p)==old[name]
-              try:
-                  for name in new:
-                      assert idle() and not active('bh26-intake.service')
-                      put(name,new[name].encode())
-                      assert digest(folder/name)==expected[name]
-                  assert idle() and active('bh26-intake.timer')
-              except BaseException:
-                  for name in new:put(name,(snapshot/name).read_bytes())
-                  raise
-              lock.close()
           def main():
               os.umask(0o077)
-              if summary()!=[1,1,1] or not 60<time.time()-slot<670:return [99]+summary()
+              if os.getuid()!=0:return [79]
               import hashlib
-              for name,digest in [('read3.py', '6ab9a2c69fddbd43a59151a8da1f14a4fce63f379dae8861afa8c3c34431f6a0'), ('gate.py', '4fdca7f31438cc1410c65ddea475faca6d40aaf1c2c233a24735d95907d925d9'), ('selection3.py', '67cee3256d2cea92277a5c5189591c318c4d47d1633eb52c16bf9423360139bf'), ('dispatch.py', '285518281617999aa1a85987bd74dd544aa1eb9dcb8dc9949608899c3480d292')]:
+              for name,digest in [('read3.py','a31e1c717db094b52e6ab177e64f2a88494c2b06c48a8f48514b75f1b47456af'),('gate.py','c9aace55491fb9640995b7e8bbacbbb006169424efd41880cb5658637225318f'),('selection3.py','67cee3256d2cea92277a5c5189591c318c4d47d1633eb52c16bf9423360139bf')]:
                   p=Path('/opt/bh26-collector')/name
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
-              import fcntl
-              guard=open(base/'dispatch.lock','a')
-              fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-              if not 300<time.time()-slot<630:return [89]
-              if not completed():return [94]
+              dp=Path('/opt/bh26-collector/dispatch.py')
+              if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='e7d16c563d828f665be04f79250961ab7de1aae80d809b69fd17dd7818a05975':return [95]
               try:
-                  upgrade()
-              except Exception as exc:
+                  folder=Path('/opt/bh26-collector')
+                  g=(folder/'gate.py').read_text()
+                  deployed=g[g.index('def shared_jobs('):g.index('\naudiences,secure={},[]')]
+                  exec("import json,os,sys,re,time,hashlib,hmac,sqlite3,tempfile,datetime\nfrom pathlib import Path\nfrom decimal import Decimal\ndef test():\n with tempfile.TemporaryDirectory() as f:\n    ts=1798200000\n    now=datetime.datetime.now(datetime.timezone.utc).isoformat()\n    state=sqlite3.connect(':memory:')\n    state.executescript('create table config(k,salt);insert into config values(1,randomblob(32));create table intake_keys(kind,fingerprint,canonical);create table intake_requests(canonical,first_stamp,frozen,conflict);')\n    docs=[['D'*30,'Имя','контакт','Разработчик','Python','Senior','РФ','','2500','23.12.2026',now,now]]\n    audience={'n':[-7,1,[1,2]],'l':[-8,1,[1,3]]}\n    for role,anchor,size in [('n',1797976800,89),('l',1797992100,75)]:\n        root=Path(f)/('bh26-reader-'+role)\n        root.mkdir()\n        file=root/'bh26-window-v1.sqlite'\n        db=sqlite3.connect(file)\n        file.chmod(0o600)\n        db.executescript('create table work_peer(ref,did,channel,forum,floor);create table progress(ref,ts);create table work_pending(ref);create table delivery_log_v1(token,state,receipt);create table work_inbox(ref,mid,version,stamp,topic,body);create table source_v3(k,stamp,ok);create table claim_v3(k,token);')\n        for i in range(size):\n            db.execute('insert into work_peer values(?,?,1,0,?)',(bytes([i]),-1000000100000-i,ts))\n            db.execute('insert into progress values(?,?)',(bytes([i]),anchor))\n        def post(i,txt):db.execute('insert into work_inbox values(?,?,?,?,NULL,?)',(bytes([i]),i+1,ts-100,ts-100,txt))\n        main='Ищем Python Senior на аутстафф, проект Сбербанк Онлайн. Требования и задачи на проект сопровождения банковского приложения, поддержка операций перевода клиентов, получателей и платежных документов. '\n        post(0,main)\n        if role=='n':\n            post(1,'Нужен Senior Python, аутстафф B2B 1500 ₽/ч')\n            post(2,'Ищем Senior Python на аутстафф B2B, ставка 3000 ₽/ч')\n        db.commit()\n        db.close()\n    ns=dict(globals())\n    code=deployed.replace('/var/lib/private',f).replace('/opt/bh26-collector/read3.py','/opt/bh26-collector/read3.py')\n    exec(code,ns)\n    def call():return ns['shared_jobs'](state,ts,audience,docs)\n    jobs,stats=call()\n\n    assert stats['cases']==3 and stats['fit']==1 and stats['review']==1 and stats['ask']==1 and stats['excluded']==1 and stats['named']==1\n    assert not jobs['l']['cards']\n    key=state.execute('select salt from config').fetchone()[0]\n    for role in 'nl':\n        db=sqlite3.connect(Path(f)/('bh26-reader-'+role)/'bh26-window-v1.sqlite')\n        for w in jobs[role]['verify']:\n            token=hmac.new(key,json.dumps(['verify',role,*w],separators=(',',':')).encode(),hashlib.sha256).hexdigest()\n            db.execute('insert into source_v3 values(?,?,1)',(token,int(time.time())))\n        db.commit()\n    jobs,stats=call()\n    assert len(jobs['l']['cards'])==2 and len(jobs['n']['cards'])==1\n    assert sum('Уточнить ставку' in a[1] for a in jobs['l']['cards'])==1\n    for cid,_,_,keys in jobs['l']['cards']:\n        db.executemany('insert into claim_v3 values(?,?)',[(x,cid) for x in keys])\n    db.commit()\n    assert not call()[0]['l']['cards']\n    assert 'Кандидаты по приоритету' in jobs['l']['cards'][0][1] and 'Уверенность' in jobs['n']['cards'][0][1]\n    assert len(jobs['l']['cards'][0][2])<350 and 'https://' not in jobs['l']['cards'][0][2]\ntest()\n",dict(deployed=deployed))
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  db.execute('pragma trusted_schema=off')
+                  prior=db.execute('select max(slot) from union_stats').fetchone()[0]
+                  return [1,summary(),active('bh26-intake.timer'),prior]
+              except Exception as e:
                   import traceback
-                  return [87,traceback.extract_tb(exc.__traceback__)[-1].lineno]+summary()
-              return [1]+summary()+[int(completed()),active('bh26-intake.timer')]
-          def completed():
-              db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-              prior=db.execute("SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 1").fetchone()
-              resume=db.execute("SELECT resume FROM config WHERE k=1").fetchone()[0]
-              db.close()
-              if not prior or prior[0]!=slot or not prior[1] or time.time()<=resume:return False
-              r=json.loads(prior[1])
-              return all(len(r.get(k,[]))==28 and r[k][13] not in (1,6) for k in ('n','l'))
-          print(json.dumps(main()))
-          
-          
+                  return [type(e).__name__,[t.lineno for t in traceback.extract_tb(e.__traceback__)[-4:]]]
+          print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
-
-
-
