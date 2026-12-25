@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Read approved work groups into isolated daily audit without publishing
+      - name: Offline deterministic daily qualification and counts only
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA+Pl07jV2Sn8bvTZujzp5
-          aYcDvm9fiNssvIDSR95Y1BlACU4LFK3GEew2qPPLnB1tKs5QlXYoKIANTCRc3Gf4
-          53iCJu3EgxgRFvvR4kYKcFOVQwpiLTP02+RuhfsnXlhXQ1BNChmIfd8SZXkG3p/l
-          EBkQvghZCxnVjUpBOhtY09QMj+Naby95n/c4w/RIIDbl2KwBn2Eu2GztZxdA0JUl
-          XbWaJcpT+0SCdR992gHQiVvuA05B02T2WK/RrWc7NZrjKPovWbXLw6d2kBwCG2g7
-          OlmsAPMn8bGAZGa+XDSQzwWvBXQzyCPYEF/Jrd833E55M1iWv/CCOnMrOtG2nt2u
-          Mb0GDxTwUIDqDbcjhn3pzvvZEJil30w6OzX09iNOCNtRfsjZU/nF+Ldy1tyWZEch
-          bl0XVLwHuvPVBGQZRx8tXzqD/+9TQtl8ZWGi5hmpk6AOfWE6HuvNAgqxKxjQvcid
-          uVbDYBsA+rfAEB8YuQE4bIy08PhfSxwX10zlBzlikJrBAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArtThNKj0OXZ7Y5iGuRrI
+          HahCBkK4v14DJhjPMxWNCUwyMtpF7IwDBXLTWIh4zfjNEEsUrK3zTykbcKKsgcYO
+          0/sj7PH+r3HrhEpua492CpNxPMWPxuV0Y4kvdJTEawt0RXLNDXpMOiBZCEB3cySz
+          18FB8wSJxkKXyGR5WDvpFQUKnmch7HswfFnhzlMA9OVa9aKInL6tSMIsdNedX4KV
+          qz7kQqVa0r3Se+IUUr3htnDKZgtRr3Hi/7sjJ2jjFOzLoUeXS6wKSsiitACU+Kik
+          gSdSYyUr5xjGZIVJ7SF3fU5shzDZGOr/oxnbHdZY4jsVvEfpSwuPzugRjL2/7O8Q
+          3bjPH1zeD+6VK9UJvgJcyfRImxvf1j7cBEC6m9i5QhvBakrTy9xBrV5fRFYgzThv
+          h9fBUscxo51IgaHbIDBzKJVvXuawdiDXQWljEXS63CABb4QEs/SykvyidFyLyTt3
+          aYWZjByJcH79lJzgBdcjeiGRo1+lf+O/pIm3pqqnm91NAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,53 +77,135 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='57886a3f3065d20b9db27b9d721906b1f50144fccfad195cafcdc63afd6c3469':return [95]
               try:
-                  import fcntl,sys
-                  SETTINGS='/etc/zampolit73-telegram-reader.env'
-                  if summary()!=[1,1,1] or active('bh26-intake.service') or permit.exists() or (permit.parent/'selection').exists():return [88]
-                  if not 1798196400<=time.time()<1798228800 or not 300<time.time()-slot<875:return [89]
-                  guards=[]
-                  for name in ['dispatch.lock','lock']:
-                      guards.append(open(base/name,'a'))
-                      fcntl.flock(guards[-1],fcntl.LOCK_EX|fcntl.LOCK_NB)
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  if db.execute('select resume from config where k=1').fetchone()[0]>time.time():return [91]
-                  if any(active('bh26-reader-'+k+'.service') for k in 'nl'):return [93]
+                  import ast,re,collections,hmac,unicodedata,datetime
+                  from types import SimpleNamespace
+                  from decimal import Decimal
                   folder=Path('/opt/bh26-collector')
-                  src=(folder/'read3.py').read_text()
-                  prefix=src[:src.index('        if not direct:\n            try:\n                delta=')]
-                  prefix=prefix[:prefix.index('            if jobs and not delivery_used')]+'            return await read'+prefix.split('            return await read')[1]
-                  prefix+=src[src.index('import datetime, json, secrets'):src.index('runkey=bytes.fromhex')]
-                  prefix+='runkey=os.urandom(32)\nstarted=time.monotonic()\nclient_id=[0]\nbridge_fault=[0]\ndirect_state=[0]\nfault_detail=[0]*4\n'
-                  prefix+=src[src.index('def tag(s)'):src.index('profiles=[(token')]+src[src.index('def peer_ref'):src.index('async def work_plan')]+src[src.index('def save_input'):src.index('def accept_page')]+src[src.index('def fault_class'):src.index('def offline_review')]
-                  script=prefix+'start_day=1798142400\nstop_day=1798196400\nroot=Path(\'/var/lib/bh26-reader-\'+slot)\nsource=root/\'bh26-window-v1.sqlite\'\nensure(not source.is_symlink() and source.stat().st_uid==os.getuid())\nsrc=sqlite3.connect(source.as_uri()+\'?mode=ro\',uri=True)\nsrc.execute(\'pragma trusted_schema=off\')\nsalt=src.execute(\'select salt from private where k=1\').fetchone()[0]\nallow=allowed_refs(src)\nplan={}\nfor ref,did,ch,access,forum in src.execute(\'SELECT ref,did,channel,access,forum FROM work_peer\'):\n    ensure(ref in allow and did<0 and peer_ref(salt,did)==ref)\n    peer=T.InputPeerChannel(-did-1000000000000,access) if ch else T.InputPeerChat(-did)\n    ensure(get_peer_id(peer)==did)\n    plan[ref]=(peer,did,bool(forum))\nensure(set(plan)==allow)\npath=root/\'audit-251226-1500.sqlite\'\nensure(not path.is_symlink())\nd=sqlite3.connect(path)\nd.executescript("""PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL;\nCREATE TABLE IF NOT EXISTS work_inbox(ref BLOB,mid INTEGER,version INTEGER,stamp INTEGER,topic INTEGER,body TEXT,stage TEXT DEFAULT \'review\',PRIMARY KEY(ref,mid,version));\nCREATE TABLE IF NOT EXISTS todo(ref BLOB,t INTEGER,off INTEGER DEFAULT 0,done INTEGER DEFAULT 0,tries INTEGER DEFAULT 0,primary key(ref,t));\nCREATE TABLE IF NOT EXISTS idx(ref BLOB,tid INTEGER,top INTEGER,stamp INTEGER,primary key(ref,tid));\nCREATE TABLE IF NOT EXISTS cursor(ref BLOB primary key,dd INTEGER,mid INTEGER,tid INTEGER,reported INTEGER,ordered INTEGER);\nCREATE TABLE IF NOT EXISTS observed(ref BLOB,tid INTEGER,primary key(ref,tid));\nCREATE TABLE IF NOT EXISTS prior(ref BLOB primary key,fp TEXT);\nCREATE TABLE IF NOT EXISTS pause(resume INTEGER);\n""")\nwith d:\n    d.executemany(\'insert or ignore into todo(ref,t) values(?,0)\',[(r,) for r in plan])\n    d.executemany(\'insert or ignore into todo(ref,t) values(?,-1)\',[(r,) for r in plan if plan[r][2]])\ndef save_topics(ref,did,page):\n    index={m.id:m for m in page.messages if isinstance(m,(T.Message,T.MessageService)) and m.date and get_peer_id(m.peer_id)==did}\n    ts=page.topics\n    if any(not isinstance(t,T.ForumTopic) or t.id<=0 for t in ts):return\n    cursor=d.execute(\'select dd,mid,tid,reported,ordered from cursor where ref=?\',(ref,)).fetchone()\n    order=int(bool(getattr(page,\'order_by_create_date\',False)))\n    count=page.count\n    if cursor and (cursor[3]!=count or order!=cursor[4]):\n        d.execute(\'delete from observed where ref=?\',(ref,))\n        d.execute(\'delete from cursor where ref=?\',(ref,))\n        return\n    for topic in ts:\n        m=index.get(topic.top_message)\n        stamp=int(m.date.timestamp()) if m else 0\n        d.execute(\'insert or replace into idx values(?,?,?,?)\',(ref,topic.id,topic.top_message,stamp))\n        d.execute(\'insert or ignore into observed values(?,?)\',(ref,topic.id))\n        if topic.id>1:\n            d.execute(\'insert or ignore into todo(ref,t) values(?,?)\',(ref,topic.id))\n            # Only quiet if both full channel and prior explicit per-topic history agree.\n            if 0<stamp<start_day and src.execute(\'select 1 from topic_probe where ref=? and tid=? and done=1 and tries>0 limit 1\',(ref,topic.id)).fetchone():\n                d.execute(\'update todo set done=2 where ref=? and t=? and done=0 and off=0\',(ref,topic.id))\n            elif stamp>=start_day:\n                d.execute(\'update todo set done=0 where ref=? and t=? and done=2\',(ref,topic.id))\n    if ts:\n        last=ts[-1]\n        tail=last if order else index.get(last.top_message)\n        if not tail or not tail.date or (cursor and cursor[2]==last.id):return\n        d.execute(\'insert or replace into cursor values(?,?,?,?,?,?)\',(ref,int(tail.date.timestamp()),last.top_message,last.id,count,order))\n        return\n    if not cursor:return\n    keys=[x[0] for x in d.execute(\'select tid from observed where ref=? order by tid\',(ref,))]\n    known=[x[0] for x in d.execute(\'select tid from idx where ref=? order by tid\',(ref,))]\n    fp=hmac.new(salt,b\'day-forum-v2\'+ref+repr((keys,count,order)).encode(),hashlib.sha256).hexdigest()\n    if keys and keys==known and len(keys)>=count and (len(keys)==count or d.execute(\'select fp from prior where ref=?\',(ref,)).fetchone()==(fp,)):\n        d.execute(\'update todo set done=1 where ref=? and t=-1\',(ref,))\n    with_prior=bool(keys and keys==known and len(keys)>=count)\n    if with_prior:d.execute(\'insert or replace into prior values(?,?)\',(ref,fp))\n    d.execute(\'delete from observed where ref=?\',(ref,))\n    d.execute(\'delete from cursor where ref=?\',(ref,))\ndef save_msgs(ref,did,t,off,items):\n    last=off\n    prev=None\n    for m in items:\n        ensure(isinstance(m,(T.Message,T.MessageService)) and m.date and get_peer_id(m.peer_id)==did)\n        stamp=int(m.date.timestamp())\n        ensure(m.id>0 and (not last or m.id<last) and (prev is None or stamp<=prev))\n        prev,last=stamp,m.id\n        if start_day<=stamp<stop_day:\n            save_input(d,ref,m)\n            if plan[ref][2]:\n                reply=getattr(m,\'reply_to\',None)\n                topic=(getattr(reply,\'reply_to_top_id\',None) or getattr(reply,\'reply_to_msg_id\',None)) if getattr(reply,\'forum_topic\',False) else None\n                if topic and topic>1 and not t:\n                    d.execute(\'insert or ignore into todo(ref,t) values(?,?)\',(ref,topic))\n                    d.execute(\'update todo set done=0 where ref=? and t=? and done=2\',(ref,topic))\n    d.execute(\'update todo set off=?,done=? where ref=? and t=?\',(last,int(not items or prev<start_day),ref,t))\nstats_day=[0,0,0,0]\nd.execute(\'CREATE TABLE IF NOT EXISTS measures(t INTEGER,success INTEGER,kind INTEGER,off INTEGER)\')\nd.commit()\nasync def read_day(client,root):\n    while time.monotonic()-started<89 and stats_day[0]<78:\n        rotation=stats_day[0]%5\n        task=d.execute("""select ref,t,off,tries from todo where not done\n        order by case when t=-1 and ?=0 then 0 when t>=0 and ref in(select ref from todo where t=-1) and ?=1 then 0 when t=0 and ? in(2,3,4) then 0 else 1 end,tries,ref,t limit 1""",(rotation,rotation,rotation)).fetchone()\n        if not task:return\n        ref,t,off,tries=task\n        peer,did,forum=plan[ref]\n        await asyncio.sleep(.82)\n        with d:d.execute(\'update todo set tries=tries+1 where ref=? and t=?\',(ref,t))\n        stats_day[0]+=1\n        try:\n            if t<0:\n                cursor=d.execute(\'select dd,mid,tid from cursor where ref=?\',(ref,)).fetchone() or (0,0,0)\n                request=F.messages.GetForumTopicsRequest(peer=peer,offset_date=cursor[0],offset_id=cursor[1],offset_topic=cursor[2],limit=(26,13,6,3)[tries%4] if not cursor[2] else (12,8,6,3)[tries%4])\n            else:\n                fields=dict(peer=peer,offset_id=off,offset_date=None if off else datetime.datetime.fromtimestamp(stop_day,datetime.timezone.utc),add_offset=0,limit=1 if not off else (3,4,2,1)[tries%4],max_id=0,min_id=0,hash=0)\n                request=F.messages.GetHistoryRequest(**fields) if not t else F.messages.GetRepliesRequest(msg_id=t,**fields)\n            with d:row=d.execute(\'insert into measures values(?,0,0,?)\',(int(t>0)-int(t<0),int(bool(off)))).lastrowid\n            result=await asyncio.wait_for(client(request),7)\n            with d:\n                d.execute(\'update measures set success=1,kind=? where rowid=?\',(len(result.topics) if t<0 else len(result.messages),row))\n                if t<0:save_topics(ref,did,result)\n                else:save_msgs(ref,did,t,off,result.messages)\n            stats_day[1]+=1\n        except FloodWaitError:raise\n        except (RPCError,RuntimeError,AttributeError,TypeError,ValueError):\n            stats_day[2]+=1\n            if stats_day[2]>=3:return\nasync def audit():\n    c={k:os.environ.pop(\'TELEGRAM_READER_\'+k) for k in (\'API_ID\',\'API_HASH\')}\n    if any((db.execute(sql).fetchone()[0] or 0)>time.time() for db,sql in [(src,\'select max(resume) from work_pause\'),(d,\'select max(resume) from pause\')]):\n        stats_day[3]=1\n        return\n    for attempt in range(9):\n        left=94-(time.monotonic()-started)\n        if left<6 or stats_day[0]>=78 or not d.execute(\'select 1 from todo where not done\').fetchone():break\n        status[15]=attempt\n        try:\n            await asyncio.wait_for(open_local(slot,True,read_day,c),left)\n            stats_day[3]=0\n            break\n        except FloodWaitError as e:\n            end=int(time.time())+max(1,e.seconds)+1\n            with d:d.execute(\'insert into pause values(?)\',(end,))\n            with closing(sqlite3.connect(source)) as db,db:\n                db.execute(\'pragma trusted_schema=off\')\n                db.execute(\'insert into work_pause values(1,?) on conflict(k) do update set resume=max(resume,excluded.resume)\',(end,))\n            stats_day[3]=1\n            break\n        except (OSError,EOFError,asyncio.TimeoutError):\n            stats_day[3]=3\n            if attempt<8:await asyncio.sleep(2+secrets.randbelow(100)/100)\n    bridge=sys.modules.get(\'proxy.tg_ws_proxy\')\n    if bridge:await bridge.ws_pool.close()\nasyncio.run(audit())\na=d.execute(\'select sum(t=0 and done=1),sum(t=-1 and done=1),sum(t>0),sum(t>0 and done>0),sum(t>0 and done=2),sum(done=0) from todo\').fetchone()\nb=d.execute(\'select count(*),count(distinct ref),count(distinct body) from work_inbox\').fetchone()\nprint(json.dumps([*stats_day,*a,*b]))\n'
-                  assert 'send_message' not in script and 'flush_queue' not in script
-                  compile(script,'day','exec')
-                  import concurrent.futures
-                  assert int(Path('/proc/meminfo').read_text().split('MemAvailable:')[1].split()[0])>460000
-                  def worker(role):
-                      unit='bh26-reader-'+role
-                      flags = ['DynamicUser=yes', 'StateDirectory=' + unit, 'StateDirectoryMode=0700',
-                               'EnvironmentFile=' + SETTINGS, 'UMask=0077', 'ProtectSystem=strict',
-                               'ProtectHome=yes', 'NoNewPrivileges=yes', 'PrivateTmp=yes', 'LimitCORE=0',
-                               'MemoryMax=192M', 'CPUQuota=25%', 'TasksMax=20', 'RuntimeMaxSec=48',
-                               'Restart=no', 'RestrictAddressFamilies=AF_UNIX AF_INET',
-                               'IPAddressDeny=any', 'IPAddressAllow=127.0.0.1/32 91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24']
-                  
-                      flags=[f if not f.startswith("RuntimeMaxSec=") else "RuntimeMaxSec=103" for f in flags]
-                      cmd=['/usr/bin/systemd-run','--quiet','--wait','--pipe','--collect','--unit='+unit]
-                      cmd.extend('--property='+p for p in flags)
-                      cmd.extend(['/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-',role])
-                      r=subprocess.run(cmd,input=script.encode(),capture_output=True,timeout=108)
-                      if r.returncode:
-                          import re
-                          return [-1,r.returncode,re.findall(r'^([A-Za-z0-9_.]+(?:Error|Exception))(?:[:]|$)',r.stderr.decode(),re.M)[-1:],*[int(v) for v in re.findall(r'File "<stdin>", line (\d+)',r.stderr.decode())[-3:]]]
-                      a=json.loads(r.stdout)
-                      assert len(a)==13 and all(type(v)==int and 0<=v<=500000 for v in a)
-                      return a
-                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:return list(ex.map(worker,'l'))
+                  ns={}
+                  code=(folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0]
+                  assert 'dst.open' not in code
+                  exec(compile(code,'selection','exec'),ns)
+                  poolrows=ns['check']()
+                  assert poolrows and type(poolrows[0])==list and len(ns['private'])==2
+                  private=ns['private'][1]
+                  start=1798142400
+                  end=1798196400
+                  source=(folder/'read3.py').read_text()
+                  names=set('label families levels tag shortlist normalized floor_value quote rate_check review_terms attributed valid_project_code corroborated market_fields clue align review_repeats messages_for'.split())
+                  defs=[n for n in ast.parse(source).body if (isinstance(n,ast.FunctionDef) and n.name in names) or (isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs')]
+                  assert len(defs)==len(names)+1
+                  memory=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  salt=memory.execute('select salt from config where k=1').fetchone()[0]
+                  token=lambda s:hmac.new(salt,s.encode(),hashlib.sha256).hexdigest()
+                  pool=[[token(str(i)),v[1],v[2]] for i,v in enumerate(poolrows)]
+                  terms=[[p[0],*r[3:]] for p,r in zip(pool,poolrows)]
+                  tx=set()
+                  wide=set()
+                  result=[]
+                  class Channel:pass
+                  for role in 'nl':
+                      root=Path('/var/lib/private/bh26-reader-'+role)
+                      path=root/'bh26-window-v1.sqlite'
+                      assert not path.is_symlink()
+                      live=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
+                      live.execute('pragma trusted_schema=off')
+                      audit=root/'audit-251226-1500.sqlite'
+                      assert audit.is_file() and not audit.is_symlink()
+                      a=sqlite3.connect(audit.as_uri()+'?mode=ro',uri=True)
+                      a.execute('pragma trusted_schema=off')
+                      a.execute('begin')
+                      db=sqlite3.connect(':memory:')
+                      db.executescript("""create table work_peer(ref blob primary key,floor integer);
+                      create table work_inbox(ref blob,mid integer,version integer,stamp integer,topic integer,body text,stage text,primary key(ref,mid,version));
+                      create table work_repeat(fp text, ref blob,primary key(fp,ref));""")
+                      auth=ns['private'][0][role]
+                      account=next(v for v in auth[2] if v!=auth[1])
+                      env=dict(re=re,unicodedata=unicodedata,hashlib=hashlib,hmac=hmac,runkey=salt,target=end,Decimal=Decimal,slot=role,time=time,datetime=datetime,T=SimpleNamespace(InputPeerChannel=Channel),authorization=[end-1]*(1 if role=='n' else 2),audience=auth,client_id=[account],private_profiles=private)
+                      exec(compile(ast.Module(defs,[]),'offline','exec'),env)
+                      norm=env['label']
+                      env['profiles']=[(k,env['families'](norm(t)),env['levels'](norm(g))) for k,t,g in pool]
+                      plan={r:(Channel() if ch else None,did,f) for r,did,ch,f in live.execute('select ref,did,channel,forum from work_peer')}
+                      anchor=1797976800 if role=='n' else 1797992100
+                      assert set(plan)=={r[0] for r in live.execute('select ref from progress where ts=?',(anchor,))}
+                      done={r for r, in a.execute('select ref from todo where t=0 and done=1')}
+                      db.executemany('insert into work_peer values(?,?)',[(r,end if r in done else 0) for r in plan])
+                      data={}
+                      for origin in (live,a):
+                          for r,m,v,st,thread,text in origin.execute('select ref,mid,version,stamp,topic,body from work_inbox where stamp>=? and stamp<? and version<? order by version',(start,end,end)):
+                              if r in plan and (r,m) not in data or r in plan and data[r,m][2]<v:data[r,m]=(r,m,v,st,thread,text,'review')
+                          if origin==live:stored=len(data)
+                      assert len(data)<5001
+                      db.executemany('insert into work_inbox values(?,?,?,?,?,?,?)',data.values())
+                      uniq={}
+                      jobs=[]
+                      for r,m,v,st,thread,text,_ in data.values():
+                          x=norm(text)
+                          uniq.setdefault(x,set()).add(r)
+                          jobs.append([token(x),r.hex(),m,v])
+                      env['jobs']=jobs
+                      tx.update(uniq)
+                      if role=='n':ntexts=set(uniq)
+                      leads=set()
+                      for x in uniq:
+                          if re.search(r'ищем|требу(?:ется|ются)|ваканси|нуж(?:ен|на|ны)|запрос|hiring|looking for|потребность|на проект|позиция',x) and env['families'](x) and not re.search(r'ищу работу|предлагаем специалистов|наши специалисты|вакансия закрыта|неактуал|закрыт[аоы]?\b',x):leads.add(x)
+                      wide.update(leads)
+                      if role=='n':nleads=leads.copy()
+                      def diagnose(texts):
+                          stages=[0]*7
+                          for x in texts:
+                              if not re.search(r'ищем|нуж[еннаы]+|требуется|требуются|запрос|ваканси|looking for|hiring',x):stages[0]+=1
+                              elif re.search(r'только (?:рф|росси)|строго (?:рф|росси)|только в штат|предлагаем специалистов|ищу работу|вакансия закрыта',x):stages[1]+=1
+                              elif not re.search(r'аутстаф|outstaff|t\s*&\s*m|b2b|субподряд|почасов|руб./час|₽/ч',x):stages[2]+=1
+                              elif not any(f&env['families'](x) for _,f,g in env['profiles']):stages[3]+=1
+                              elif not env['shortlist'](SimpleNamespace(message=x),'sample'):stages[4]+=1
+                              else:stages[5]+=1
+                              if any(f&env['families'](x) and (not g or not env['levels'](x) or g&env['levels'](x)) for _,f,g in env['profiles']):stages[6]+=1
+                          return stages
+                      if role=='l':
+                          comparison=[len(nleads&leads),diagnose(leads),diagnose(wide)]
+                          def prices(texts,strict):
+                              counters=collections.Counter()
+                              for x in texts:
+                                  if strict:
+                                      keys=env['shortlist'](SimpleNamespace(message=x),'sample')
+                                  else:
+                                      keys=[token('review/sample/'+k) for k,f,g in env['profiles'] if f&env['families'](x) and (not g or not env['levels'](x) or g&env['levels'](x))]
+                                  if not keys:continue
+                                  flags={env['rate_check'](x,t[1]) for t in terms if token('review/sample/'+t[0]) in keys}
+                                  flag=next((f for f in ['nominal','below','manual','ask','profile_missing'] if f in flags),'none')
+                                  counters[flag]+=1
+                                  counters['grade']+=int(bool(env['levels'](x)))
+                              return [counters[k] for k in ['nominal','below','manual','ask','profile_missing','none','grade']]
+                          comparison.extend([prices(leads,False),prices(wide,True)])
+                      auditmeta=a.execute("select count(*),sum(tid=1) from idx").fetchone()
+                      validation=a.execute("select count(*) from todo x left join idx i using(ref) where x.t=i.tid and x.done=2 and (i.stamp<=0 or i.stamp>=?)",(start,)).fetchone()[0]
+                      assert not validation
+                      coverage=a.execute('select sum(t=0 and done=1),sum(t=-1 and done=1),sum(t>0),sum(t>0 and done>0),sum(t>0 and done=2) from todo').fetchone()
+                      forums=a.execute('''select count(*) from todo x where x.t=-1 and x.done=1 and not exists(select 1 from todo y where y.ref=x.ref and not y.done) and not exists(select 1 from work_inbox w where w.ref=x.ref and w.topic>1 and not exists(select 1 from idx i where i.ref=w.ref and i.tid=w.topic))''').fetchone()[0]
+                      log=live.execute('select count(*),coalesce(sum(state="SENT"),0) from delivery_log_v1 where stamp>=? and stamp<?',(start,end)).fetchone()
+                      summary=[*coverage,forums,stored,len(data),len(uniq),len(leads),sum(len(uniq[x])>1 for x in leads),*log]
+                      if role=='n':
+                          env['review_repeats'](db)
+                          stats=db.execute('select * from clue_stats').fetchone()[1:]
+                          count=db.execute('select count(*) from market_review').fetchone()[0]
+                          summary.extend([*stats,count])
+                      else:
+                          counts=collections.Counter()
+                          for x in uniq:
+                              keys=env['shortlist'](SimpleNamespace(message=x),'sample')
+                              if not keys:continue
+                              counts['hit']+=1
+                              flags={env['rate_check'](x,t[1]) for t in terms if token('review/sample/'+t[0]) in keys}
+                              flag=next((f for f in ['nominal','below','manual','ask','profile_missing'] if f in flags),'none')
+                              counts[flag]+=1
+                          summary.extend([counts[k] for k in ['hit','nominal','below','manual','ask','profile_missing','none']])
+                      cards={(cid,pair) for cid,pair,*_ in env['messages_for'](db,plan)}
+                      summary.extend([len(cards),*auditmeta])
+                      result.append(summary)
+                  return [len(pool),len(private),len(tx),len(wide),*result,comparison,memory.execute('select count(*),sum(complete=2),sum(complete=1),sum(n),sum(l) from delivery_gate where slot>=? and slot<?',(start,end)).fetchone()]
               except Exception as e:
                   import traceback
-                  return [type(e).__name__,traceback.extract_tb(e.__traceback__)[-1].lineno]
+                  return [type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__)[-4:]]]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
