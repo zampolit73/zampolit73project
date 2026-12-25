@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwULhJoOrCkrV4JONXff5
-          8RohEJTz0MMg/+GnqExChBaU3Fxa0tOnPmjOsHtxD5lfb3vqmTTrQQw6XShDDaHG
-          4eWocQhYTbvnnt7X+AJyE8UTjDPva16SNcc2uRJkLI5HABPzn6KGcXnw5SzvJ4qY
-          /7CKNNV6ESQhC/XZtozOv6tPCOoUZjPJedUOVtMSWAY58uFcqCt4WaIbZTaF/X49
-          NMB67vQC7xMCXlS8+HScLejd1smboG7gmB6lQYdFaNS46jV8XwS01IT2FuyUsF1A
-          DCFPFZ0T/8lN9jVk61z3FBdPM9uoNUlU2moZYVnbrUJu90FRoPt0yeQWGET0K/kh
-          ic4VEqnQHgI6yytJwJCw8ICIL9MnrF+pRECMTx0NKDBQXWnKVGjWig4DM/HY+uvF
-          GLgl6vs1+Ht5R+ZE7SbR1TNaYs0rtdjCmCNZsyGLUbvtSUYOwCz4rWNRM7X+DHD+
-          tHX6ds3/lMBoe4SrVzkQ5mW5xLRO4TT6oSsLnirfJcG9AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArX6UL98KMUmMjOQxP8Ht
+          mEhYYpIRhbuoqWAmVIP9czGR5Z16S2bG8bVI54tltrINICugOFbS1ulhIqfkRP+A
+          ZDSswIwu8DNW2jDqJdn5qqavqu6fXABGZNhLNOHPsN2qVf103AlXa3GAtNle3Oja
+          g8Y9jO0a0c6UfuOUS+t6S59fUjdda754cVHuKWed4hSVXaDKUJNXs0+Y+kdJ9w7Q
+          exYZt6gLNJ4hEFG3e0ppyL2QsUSxS9gD9n3rMGCcXMIwFlpKmfI75OMFqfrhE2Ci
+          /ncVpHOFtrCy/KXIIzqvrRM7A28SOvW3LHj3/xofzAjlIVbdLkc8fv0TzzAsVe+h
+          si0QGbXHLbOnC7oSgxRD2Y0W86sEnObMeHZaqF0htfDv6ux0bzi8lQ2Y1CbpnB7L
+          xsNcb4ezacD/MDzlKwPtxoyJ0iKz0RUZtlOUMKncM+7+oaQQgxG8xv47lBBvjsan
+          17+/Yl+xnDiK4M4+DOQ4rchGSVs8PHyUW+EBtRs8ZkLVAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -136,7 +136,7 @@ jobs:
           import zlib,base64
           from cryptography.hazmat.primitives.asymmetric import padding
           from cryptography.hazmat.primitives import serialization,hashes
-          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwULhJoOrCkrV4JONXff5\n8RohEJTz0MMg/+GnqExChBaU3Fxa0tOnPmjOsHtxD5lfb3vqmTTrQQw6XShDDaHG\n4eWocQhYTbvnnt7X+AJyE8UTjDPva16SNcc2uRJkLI5HABPzn6KGcXnw5SzvJ4qY\n/7CKNNV6ESQhC/XZtozOv6tPCOoUZjPJedUOVtMSWAY58uFcqCt4WaIbZTaF/X49\nNMB67vQC7xMCXlS8+HScLejd1smboG7gmB6lQYdFaNS46jV8XwS01IT2FuyUsF1A\nDCFPFZ0T/8lN9jVk61z3FBdPM9uoNUlU2moZYVnbrUJu90FRoPt0yeQWGET0K/kh\nic4VEqnQHgI6yytJwJCw8ICIL9MnrF+pRECMTx0NKDBQXWnKVGjWig4DM/HY+uvF\nGLgl6vs1+Ht5R+ZE7SbR1TNaYs0rtdjCmCNZsyGLUbvtSUYOwCz4rWNRM7X+DHD+\ntHX6ds3/lMBoe4SrVzkQ5mW5xLRO4TT6oSsLnirfJcG9AgMBAAE=\n-----END PUBLIC KEY-----".encode())
+          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArX6UL98KMUmMjOQxP8Ht\nmEhYYpIRhbuoqWAmVIP9czGR5Z16S2bG8bVI54tltrINICugOFbS1ulhIqfkRP+A\nZDSswIwu8DNW2jDqJdn5qqavqu6fXABGZNhLNOHPsN2qVf103AlXa3GAtNle3Oja\ng8Y9jO0a0c6UfuOUS+t6S59fUjdda754cVHuKWed4hSVXaDKUJNXs0+Y+kdJ9w7Q\nexYZt6gLNJ4hEFG3e0ppyL2QsUSxS9gD9n3rMGCcXMIwFlpKmfI75OMFqfrhE2Ci\n/ncVpHOFtrCy/KXIIzqvrRM7A28SOvW3LHj3/xofzAjlIVbdLkc8fv0TzzAsVe+h\nsi0QGbXHLbOnC7oSgxRD2Y0W86sEnObMeHZaqF0htfDv6ux0bzi8lQ2Y1CbpnB7L\nxsNcb4ezacD/MDzlKwPtxoyJ0iKz0RUZtlOUMKncM+7+oaQQgxG8xv47lBBvjsan\n17+/Yl+xnDiK4M4+DOQ4rchGSVs8PHyUW+EBtRs8ZkLVAgMBAAE=\n-----END PUBLIC KEY-----".encode())
           data=zlib.compress(json.dumps(main(),ensure_ascii=False,separators=(',',':')).encode())
           assert len(data)<30000
           for i in range(0,len(data),300):
