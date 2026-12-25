@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsxrer6iRxqUfgvPWz8ca
-          +n1KNde/XdND9V11KE8try0MMPqtbN8qDHzmlF7NhxSmJ6FMoUtAGAsTOQ3F/uwP
-          b1MuXMht6GxXmDu/l8yWiS9gyARNdTvrwrioUMfgLJXTe/rF6cdLTEYOWvR5wcym
-          YlXpGtJ7AHBHnuh4lPSrRN7emxa0UMKICmI6vnhGYWJ70rF4FHs01myx8g8TW3nY
-          4Wz1cZxe1XjxBuYJDiiLkpdDTrVJtBzqgDt84LwCNTEVU6kfBmVIHxaQ2W9hza3c
-          /tgpJ29ic/P2aL33hI1tWoeT8cmTj9VQOsTTlZA9cdEYnDHCsgJQicEf9azfC9Rz
-          l5m31CXgBkdbNHRa9+nExNe5X3WZflnNB3WMGnCRAEkfuVjMWzlqRY25xPXIzpAM
-          OkKCKFNfFXHuDzH18rY+elz8TH/nwD67hG0QQk0STtjufSASEkYgDCYPOlSMq/Jn
-          IXxOOH85SGW/u/VOafRMb5MsFd3PdAeSYof58CLL5pShAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxYP4qgt/GPMLuCZrdtUp
+          v4TWAO+HEJ9CyPqSrV4fU0NehFhVaelI8EImQfF1CahEZON21VHE10cZ3KbILqZd
+          mRUCoFfYtenrmg1tX01gxEj2imR449M+usWquD6boJlDI7j1wigQOv6trio7ExCy
+          4ilqetFmR015QowIMxM1uhmqt2wkxJjvTAFRifGFLT/D1PK2fYHwABh+zQ1H6DO3
+          x3zfMw/VfOQHuHkZ9HbFfe/f8gwELdTQjkmQPhOcQWdhZ1dWjV5hS1+iP8Opf8yG
+          Rm6XQi/UYH3+xqSF5Kka9pql0Dv31h8iBXpU6WKmDfYJLI3ouXloDBqIDnCIVMv+
+          hPpjRSQqu+t5WUusVf+iCQo3QJZajBvV4a0Vt1/Y87ibLkZiiBBvI8OCDbg70+Qd
+          et0m/6rvrtGgsMQOcqmRAZuZHqbMWIFiEgbY8gDst+JRr24pvnT5dslWHitTNG/k
+          n2Y8kDu/j7oMj7YvY5ttgYwTwbG7zjlbIcwi1CKCXrarAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -116,7 +116,7 @@ jobs:
                       r=subprocess.run(cmd,input=script.encode(),capture_output=True,timeout=108)
                       if r.returncode:
                           import re
-                          return [-1,r.returncode,*[int(v) for v in re.findall(r'File "<stdin>", line (\d+)',r.stderr.decode())[-3:]]]
+                          return [-1,r.returncode,re.findall(r'^([A-Za-z0-9_.]+(?:Error|Exception))(?:[:]|$)',r.stderr.decode(),re.M)[-1:],*[int(v) for v in re.findall(r'File "<stdin>", line (\d+)',r.stderr.decode())[-3:]]]
                       a=json.loads(r.stdout)
                       assert len(a)==13 and all(type(v)==int and 0<=v<=500000 for v in a)
                       return a
