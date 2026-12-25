@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAl3W+jVAD7XHRemCyBw8E
-          N9OMaceQTvHuhdpVhu5DIv2O9vHHU0oGUvHwNnasg6StBoNAA9B2GnjeYaRnBx4E
-          8krmiMysC6CvQctN2QrIRhQku/jTtOkIbUnaPFCIfOWuSSSZuPgFBB5wiw4/ZZ7N
-          L9PejozMpRmeSB9CfVGpTVmSVnB6XLaxlJiAWgZ1AQjuKycEw6S4HEA7ma5RgUC8
-          5LZqnbc1JvbcMVEgVf4nKZI+TZgc/iXXfhH7c/AX6epOJX8B0w7wdS4Y975bz/DM
-          61vYwszkEUnQrm+nBz2fmcEmk3e5tKwf5nrUyjhvgE07kVl5sgDazv5W2iD0lwMB
-          peN0k+QsnY4bKPaCUgnW6d4SudvAuF2zQmmCRCWbutQZ4xuofIKeeDCw3AjLQizl
-          Sh07vrdX6spKvkKaawd3VU/fO34QwzxwZFMG2Dv1e+hUw+98dICTaZPENfFQrxxS
-          Ftik+J3i5RJnLBuITu5ceMhEkN4Cxjt5A5EJmx9nrDgBAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtzIbjOD4zopzH4VOZsRi
+          Jxh1TiPWGa0ZmTQ0r9r6MWGaBq2AjdkX/WpiGlIlmRN3aSFdbcVqgKDun538bH/W
+          UYdTbAQ/0h+XKvg3HXcgRseGIZt9th3G+cfVim8JqBbrtFTU0m8ZEabS6affsmt6
+          VH38j7Aic3+vbw/gNIw7bb2JONrGBv1/P4bHGfWrt5g7RVhrb12fPk2GZAkjAFy5
+          cqMpW64AQXHLaZk8UlqzVpF5Ms7pDt4LkM5mGluRHCpwfnMKKoKLtnC3n3ZKeK/6
+          FyDv4XvbqhEgiZgeAF+K2B8Zl3Jdjw/ARCW+NlWhdWJ7uNAj0tzXiAWgst1p2VZ2
+          xI4zOt1EROtlCsCnDy8RqdF7OQ8Ou6ZMNk9dDnVPDc68AC1xQnKKEWYOHKU3By+3
+          fKsKeOvG3ReKBGpiAV9Hl1wPkXqb7vPxdb7p7CRsv1FEOf9i7V64EKUFcgIB1+R3
+          msydBENqV3/dxnmejsLDF7m4hLayRDutJRMIfkM0uRKVAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -80,7 +80,7 @@ jobs:
               for k in 'nl':
                   p=Path('/var/lib/private/bh26-reader-'+k)/'audit-251226-1500.sqlite'
                   d=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  out.append(d.execute('select t.done,t.tries,coalesce(c.reported,-1),count(i.tid),count(o.tid),int(p.ref is not null) from todo t left join cursor c using(ref) left join idx i using(ref) left join observed o using(ref,tid) left join prior p using(ref) where t.t=-1 and not t.done group by t.ref').fetchall())
+                  out.append(d.execute('select t.done,t.tries,coalesce(c.reported,-1),count(i.tid),count(o.tid),(p.ref is not null) from todo t left join cursor c using(ref) left join idx i using(ref) left join observed o using(ref,tid) left join prior p using(ref) where t.t=-1 and not t.done group by t.ref').fetchall())
                   out.append(d.execute('select sum(t=0 and done=0 and off>0),sum(t>0 and done=0),sum(t>0 and done=0 and off>0),max(tries) from todo').fetchone())
               return out
           print(json.dumps(main(),separators=(',',':')))
