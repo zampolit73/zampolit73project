@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA4vAxAGO+tuvg1/PFhBfu
-          2yJD8ZgyLcI7J0j7LFmjvADjwmuJL16fUpsokKFyl0HvBqpq/hnKJycWB/cyjJu7
-          at3vZsGbP+DS5Qg1lhQxewX4NrgxlP4ZFh9DcP+q94nsCzJrjcQMANmyyH5CC+es
-          yRD/Ko8GD+aY8GIzS9UWTp4wESEAxibfTA4UKl8GBYvFVPZ2VJQJ4j01lQUhuxFq
-          2v40GiIsjpqIlGCWyWc28rO/LWrvs4MFttbMgMIB5u6K7S4eN9yYkwTQYAhPZ7Vz
-          D23v+chc1nfkeV4B8E+mzllhm/V8r+6s8RrHJclvQwrfeT4ZVj0/mJs1kAWb3jPI
-          VDZnknQ1V6w6B3DAE8MIlYOjbDoh8sHE7CkgtRW9i6UssNMnj6rt4UXpGYOb/G+9
-          Om6LBjMnqER/rNF6lWcIGitlMtO5BrMEUrqW9Aeu7ZSv/GqLICVROqF441rGjand
-          EJpsAiASmTj5E7VqxDEcDjZKy+i5FEOvY3jf8mAIqIbrAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA2CKdf22w/KL0F1zklfzj
+          eZHVVF/1HOz8NLDbznZAKrP2dYju9ug3woIA31s8UKCjkWsan8+hp+KKuV/NDXTV
+          laAO+1z3JEZvsm2tTWl83hqdOACx1eor8qdRzZtnMWGgUJK8lWZYuzlmeTTx2Wsn
+          hP6OKywKtpEZjuzJTo5++bfka98fEPtP55JqFLa4+ORsWMD3Dvu7C6B4B518Uwv/
+          xHfaxwsyjz68xj09eanE5iZ734Pa/htyShM+rKzEvqIaPrnF+YUybpEsyXM490l6
+          zMWA6Q976f84oRxdGAdfqlLQzOvrbEAvcsSvZjH6K72mLj7ckIkTLtfVfSgwGIno
+          Bp11OTzpLF//fkWscR4UjdVdQugQZX9bGNGQaTh4KxOupT7gvCizrertEOnEFZOs
+          hzLzw3GPHPNH07njN3FiVMh1iFOrsrGAOzo9OTYhdabuGn5kOsrM8db+VeOkiBFG
+          hKuoYsdaZyz4tvT2hMJpSFvWNRgPjuGCLgODFm5DrIaDAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -120,11 +120,8 @@ jobs:
                       a=json.loads(r.stdout)
                       assert len(a)==13 and all(type(v)==int and 0<=v<=500000 for v in a)
                       return a
-                  with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-                      task=ex.submit(subprocess.run,['/usr/bin/python3','-I','-B','/opt/bh26-collector/selection3.py','--public'],capture_output=True,timeout=35)
-                      result=list(ex.map(worker,"nl"))
-                      p=base/'bh3-public-v1'
-                      return result+[[task.result().returncode,json.loads(p.read_bytes())['count'] if p.exists() else 0,len(json.loads(p.read_bytes())['items']) if p.exists() else 0]]
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:return list(ex.map(worker,"nl"))
+                  
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
