@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA8miRpnLEpbh07eHGrrMD
-          pncLYFEAYEG3QJc+eS3fxWU4U+7BbKROBNeBIyWGmHPVw5299ukiJA/afuUWL03E
-          XlGQNyEf4goj6h4PSohYCDj77+KQOtnmxiedTyvYMFAvzsuuYp0zZGYSpXyf/I1s
-          whytUiZfnkY1D0pAulKr0YxKbGClmQbrHaplitRdPt5O9YD+J/0ggL0U3H3u5iqf
-          KkfIAl0s3dUJZer7rZGajkkks/Mjg/fqRtEn5zOjVJHrriAXsA2myYiE8U17mpNK
-          HWqtGhAdZGT5bQ2PFvyvqnvr8PUafJps3dlJbkmPH4zhPbHKJTm63e10DyyH+TlV
-          u/l58oaBE73xffiMamaU7CPiU4dsMjJEThxqvrCaI5aU1rC2ELS3JrwmJi4t8gSG
-          4hwSqHFHI5pUwvDapLwpMbtH8SXQ5NiPuWxBwc2MYDWDGuAk123AD//uO8oz6P5k
-          OsCpbuXaQGYJxqMdSZohEwqhl5h9TOB2U2O9EohZiUFxAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAz4t1uJpbcrjjl1hea9ib
+          TXEbie9REmkAsPvD83AenQ60XmipsUttl3LG7A1uv9O6oe8vaqA0xVqZ4dVqOXtX
+          veiUf4OEI/xkMKUxnNupgbPmlGj9jqXuN1CXsnp+Kp7xy6r45YhohVp/lyU/rCeD
+          s6hkdkvfEaIEztGO9HcwpVIqURkegip/Lg0JItzefk70HsmH6uvRA6+KfHADL+6J
+          r0k8t0ygGiSE93iHoWqZNWyfWdzCY+uaAb4AWje/dduC7lP0O/b9RGkTkFf0jPs5
+          Dy+AvcIMRldTwz1BRJrbxKvd7mwHuOFR5D0dTWNZ8Fw0KHRW2h/8sRlAB8PXPLQb
+          1rfVo78pAor18BOdIUNYUwA36SF3k12tOyZpVbmAvF3geKt5Ygph2BomIwJJDCHV
+          hbFR1dLn15cf1VETuun2swf0Tqr9Eyf/EuQaht3IR6P0D176zaTTL/ynuBkq6riu
+          ENsvk0Oa5ndj9pdGX0L3n6rqtFu5JrtqQg2kLKsYfhWvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,7 +49,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | python3 -c 'import sys,zlib,base64,subprocess; data=zlib.compress(sys.stdin.buffer.read(),9); assert len(data)<30000; [print(base64.b64encode(subprocess.run("openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256".split(),input=data[i:i+300],capture_output=True,check=True).stdout).decode()) for i in range(0,len(data),300)]'
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -77,63 +77,24 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='1e694ba521a01006b38f5fc966fdf16faef26eb31b32b9315f484dbd28243f51':return [95]
               try:
-                  import fcntl,sys
-                  SETTINGS='/etc/zampolit73-telegram-reader.env'
-                  if summary()!=[1,1,1] or active('bh26-intake.service') or permit.exists() or (permit.parent/'selection').exists():return [88]
-                  if not 1798202880<=time.time()<1798228800 or not (300<time.time()-slot<855 or time.time()-slot<55):return [89]
-                  guards=[]
-                  for name in ['dispatch.lock','lock']:
-                      guards.append(open(base/name,'a'))
-                      fcntl.flock(guards[-1],fcntl.LOCK_EX|fcntl.LOCK_NB)
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=rw',uri=True)
-                  if db.execute('select resume from config where k=1').fetchone()[0]>time.time():return [91]
-                  if any(active('bh26-reader-'+k+'.service') for k in 'nl'):return [93]
-                  import hmac,re
-                  mode="verify"
-                  if not (mode in ['dry','verify','send','receipt']):return [85]
-                  if mode!='dry' and time.time()-slot> (608 if mode=='send' else 796):return [84]
-                  folder=Path('/opt/bh26-collector')
-                  g=(folder/'gate.py').read_text()
-                  def check(ok):
-                      if not ok:raise ValueError()
-                  ns=dict(sys=sys,time=time,json=json,sqlite3=sqlite3,os=os,stat=stat,hashlib=hashlib,hmac=hmac,re=re,subprocess=subprocess,Path=Path,base=base,check=check,ts=slot)
-                  exec(g[g.index('SETTINGS='):g.index("if sys.argv[1:]==['ready']")]+g[g.index('def coverage('):g.index('\naudiences,secure={},[]')],ns)
-                  exec(g[g.index('def shared_jobs('):g.index('\naudiences,secure={},[]')].replace('1798202880','1798206600').replace('251226-1648','251226-1750'),ns)
-                  sn={'__name__':'roster'}
-                  exec((folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0],sn)
-                  rows=sn['check']()
-                  aud,secure=sn['private']
-                  assert secure and rows and set(aud)==set('nl')
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  salt=db.execute('SELECT salt FROM config WHERE k=1').fetchone()[0]
-                  ns['key']=salt.hex().encode()+b'\n'
-                  profiles=[[hmac.new(salt,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
-                  preview={'queue_technical':True}
-                  jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True,preview)
-                  if mode=='verify':
-                      assert 300<time.time()-slot<800
-                      for r in 'nl':
-                          work=jobs[r]
-                          if work['cards']:raise ValueError()
-                          if not work['verify']:continue
-                          work.update(role=r,replay=True)
-                          ns['payload']=json.dumps([slot,profiles,[],None,[],work,[]]).encode()+b'\n'
-                          a,tags=ns['once'](r)
-                          if a[13]==1:break
-                      jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True,preview)
-                  for rec in preview['records']:
-                      rec.pop('case')
-                      rec.pop('change')
-                      for q in rec.get('candidates',[]):
-                          q['doc']=next(i for i,p in enumerate(secure) if hashlib.sha256(p[0].encode()).hexdigest()==q['doc'])
-                  preview['verify']=[len(jobs[r]['verify']) for r in 'nl']
-                  preview['order']=[hashlib.sha256(p[0].encode()).hexdigest()[:16] for p in secure]
-                  preview.pop('order',None)
-                  for d in preview['diagnostics']:
-                      for q in d[-1]:
-                          q['doc']=next(p[1] for p in secure if hashlib.sha256(p[0].encode()).hexdigest()==q['doc'])
-                  return preview
-                  
+                  import sys,fcntl
+                  if active("bh26-intake.service") or permit.exists():return [88]
+                  guard=open(base/'dispatch.lock','a')
+                  fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  def counts():
+                      return db.execute("SELECT status,count(*),sum(attempts) FROM bh3_ai group by status").fetchall()
+                  b=counts()
+                  out=[]
+                  start=time.monotonic()
+                  for i in range(10):
+                      if time.monotonic()-start>79 or int(time.time())%900>820:break
+                      p=subprocess.run(['/usr/bin/python3','-I','-B','/opt/bh26-collector/selection3.py','--shadow'],capture_output=True,timeout=42)
+                      if p.returncode:return [p.returncode,counts()]
+                      s=p.stdout.strip().decode()
+                      out.append(s)
+                      if s!='ok':break
+                  return [b,out,counts(),summary(),int(permit.exists())]
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
