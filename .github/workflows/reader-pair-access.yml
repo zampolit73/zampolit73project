@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzmGT7Cz0alXFJ7b8J+8l
-          WO3swWERmUmf3QWxQGwPdimS85FGefA7iKPq/hjAA/NbkJOcbb46LcBzBUUjejMO
-          JBqHVh7vtT81e0vFhpeD5e1q9hF8A4zB5QHb7UEZvo94+iyUB6I28ZQ3foR5Vwpi
-          XbviB1jRWEnbb9p2sYfRRvVDRM7ItztPvmodv4620Y4Gpb4McNHxaQpjnLD0+oUY
-          ZoNnb68cfkorQlreoJ1PbKvA2LZ7mHa+enTr6Xc3pkEhKiBiAFA/Twz+iJ/9p53g
-          JHZZljCRMHF49uT1d8UjpO5yb34hbgiwwZwcT64ELnEaRZtg2MG8gwUGlEI2aP66
-          vVBpBolKVJFf/ey14KndZ5o6WghqV3kDQyLjfPoyDjUkIDZdGi/MQykHETfnavBN
-          A8IkMHnSohJwKG7SYmI6PT06YmJJ5JQ/CQiKYpCu6eZkZsaHKZZ1nniaHl5j6fT2
-          JsKLRBtSVPNopQoF6qJ8LbdpdgnIemPU33uSbHQb31ETAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAngmePO0glQp93ST/p9+h
+          Huew4uZF2yyRGKdCizVEDs2+wHJK3cCpEjl1+4EYh03D/h6CXNJSMT+lRgky+LKq
+          5lSuKXew96yacFpgiiZBH160q67kFRKuuARkYqhfWeqcMamPKYbVFTGAS6s+RKnn
+          kLBwWqHdUwADQbrOyKLTfX8wz12jrfyBmqNFbbX6K7cIJApxlkpYuAB9EFN4PqDe
+          S3tO5UrtCEoIMRs8Gean6p3IHxS5pjCcwCbCHawsHjx4cF1AAjUI72VRbGNEDiJf
+          EC8NifCdgRLt23+W3j50qPZWy6BXvMpTxxK5VTYIkSKHpHQ6SXNxHhzVAug22fRS
+          ChvuUyD3iF+9M1TTHRhe5HYaWwMFjdabn0HnBRjlj3lCx0zMwE+fRGnqPbe7wN8j
+          x8C79TnsSKAWVWsOD6bae7ssEcRryrKVP9al7K1hwfA+33Pf1aL5LSp66bQttWtm
+          q+BvV265tdZP4HFz7ya/K1ISsn95WSdix5Q1V+YQzqVRAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -169,85 +169,18 @@ jobs:
                       pending=db.execute("SELECT count(*) FROM work_pending").fetchone()[0]
                       return [a[0],a[13],a[22],*proof[2:8],*sealed,pending,*receipts,errors]
                   finally:db.close()
-              def replay(start,finish):
-                  import ast,re,unicodedata,collections,itertools
-                  from contextlib import closing
-                  end=min(finish,int(time.time()))
-                  src=Path('/opt/bh26-collector/read3.py').read_bytes()
-                  assert hashlib.sha256(src).hexdigest()=='a5f020087933d8e15a0c62897a3fa228bb45ded416fda771c0f53fbd63848241'
-                  names={'label','market_fields','valid_project_code','corroborated','attributed','review_repeats','clue','align'}
-                  defs=[n for n in ast.parse(src).body if isinstance(n,ast.FunctionDef) and n.name in names]
-                  assert len(defs)==len(names)
-                  ns={'target':end,'tag':lambda s:hashlib.sha256(s.encode()).hexdigest(),'re':re,'unicodedata':unicodedata}
-                  exec(compile(ast.Module(defs,[]),'dry','exec'),ns)
-                  path=Path('/var/lib/private/bh26-reader-n/bh26-window-v1.sqlite')
-                  assert not path.is_symlink() and path.stat().st_nlink==1
-                  with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as db,closing(sqlite3.connect(':memory:')) as temp:
-                      db.execute('PRAGMA trusted_schema=OFF')
-                      db.execute('PRAGMA query_only=ON')
-                      db.execute('BEGIN')
-                      proof=coverage(db,'n',slot)
-                      assert len(proof)==11
-                      sealed=proof if proof[9] else coverage(db,'n',proof[0])
-                      a=sealed[1] if len(sealed)==11 and sealed[9] else 0
-                      floor=db.execute('SELECT min(floor),max(floor),sum(floor>=?) FROM work_peer',(slot,)).fetchone()
-                      temp.executescript("""PRAGMA temp_store=MEMORY;
-                          CREATE TABLE work_inbox(ref BLOB,mid INTEGER,version INTEGER,stamp INTEGER,body TEXT,stage TEXT,PRIMARY KEY(ref,mid,version));
-                          CREATE TABLE work_repeat(fp TEXT,ref BLOB,PRIMARY KEY(fp,ref));""")
-                      rows=db.execute("""SELECT i.ref,i.mid,i.version,i.stamp,i.body,'review' FROM work_inbox i JOIN work_peer p USING(ref)
-                           WHERE i.stamp>=? AND i.stamp<? AND i.version<? AND NOT EXISTS
-                           (SELECT 1 FROM work_inbox j WHERE j.ref=i.ref AND j.mid=i.mid AND j.version>i.version AND j.version<?)
-                           AND i.ref IN (SELECT ref FROM progress WHERE ts=1797976800)""",(start,end,end,end)).fetchall()
-                      assert len(rows)<=5000
-                      temp.executemany('INSERT INTO work_inbox VALUES(?,?,?,?,?,?)',rows)
-                      ns['review_repeats'](temp)
-                      qualified=temp.execute('SELECT count(*) FROM market_review').fetchone()[0]
-                      facts=temp.execute('SELECT count(*),count(distinct broker),count(customer) FROM market_evidence').fetchone()
-                      counts=temp.execute('SELECT count(*),sum(n),sum(n-1) FROM (SELECT count(*) n FROM work_repeat GROUP BY fp HAVING count(*)>1)').fetchone()
-                      texts=collections.defaultdict(set)
-                      periods=[0]*6
-                      leads=set()
-                      ids=set()
-                      for ref,mid,ver,t,body,_ in rows:
-                          value=ns['label'](body)
-                          periods[(t-start)//14400]+=1
-                          texts[value].add(ref)
-                          if re.search(r'ищем|требуется|требуются|ваканси|нужен|нужна|нужны|запрос|hiring|looking for',value) and re.search(r'аутстаф|outstaff|почасов|субподряд|b2b|t\s*&\s*m|₽/ч|руб./час',value):
-                              leads.add(value)
-                          if re.search(r'(?:код проекта|id проекта|идентификатор проекта|project id|project code)\s*:',value):ids.add(value)
-                      printout=[slot,end,a,proof[:7],floor,len(rows),len(set(r[0] for r in rows)),sum(r[3]<a for r in rows),len(texts),counts,periods,len(leads),sum(len(texts[x])>1 for x in leads),len(ids),facts,qualified]
-                      duplicate={x for x in texts if len(x)>=100 and len(texts[x])>1}
-                      def numbers(values):
-                          return [len(values),sum(len(texts[x]) for x in values),len(set().union(*(texts[x] for x in values)))]
-                      def labels(values):
-                          return [sum(bool(re.search(p,x)) for x in values) for p in
-                              [r'(?:посредник|интегратор|компания-посредник|посредник проекта)\s*:',r'(?:конечный заказчик|конечный клиент|end client)\s*:',r'(?:заказчик|клиент|компания)\s*:',r'(?:проект|продукт)\s*:']]
-                      repeat=duplicate & leads
-                      stripped=collections.defaultdict(set)
-                      for x in leads:
-                          flat=re.sub(r'https?://\S+|@[\w_]+|[\w.+-]+@[\w.-]+',' ',x)
-                          flat=' '.join(re.findall(r'[а-яa-z0-9+#]+',flat))
-                          if len(flat)>=120:stripped[flat]|=texts[x]
-                      printout.extend([numbers(leads),numbers(repeat),sorted(len(texts[x]) for x in repeat),labels(leads),labels(duplicate),sum(len(refs)>1 for refs in stripped.values()),sum(len(x)>=100 for x in texts),len([1 for x in texts if len(texts[x])>1])])
-                      assert not db.total_changes
-                      cursor=a
-                      for _ in range(150):
-                          if cursor<=start:break
-                          prior=coverage(db,'n',cursor)
-                          if len(prior)!=11 or not prior[9] or prior[1]!=cursor or prior[0]>=cursor:break
-                          cursor=prior[0]
-                      return [int(0<cursor<=start and a>=finish),len(rows),len(set(r[0] for r in rows)),len(texts),len(duplicate),len(leads),len(repeat),qualified,int(0<cursor<=start)]
-              try:day=replay(1798056000,1798142400) if slot<1798401600 else []
-              except Exception:day=[-1]
-              try:today=replay(1798142400,1798143623) if slot<1798401600 else []
-              except Exception:today=[-1]
-              return [summary(),status[:6],ledger,metrics('n'),metrics('l'),day,today]
+              out=[]
+              for k in 'nl':
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  db.execute('PRAGMA trusted_schema=OFF')
+                  a=record.get(k,[])
+                  if len(a)!=28:return [96]
+                  tech=db.execute('SELECT * FROM cycle_v2 ORDER BY slot DESC LIMIT 1').fetchone() if db.execute("SELECT 1 FROM sqlite_master WHERE name='cycle_v2'").fetchone() else []
+                  proof=coverage(db,k,slot)
+                  transport=db.execute('select attempt,stage,ws,tcp,ws_error,reason,down from bridge_state where slot=?',(slot,)).fetchall()
+                  out.append([tech,transport,[a[0],a[11],a[12],a[13],a[14],a[16]]])
+              return [status[:6],out]
           print(json.dumps(main(),separators=(',',':')))
-          
-          
           PYTHON
           echo
-
-
-
-
