@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwXjN5gRhfI6WFBzEN0Ev
-          i72/mZR2RFPT21lmC+6r8ary7wWTSHX3qgQbHI9/1FvtIVeoLIJHxlE+PiLEl7XC
-          0CP7TIHLLLOvF1Vkrl+5LaAfA00/tvVFMmOqCfWOp8/TV7NJan+JHBHJtgY3Cm0Y
-          QcyEEBqc8P45c7h81O4eNaCddl+SSFASQdZP57+dzmyXeZp77PwTP7ESNOtMqrYe
-          JV1tIKIdpMkyO3J8IcT8+ZFfS65sdR1tBlUSD1TqE4e9aQqbK9mLMjGQZyrPQe7o
-          HpxlL5KrI9gaRWowkf1WRui9PZoCyRUsBwjDRDgzm3ZlTUUgIis2gFpBy9ZSz7Nk
-          ngWK0Es5h68vmdSXAEv8QRj+7YAPuPiBP5Tot2n38FnfPC7B++QHJIFFgoRmaJCt
-          Q8nwHNyQjZkCF3KtvzxqHlvCWrk5yFLvgTUJ9G0n2sc2laDAyu5W90abPPCUPT5Z
-          5d9S09my++hdFBkfXKOFv4QJY4GW6dJiCKdYgvO+X+u1AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvmc+8QHzmJEdwyEaacSp
+          fA+T5Btw44AAXZu1PjXHVwHSd8dwEafZQdQEpmxx+Vevu739NnrWPevO4Tx0YEc7
+          T1fJJjWG+DsZlaLLL9y9dpsDEOmKvXVxmzLf/MysnPtaXwBCacg/lO8voI5BniTS
+          3YfcjBSeufVb3xJ4WU4HmhHUsFY71K3uhWPxbppU6VYA1ShFCQmwHYyR+PfELCqX
+          lbmwVD/ba2we9MQ+wQH89XrZ0lXrpReeTeSVH4PSUkdIyrIrh0dDBpGmZPSxTTwY
+          ErgWMF7BR5DpKUqqd7IonLRT8J8RjF50gYwI61ATQebALsUUAZ5hIYjG6SUeiPF4
+          eM2yYkrKg53+HA94HqaIZJ6+jVLxnAIqiWFCD94lw4ENCEJgDx9GM3grLJvEo9U9
+          Lg4tOPXL/Kiwo2ew4IHGrfcLl73aCMS4YLlyLdnMa6HtdkX2iYIwbEi/uayi+cgU
+          8oRwIp+IaQ63DsJupkVrpN+W3au4Ta+yeGp7Fx49S+9TAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,30 +76,9 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='a6bb1197921a457cff3d4ec9c0933210924188cdf6d48b4caa729d12d0871510':return [95]
-              if active("bh26-intake.service") or any(active("bh26-reader-"+k+".service") for k in 'nl'):return [88]
-              import fcntl
-              guard=open(base/'dispatch.lock','a')
-              fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-              paths=[]
-              for k in 'nl':
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'audit-251226-1623.sqlite'
-                  assert p.is_file() and not p.is_symlink() and p.stat().st_nlink==1 and not p.stat().st_mode&0o077
-                  assert not any(Path(str(p)+x).exists() for x in ['-wal','-shm','-journal'])
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  db.execute('pragma trusted_schema=off')
-                  assert db.execute("select count(*) from todo where done=0").fetchone()==(0,)
-                  assert db.execute("select count(*) from todo where t=0").fetchone()[0]==(89 if k=='n' else 75)
-                  assert db.execute("select count(*) from todo where t=-1").fetchone()[0]==(3 if k=='n' else 7)
-                  assert db.execute("select count(*) from work_inbox").fetchone()[0]==(67 if k=='n' else 18)
-                  db.close()
-                  live=sqlite3.connect((p.parent/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
-                  live.execute('pragma trusted_schema=off')
-                  n=2 if k=='n' else 6
-                  assert live.execute("select count(*),count(distinct receipt),sum(state='SENT' and checked=1 and receipt>0) from cards_251226 join delivery_log_v1 using(token)").fetchone()==(n,n,n)
-                  live.close()
-                  paths.append(p)
-              for p in paths:p.unlink()
-              return [int(not p.exists()) for p in paths]
+              import os
+              p=Path('/opt/bh26-collector')
+              return [summary(),[int((p/name).is_file()) for name in ('enrich.py','openai.py','ai.py','worker.py','api.py')], [sum(any(v in f.name.lower() for v in ('openai','enrich','cloudflare','bh26-ai','research')) for f in path.iterdir()) for path in [p,base,Path('/etc'),Path('/var/lib')]],int((base/'runs.sqlite').exists()),[int('OPENAI' in n) for n in os.environ if 'OPENAI' in n]]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
