@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA+Z/84E3sK7Qavh2WPRH/
-          io/0tejGSF7Wh4VpW1q64c268B9s3jVuwyjXskzDXtTkWzCdHuC8rOrPO9W5qn/U
-          i4ypi52i5ukabMJz4F1nK0uakwfZwfG3Fdnqos3DmmoXbqrXUJ2iWni7jY8NvJ0z
-          SU+6eM7m88x1QNKTT4B1XHeg9TL04JPOjF9yHr5W4eY5Fc21FK7cf5PQ75lqEP7d
-          4SJEsQAR2FaPTutbXxO5FYBBTJ4MkL7q2eJUO84FTMgKax0JRjkMYafmuZepKHFV
-          H5yXcmMYLppqIpcwl2HGQjWV2HuQ0LUiZwGKsdU8g++I6Fsi//2L+XPeoY0B5p1U
-          xmQi+d7vEXmqyHTINXA1hz8tgPG6ITCZhqYry1Pa5Hehe5dj71i3CWjp8g2+DK7P
-          HGvy+3VGVVt4RU8TI5l4kARSD6HQ9FyTeQnIFYHSIz4S67V0bBcef5pk7C+KCMvl
-          QQdEYycfp7j9SbHsGg5Py52Hutage5JsYKMRHM9J/7//AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApifASMP4hHotGmQvqCBP
+          ImcgJgAj9HVYmfX2MKXptkceYl9yzNXt2wfmMYru0P8tsRE+auXL5UdPMnGs9YQ9
+          K4XgCdOu33kaPMlCpU1CE5OXTw8jSbquhe/1h0eUcd23Jolc/aUsmk63WZ6u/7YM
+          /QTs8/V2Xl9LqCT/ERkL/4057Z0CSVUo+wzPMXnSnxfHq9E/tbCF0w3fMZAsxo9C
+          2+kN3s2+XEpBl8q1/MX3X5RjjceywhqCrFtQHsqRBHUOK1fmwZiGzX+m6r3zRgiA
+          chpRJQAul90m61QDvbvJlJldzKIZYKh6/8hrI7PtOY6LGMPvhK95wckjO0wK38mn
+          yx7kLWD0sdgHyrI8tqDNz5cYlu52u3rmnoUEQpuFsMh9KzUmh9pGbSDjTJsqgAc0
+          LcQlSTcZyYDJNxmTwxNAQa5tWZH1/NuR4CKaCqDUq3b0MF0r1xjGw41elVEUH4yY
+          xjgpkkkxuTqm53y22z4WUCJSgU805Yue3gflEYbgSMuZAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,37 +77,14 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='2e65f22ae62a086d2ca68444eb375919cee25c26fa867366c68a252c166ad3d1':return [95]
               try:
-                  import urllib.request,urllib.parse,base64
-                  folder=Path('/opt/bh26-collector')
-                  ns={}
-                  exec((folder/'selection3.py').read_text().split('def authorized_selection')[0],ns)
-                  assert ns['verify']()[1:]==[1,1,1]
-                  now=int(time.time())
-                  url='https://oauth2.googleapis.com/token'
-                  aud='https://bh26-pilot.pets73-family.workers.dev/v1/analyze'
-                  data=ns['part'](dict(alg='RS256',typ='JWT',kid=ns['kid']))+b'.'+ns['part'](dict(iss=ns['email'],target_audience=aud,aud=url,iat=now,exp=now+300))
-                  sig=subprocess.run(['openssl','dgst','-sha256','-sign',ns['folder']/'reader.key'],input=data,capture_output=True,check=True).stdout
-                  request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+ns['enc'](sig))).encode()
-                  with ns['fetch_google'](urllib.request.Request(url,data=request),timeout=8) as r:token=json.load(r)['id_token']
-                  t=token.split('.')[1]
-                  cl=json.loads(base64.urlsafe_b64decode(t+'==='))
-                  assert cl['email']==ns['email'] and cl['email_verified'] and cl['aud']==aud
-                  
-                  class Direct(urllib.request.HTTPRedirectHandler):
-                      def redirect_request(self,*args):return None
                   out=[]
-                  for endpoint,auth in [('/health',False),('/v1/analyze',False),('/v1/status',True),('/v1/analyze',True)]:
-                      headers={'User-Agent':'IRLIX-BH26/3.0 (service health check)','Content-Type':'application/json'}
-                      if auth:headers['Authorization']='Bearer '+token
-                      req=urllib.request.Request(aud.split('/v1/')[0]+endpoint,headers=headers,data=None if endpoint=='/health' else b'{}')
-                      try:
-                          with urllib.request.build_opener(Direct).open(req,timeout=10) as r:out.append(r.status)
-                      except urllib.error.HTTPError as e:out.append(e.code)
-                  a=[]
                   for role in 'nl':
                       db=sqlite3.connect((Path('/var/lib/private/bh26-reader-'+role)/'audit-251226-1750.sqlite').as_uri()+'?mode=ro',uri=True)
-                      a.append([db.execute('select count(*),sum(done=0),max(tries) from todo').fetchone(),db.execute('select count(*),sum(reported) from cursor').fetchone()])
-                  return [out,summary(),a,subprocess.check_output(['systemctl','show','-p','TimeoutStartUSec','--value','bh26-intake.service']).decode().strip() ]
+                      out.append([db.execute('select t,tries,(select count(*) from observed o where o.ref=t.ref),(select reported from cursor c where c.ref=t.ref),(select count(*) from idx i where i.ref=t.ref) from todo t where done=0 limit 3').fetchall(),db.execute('select count(*),count(distinct body) from work_inbox').fetchone()])
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  out.append(db.execute('select * from delivery_gate order by slot desc limit 1').fetchone())
+                  out.append(db.execute("select count(*) from bh3_review_queue").fetchone())
+                  return out
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
