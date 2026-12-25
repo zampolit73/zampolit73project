@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsnhA3Lna7c7p1XPDjwkM
-          1Q+q5qD9SipI6jmPftreDZJ80mTrW+ZDMzvpzNvPswj/MEkdqIBT4zmfaXhRsQwW
-          JD5p5FjzCSgEd/z8roTEtvcVe3OqRh7NdVt7cp1nPB9u7ulbW3vDgqb4LM2jDDaM
-          tnw71hFf8w8YtUYwnKtnLQKrBlonWtCL46o6HpUMkaB8M/FMirXjbtJX3NdjHrZq
-          IwvDZjnfDwfcZPL6bn4Kiz1UjqslU1S4uV+E9xdMttn+Joii2PSh8Uqe3BGmfdtJ
-          AgWLfIxCnHTbO099TnHqFizrtzdwncRgbR9WHqMtWqke2DQxPuXlGZS/frubHuDN
-          4q1cPtgKXqLUP4w2jTnRssTBtGV6v98Ne84MnBFBhZRRZQ2CQpKmnfrRd7uw87pu
-          ciGBQiw1Ea4ZJXKNw84mvXxGoNTq0gwpyuyvotceXmYK4QcwYqq4fuq8Ulzc4moq
-          GzUizVwnt8LWRWtQkHHglYJR2kUnX9PCcPN7DhZoLqmlAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvCGuCT586ckLieP4PyBe
+          as2rdFsG/5c3sKUXU8nZ18ccrEfIaSzWGXvN9Swl1OkKR0kWvYVDUe0uAVbsK8oV
+          myAH3zVtF9vlNXwDJkJmZx7zSjM/GDNEM+BbtIwfyr9J5OF9nAeOlpu57t5TL9ce
+          xr8j+KG3vBwlWDox4pWX3KjzwqGw+ojbNDKfnCk4p6kfvtEndHJ1cK9Atpkr6E3+
+          JJwdFPo+Sx69pJAgltO0rsagjNH2JaCOZnxMPrCuMmbwat0eg1ZRU4SR5ou7ETeO
+          0tLChrzfkJdOXkgAIl0gBCTVP4FTmH+aKiDz26pFrqk2txzY+MYj3GfpVb5ME8V3
+          6DKHLVfBroB/aimhD8kn88/94Bh1802LT4aoKM0xJuK21l4SnYNzI0WfM631oguZ
+          6ZW6pOIdqyaw1qNMnZG3SrmPWzPOoV3cABzgBZLK0pVnJCHEc8cHGTJ8DdQTPVah
+          APQld13GxcnfDU6d2a54yZjTbPvWDvRSmqKi6O8UY3HPAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -80,7 +80,7 @@ jobs:
                   import fcntl,sys
                   SETTINGS='/etc/zampolit73-telegram-reader.env'
                   if summary()!=[1,1,1] or active('bh26-intake.service') or permit.exists() or (permit.parent/'selection').exists():return [88]
-                  if not 1798202880<=time.time()<1798228800 or not (300<time.time()-slot<855 or time.time()-slot<55):return [89]
+                  if not 1798202880<=time.time()<1798228800 or not (300<time.time()-slot<890 or time.time()-slot<105):return [89]
                   guards=[]
                   for name in ['dispatch.lock','lock']:
                       guards.append(open(base/name,'a'))
@@ -99,11 +99,17 @@ jobs:
                   ns=dict(sys=sys,time=time,json=json,sqlite3=sqlite3,os=os,stat=stat,hashlib=hashlib,hmac=hmac,re=re,subprocess=subprocess,Path=Path,base=base,check=check,ts=slot)
                   exec(g[g.index('SETTINGS='):g.index("if sys.argv[1:]==['ready']")]+g[g.index('def coverage('):g.index('\naudiences,secure={},[]')],ns)
                   
-                  import inspect
+                  import re
                   fragment=g[g.index('def shared_jobs('):g.index('\naudiences,secure={},[]')]
-                  fragment=fragment.replace("    for a in cases:\n        x=a.x","    for a in cases:\n        x=a.x").replace('        candidates=[];distance=[];', '        candidates=[];distance=[];').replace("            if len(recent)<3", "            distance.append([j,sorted(recent),sorted(missing),depth,sorted(must-match)])\n            if len(recent)<3")
-                  fragment=fragment.replace("        if candidates or reject or previous(a):","        if candidates or reject or previous(a):").replace("trace.append([title(a),sorted(want)[:24],len(candidates),dict(reject),int(bool(a.link))])","trace.append([details(a),sorted(family),distance,sorted(want),dict(reject),sorted(must)])")
-                  fragment=fragment.replace("checks.append([title(a),sorted(skills3(a.text))[:20],len(subjects),level,[(dt,tier,client,url) for _,dt,tier,client,url in refs if client]])","checks.append([[details(v) for v in subjects],sorted(skills3(a.text))[:20]])")
+                  a=fragment.index("    for a in cases:\n        x=a.x")
+                  b=fragment.index("        if deadline(a)=='expired'",a)
+                  fragment=fragment[:b]+r"""
+                          def signals(t):
+                              terms=r'java\s*script|java\b|node\.?js|react|typescript|devops|системн\w+ аналитик\w*|бизнес[ -]аналитик\w*|аналитик\w*|application security|appsec|devsecops|пентест\w*|security|безопасност\w*|разработчик\w*|разработк\w*|frontend|front.end|backend|back.end|full.stack|fullstack|администратор\w*|инженер\w*|архитектор\w*|developer|engineer|python|etl|dwh|data|big data|hadoop|sap|сап|bi\b|oracle|тестировани\w*|тестировщик\w*|aqa|qa|автоматизатор\w*|автоматизаци\w*|ручн\w*|1с|битрикс|android|ios|c\+\+|c#|\.net|middle|senior|мидл\w*|сеньор\w*|lead|junior|запрос|проект|ваканси\w*|аутстаф\w*|b2b|партнер\w*|специалист\w*|нужен|ищем|предлагаем|резюме|коллеги|заказчик|банк|ритейл|финтех|госзаказчик|маркетплейс|сбер|втб|мтс|x5|озон|ozon|альфа.банк|тбанк|т.банк|яндекс|тинькофф|росбанк|газпром\w*|мосбирж\w*|ростелеком|телеком|оператор|логистика|медицина|страхование|число|грейд|вилка|часов|анкет\w*|аутсорс\w*'
+                              return [m[0] for m in re.finditer(r'(?<!\w)(?:'+terms+r')(?!\w)',label(t))][:18]
+                          trace.append([a.link,signals(a.text),sorted(skills3(a.text))[:20],len(x),refno(a)])
+                          continue
+                  """+fragment[b:]
                   exec(fragment,ns)
                   sn={}
                   exec((folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0],sn)
@@ -141,7 +147,7 @@ jobs:
           import zlib,base64
           from cryptography.hazmat.primitives.asymmetric import padding
           from cryptography.hazmat.primitives import serialization,hashes
-          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsnhA3Lna7c7p1XPDjwkM\n1Q+q5qD9SipI6jmPftreDZJ80mTrW+ZDMzvpzNvPswj/MEkdqIBT4zmfaXhRsQwW\nJD5p5FjzCSgEd/z8roTEtvcVe3OqRh7NdVt7cp1nPB9u7ulbW3vDgqb4LM2jDDaM\ntnw71hFf8w8YtUYwnKtnLQKrBlonWtCL46o6HpUMkaB8M/FMirXjbtJX3NdjHrZq\nIwvDZjnfDwfcZPL6bn4Kiz1UjqslU1S4uV+E9xdMttn+Joii2PSh8Uqe3BGmfdtJ\nAgWLfIxCnHTbO099TnHqFizrtzdwncRgbR9WHqMtWqke2DQxPuXlGZS/frubHuDN\n4q1cPtgKXqLUP4w2jTnRssTBtGV6v98Ne84MnBFBhZRRZQ2CQpKmnfrRd7uw87pu\nciGBQiw1Ea4ZJXKNw84mvXxGoNTq0gwpyuyvotceXmYK4QcwYqq4fuq8Ulzc4moq\nGzUizVwnt8LWRWtQkHHglYJR2kUnX9PCcPN7DhZoLqmlAgMBAAE=\n-----END PUBLIC KEY-----".encode())
+          key=serialization.load_pem_public_key("-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvCGuCT586ckLieP4PyBe\nas2rdFsG/5c3sKUXU8nZ18ccrEfIaSzWGXvN9Swl1OkKR0kWvYVDUe0uAVbsK8oV\nmyAH3zVtF9vlNXwDJkJmZx7zSjM/GDNEM+BbtIwfyr9J5OF9nAeOlpu57t5TL9ce\nxr8j+KG3vBwlWDox4pWX3KjzwqGw+ojbNDKfnCk4p6kfvtEndHJ1cK9Atpkr6E3+\nJJwdFPo+Sx69pJAgltO0rsagjNH2JaCOZnxMPrCuMmbwat0eg1ZRU4SR5ou7ETeO\n0tLChrzfkJdOXkgAIl0gBCTVP4FTmH+aKiDz26pFrqk2txzY+MYj3GfpVb5ME8V3\n6DKHLVfBroB/aimhD8kn88/94Bh1802LT4aoKM0xJuK21l4SnYNzI0WfM631oguZ\n6ZW6pOIdqyaw1qNMnZG3SrmPWzPOoV3cABzgBZLK0pVnJCHEc8cHGTJ8DdQTPVah\nAPQld13GxcnfDU6d2a54yZjTbPvWDvRSmqKi6O8UY3HPAgMBAAE=\n-----END PUBLIC KEY-----".encode())
           data=zlib.compress(json.dumps(main(),ensure_ascii=False,separators=(',',':')).encode())
           assert len(data)<30000
           for i in range(0,len(data),300):
