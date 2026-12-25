@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAlM7XLSGbddBvVsKAqCcs
-          RXuu2qt8OQ8NsHk8R4KqHVYl+8bSPogmI8tRtBw6pTad/Xq2faRq41iNmYXfTZJe
-          y3dRpE7p7MSUCS+EVFW4T0fsP7yK63v+HB0VnrmNKQdJXoYRmG/u2q6UIUnFAt9k
-          DKCGE+cTAwHC392FMp//1PPc1dIFYJpv718JkpWEKkp5b6C6P1XHHZsycheU5W73
-          uQRWwcDBLITogzG2Jkn7RAXvMTi25VHR/QWksPRhWaUJIXCk4vjFgGILBjMgPRsp
-          PfU2YL1tznsOARNn+0WrRpBaUQ12T6nVWJKLemG0Mz6wiZiMYDfEXbsASQV0JNo1
-          bFlwpgUcVC99d4RrEd4F9hSZ1VRhP72nc8AOR9XlbS52d8VvBj7dGRx6CwTXlQjB
-          iqOCVfWUMXxJpVdigG2HxeT1JCHM5oHJVkEVOK6UCqjLbZmnbaaPLwJzU9KnyVI6
-          52LltMw9XRYD14+FktoJj18yBMWUdo5ffD5OmHgORcmdAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnC0//ygfFMimxwwd8h/g
+          l4Jy1qSjK3DdIrnjTowpDj0Y1NJfskT9vynJlCddbbz/XfAxfg0deb7dMLxYlKdB
+          f9KddvlHZQztaaieUCBuoMfwGTcNvPN0Qw04ldPY/drJH2CvkfrKzjRmET7EF5TY
+          sFBuFCEu4T7ddRZbzUAc1lauXX+VGtQTKBJci7BW1hlN4XjqchZ+7XWMQ9jNIMcr
+          YWg1uoZt09aZLTs2orjWNKP4zVoIIAkrmqzvyaSIcntHseRqn+upWhKe+3fVmBtG
+          2+cEutcKvQ/od7efab2BfJMlcZCIWtzOrTsy+ExUBIvC86EsI2GlkIwstH5VgFpj
+          yx5r60ImOhYMUuQS11Ye0Or6vup4uJCn2LAdJb/cCqWETFf2AOr4/8kQyNbASGJa
+          P0v9HFy12oZDgogKEuWAgt9zw+RWATVzS3yNu05fzz6Kcr2YuLbpoYfUJ6W/rjSe
+          MerLF2doKYD4yEEmDmSxaGy332TzuidCFv0IMbzxmEUHAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -100,7 +100,10 @@ jobs:
                       return [11,check.returncode,re.findall(r"ModuleNotFoundError: No module named '([a-z0-9_]+)'",check.stderr.decode())[:1]]
                   os.rename(d,dest)
               return [1,len(list(dest.rglob('*.py')))]
-          print(json.dumps(main(),separators=(',',':')))
+          try:print(json.dumps(main(),separators=(',',':')))
+          except Exception as e:
+              import traceback
+              print([type(e).__name__,traceback.extract_tb(e.__traceback__)[-1].lineno])
           PYTHON
           python3 -I - <<'PACK'
           import io,zipfile,hashlib,urllib.request,json,sys,os,base64,tarfile
