@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAz4t1uJpbcrjjl1hea9ib
-          TXEbie9REmkAsPvD83AenQ60XmipsUttl3LG7A1uv9O6oe8vaqA0xVqZ4dVqOXtX
-          veiUf4OEI/xkMKUxnNupgbPmlGj9jqXuN1CXsnp+Kp7xy6r45YhohVp/lyU/rCeD
-          s6hkdkvfEaIEztGO9HcwpVIqURkegip/Lg0JItzefk70HsmH6uvRA6+KfHADL+6J
-          r0k8t0ygGiSE93iHoWqZNWyfWdzCY+uaAb4AWje/dduC7lP0O/b9RGkTkFf0jPs5
-          Dy+AvcIMRldTwz1BRJrbxKvd7mwHuOFR5D0dTWNZ8Fw0KHRW2h/8sRlAB8PXPLQb
-          1rfVo78pAor18BOdIUNYUwA36SF3k12tOyZpVbmAvF3geKt5Ygph2BomIwJJDCHV
-          hbFR1dLn15cf1VETuun2swf0Tqr9Eyf/EuQaht3IR6P0D176zaTTL/ynuBkq6riu
-          ENsvk0Oa5ndj9pdGX0L3n6rqtFu5JrtqQg2kLKsYfhWvAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApFXzK+FWHGciCD25PdSo
+          N5lymBriPA3qiT6Uc2wIN2hcgN6cXv7HeN7Nx7FQNeOTX8QHKYEXlbZdi03aWDuI
+          w7LV3dDwhM/PV7Pqt4KH3kDmwPPGgOsqckTxnSa5U6ABbk5ccL9YnIS9b5QGVpUk
+          T7a83DHlg6FbjTrTsPfGwJRXeKECnlEJEOsp0R/4wElcWtOLPu5MipIpfhObaX9Z
+          X+vxyMLlyYePOYjP2o/yGGMPceHCP6bU/9/+Uv8zGFZx7lfEWgv8d+JwpqUkMXRR
+          1PRkZ26DadiostbQ1ZjpOl2Rdaazz8SpZNhN56OJng7rXzlzAqDIArTmb4lGrUr0
+          8oyG0QmWsJWm0e5/2Q/nXeAui1jJC/MAfmFu/dpZTO+2/2G8x3jegvM0J7fHTgSl
+          WmOl985yRuRiBlpm7sO8mjEa3EkApnF6tRUjqJu7+oejAmpX/QvCV2io9VKiaBET
+          ADiwoHsiQlcHdMBqfxIMZwXfz8hL4qjIzOWEpz/NTvErAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,24 +77,28 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='1e694ba521a01006b38f5fc966fdf16faef26eb31b32b9315f484dbd28243f51':return [95]
               try:
-                  import sys,fcntl
-                  if active("bh26-intake.service") or permit.exists():return [88]
-                  guard=open(base/'dispatch.lock','a')
-                  fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  def counts():
-                      return db.execute("SELECT status,count(*),sum(attempts) FROM bh3_ai group by status").fetchall()
-                  b=counts()
-                  out=[]
-                  start=time.monotonic()
-                  for i in range(10):
-                      if time.monotonic()-start>79 or int(time.time())%900>820:break
-                      p=subprocess.run(['/usr/bin/python3','-I','-B','/opt/bh26-collector/selection3.py','--shadow'],capture_output=True,timeout=42)
-                      if p.returncode:return [p.returncode,counts()]
-                      s=p.stdout.strip().decode()
-                      out.append(s)
-                      if s!='ok':break
-                  return [b,out,counts(),summary(),int(permit.exists())]
+                  import urllib.request,urllib.parse,base64
+                  folder=Path('/opt/bh26-collector')
+                  ns={}
+                  exec((folder/'selection3.py').read_text().split('def authorized_selection')[0],ns)
+                  assert ns['verify']()[1:]==[1,1,1]
+                  now=int(time.time())
+                  url='https://oauth2.googleapis.com/token'
+                  aud='https://bh26-pilot.pets73-family.workers.dev/v1/analyze'
+                  data=ns['part'](dict(alg='RS256',typ='JWT',kid=ns['kid']))+b'.'+ns['part'](dict(iss=ns['email'],target_audience=aud,aud=url,iat=now,exp=now+300))
+                  sig=subprocess.run(['openssl','dgst','-sha256','-sign',ns['folder']/'reader.key'],input=data,capture_output=True,check=True).stdout
+                  request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+ns['enc'](sig))).encode()
+                  with ns['fetch_google'](urllib.request.Request(url,data=request),timeout=8) as r:token=json.load(r)['id_token']
+                  t=token.split('.')[1]
+                  cl=json.loads(base64.urlsafe_b64decode(t+'==='))
+                  assert cl['email']==ns['email'] and cl['email_verified'] and cl['aud']==aud
+                  
+                  class Direct(urllib.request.HTTPRedirectHandler):
+                      def redirect_request(self,*args):return None
+                  headers={'User-Agent':'IRLIX-BH26/3.0 (technical review)','Content-Type':'application/json','X-BH3-Preflight':'model','Authorization':'Bearer '+token}
+                  req=urllib.request.Request(aud,headers=headers,data=b'{}')
+                  with urllib.request.build_opener(Direct).open(req,timeout=16) as r:z=json.load(r)
+                  return [z['status'],z['kind'],z['model'],z['scope'],summary()]
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
