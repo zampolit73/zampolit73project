@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: BH26 authorized work groups day replay phase verify
+      - name: BH26 authorized work groups day replay phase send
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsqJV5BNoH3aJMlVtXz1w
-          87NGQJXMunbOU5dT7thPyX6VGpTIXpTYy4aAmTX8VwziOJRN56WsCQmH9Qdug2Ex
-          m+K9wXyy4Acl5XOn8X2mXVkBBK9Cn5W5NJruF03j3pmnnXnfs4ZTtOtkFrOn+v58
-          3wpLnL90BuWF7Zpcov7I4G2xDsMHnYUWSJOcNMuYw4500F0N+kBYdG9IBOBjq2o8
-          lqH2/PSHGJLo++4+m2QqOo/v95iQ6nkYz6IFW3fx2BlC0Itt6alhX3fJ6afzfOLq
-          YLuYEZU5BdiufoNl5lMiLFIl1di10P9fU1wrMpw1n4DQROcmWRct1rvngb9IyL0J
-          Usv71mmxDPgvCIFzQNt57tFsbl8DAog60wzdycvVAn5/h0CyLdsf1xEl/WvRqU32
-          FxxoRqe59crhGX2tRa2VLAAeLxSABpGHMBGxOJtrhgD4LFUxCPAg5jLcCl3iFanw
-          JIAXo87TfEpGhVtgoJuanznlsx3ibj4nQzppZ3PPdPINAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAreYKQ0DrQoH7knJGafM4
+          DbaPp72xe9sNOss3NJRjhA13oKOqMKt3vPynA5kDCXV/nSmMEFBRtSZlHfMBIYzW
+          3Y3ZHyYKk5CMDKUJE0MhBCa5ZVIBuUecVDvZ8OY2zSC6I4Rw94A49A8XpwF9xK32
+          JQi3tQJqqzAuSHvI1s45rWnRAyb1kHCWquqskYGj0fKj650c95glfg9NPxDOfptD
+          JJqNz4GmypD8kUfI0Gq8CHj5xkLG6q3jMuN9FD2iHY5SfN3VekMa/vfQwDtohGqh
+          J8FC9IzzfUb0CNQtVxSk/wYVDZ1pCemScRO/2bQo1NWOFcnJpUdekmgDZg6fd6Ik
+          WE1lkvq6TvQhQee1s1unr7DgCsTG92qZeeZTTQUEUzNiLs3Fz/yrABOSbJRZkhrq
+          AW2icWWf0uiDQiGr5+RNzvkV/n8lOr9OaLk3j6WMOda7HLzJ6Bx70k5xH4wQ8cmI
+          iZ/SbTal/TdSbOHp9jZjhckrP7UwUKfPz5SFmFiatBLvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -89,7 +89,7 @@ jobs:
                   if db.execute('select resume from config where k=1').fetchone()[0]>time.time():return [91]
                   if any(active('bh26-reader-'+k+'.service') for k in 'nl'):return [93]
                   import hmac,re
-                  mode="verify"
+                  mode="send"
                   if not (mode in ['dry','verify','send','receipt']):return [85]
                   if mode!='dry' and time.time()-slot> (575 if mode=='send' else 755):return [84]
                   folder=Path('/opt/bh26-collector')
