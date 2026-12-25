@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApifASMP4hHotGmQvqCBP
-          ImcgJgAj9HVYmfX2MKXptkceYl9yzNXt2wfmMYru0P8tsRE+auXL5UdPMnGs9YQ9
-          K4XgCdOu33kaPMlCpU1CE5OXTw8jSbquhe/1h0eUcd23Jolc/aUsmk63WZ6u/7YM
-          /QTs8/V2Xl9LqCT/ERkL/4057Z0CSVUo+wzPMXnSnxfHq9E/tbCF0w3fMZAsxo9C
-          2+kN3s2+XEpBl8q1/MX3X5RjjceywhqCrFtQHsqRBHUOK1fmwZiGzX+m6r3zRgiA
-          chpRJQAul90m61QDvbvJlJldzKIZYKh6/8hrI7PtOY6LGMPvhK95wckjO0wK38mn
-          yx7kLWD0sdgHyrI8tqDNz5cYlu52u3rmnoUEQpuFsMh9KzUmh9pGbSDjTJsqgAc0
-          LcQlSTcZyYDJNxmTwxNAQa5tWZH1/NuR4CKaCqDUq3b0MF0r1xjGw41elVEUH4yY
-          xjgpkkkxuTqm53y22z4WUCJSgU805Yue3gflEYbgSMuZAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0ffC+Ep4ZGMcmXC/kqke
+          w7ihcq7huOH3G5pGj9XRteR1ZbeNDX+SMVD47pd4hKc0XgAI874zmHlqxxUCZ5sI
+          gkBnStunyes3WrootocWT5U6C1BioQbli0cWfGmbBa9nLdcAL8PdRAM6G7UoOcjV
+          /FQMgj1VZdK3zwh4NPvDpsAc5X7enD/YnDBUPCPPwEmjqQqe8tr9mTu5/uMW+BEE
+          jrfj6HeGnLA9/UdtNe/k8EPykIgWg/IvMJuWAIDVq5XciJOD1RXLKKipSzF2et3g
+          RpMtrpYKw29ry2/ogn7GhgyX4ibBuR+cxyKgdAwdkQPwzOEEj7/W9lANBopKvUFp
+          apGnIJU5/ZXENLWt44z9bn5Ls4E49m9vYVK4ipPRE7euLbjHcjMD0uzP6Soptwvp
+          FtyC55+X3o9LAQWR3RI1wtHzr7f0ZOTKv0AJe0OzyHAbRsYGau7CM2vbZABvY83Z
+          hAp1jyDHP2mlVW72Ki32CNr22CMUHFnu34BdNB5dqhTHAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,7 +49,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | python3 -c 'import sys,zlib,base64,subprocess; data=zlib.compress(sys.stdin.buffer.read(),9); assert len(data)<30000; [print(base64.b64encode(subprocess.run("openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256".split(),input=data[i:i+300],capture_output=True,check=True).stdout).decode()) for i in range(0,len(data),300)]'
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -77,14 +77,26 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='2e65f22ae62a086d2ca68444eb375919cee25c26fa867366c68a252c166ad3d1':return [95]
               try:
-                  out=[]
+                  import ast,unicodedata,re
+                  from decimal import Decimal
+                  file=Path('/opt/bh26-collector/read3.py')
+                  names={'families','levels','label'}
+                  env=dict(re=re,unicodedata=unicodedata,Decimal=Decimal)
+                  defs=[n for n in ast.parse(file.read_bytes()).body if isinstance(n,ast.FunctionDef) and n.name in names]
+                  exec(compile(ast.Module(defs,[]),'classifier','exec'),env)
+                  seen=set()
+                  rows=[]
                   for role in 'nl':
                       db=sqlite3.connect((Path('/var/lib/private/bh26-reader-'+role)/'audit-251226-1750.sqlite').as_uri()+'?mode=ro',uri=True)
-                      out.append([db.execute('select t,tries,(select count(*) from observed o where o.ref=t.ref),(select reported from cursor c where c.ref=t.ref),(select count(*) from idx i where i.ref=t.ref) from todo t where done=0 limit 3').fetchall(),db.execute('select count(*),count(distinct body) from work_inbox').fetchone()])
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  out.append(db.execute('select * from delivery_gate order by slot desc limit 1').fetchone())
-                  out.append(db.execute("select count(*) from bh3_review_queue").fetchone())
-                  return out
+                      db.execute('pragma trusted_schema=off')
+                      for text,stamp in db.execute("select body,stamp from work_inbox order by stamp desc"):
+                          s=env['label'](text)
+                          if s in seen:continue
+                          seen.add(s)
+                          if not re.search(r'ищем|требу(?:ется|ются)|ваканси|нуж(?:ен|на|ны)|запрос|hiring|looking for|потребност|проект|аутстаф|ставк',s):continue
+                          fields=[n for n,pat in enumerate(['ищу работу|предлагаем специалист|наши специалисты','конечн.{0,5}(?:заказчик|клиент)','заказчик|клиент','закрыт|стоп','дедлайн','только в штат','ставк|рейт','требован','проект','бенч|резюме','партнёр|партнер']) if re.search(pat,s)]
+                          rows.append([role,stamp,sorted(env['families'](s)),sorted(env['levels'](s)),fields,len(s)])
+                  return {'stats':[len(seen),len(rows)],'scan':rows}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
