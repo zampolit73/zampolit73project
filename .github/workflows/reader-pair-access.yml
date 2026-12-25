@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Offline deterministic daily qualification and counts only
+      - name: Read only latest BH26 timer and ingestion counters
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArtThNKj0OXZ7Y5iGuRrI
-          HahCBkK4v14DJhjPMxWNCUwyMtpF7IwDBXLTWIh4zfjNEEsUrK3zTykbcKKsgcYO
-          0/sj7PH+r3HrhEpua492CpNxPMWPxuV0Y4kvdJTEawt0RXLNDXpMOiBZCEB3cySz
-          18FB8wSJxkKXyGR5WDvpFQUKnmch7HswfFnhzlMA9OVa9aKInL6tSMIsdNedX4KV
-          qz7kQqVa0r3Se+IUUr3htnDKZgtRr3Hi/7sjJ2jjFOzLoUeXS6wKSsiitACU+Kik
-          gSdSYyUr5xjGZIVJ7SF3fU5shzDZGOr/oxnbHdZY4jsVvEfpSwuPzugRjL2/7O8Q
-          3bjPH1zeD+6VK9UJvgJcyfRImxvf1j7cBEC6m9i5QhvBakrTy9xBrV5fRFYgzThv
-          h9fBUscxo51IgaHbIDBzKJVvXuawdiDXQWljEXS63CABb4QEs/SykvyidFyLyTt3
-          aYWZjByJcH79lJzgBdcjeiGRo1+lf+O/pIm3pqqnm91NAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvAvIwUALV2c7r1s+1xOb
+          dd73dVXEM1/cNA6PV12crMd7aFYzeD+H+eD8T7ym7DILRmhwWFLfrhzUkJl7K8ug
+          NiE3LSizVy4+9AVPv/V2ymn5YzienBvLy0Hysxv2SVoNzg/oPsv9jBYC/ZcWa+Y5
+          ipMYZE5dN2nxXO8109XcIjByZ1Uc6heeWEWnNJaS19UcygkN1XtJHP9iyoznrnOD
+          gjLT/D42Y3MIrt0+gDHkg0KZy9ELhZUyX60fk0TW2UFi/4JJBSvU+ekFdLNa2chT
+          mNDePgOqu9cWxf+3ALWqtIsPdA/fVnxisvWaN9WmlDLCDhnysFs8ZeJftHJDEBno
+          YLKQ+Ae0DrMbbxlxuKrN/Sc2vioSWCRLcpbm43xVFnSTbYcABqR1YuSDnmDHFyi7
+          BJqzxPswa8XgoENvk43g1tut0ZyftJJP4PAKCBOcqSqXMwaO2zJ8pSmony6ntz0K
+          RkPWQY9r+JPUczZINOjSorplJ0ZIgyhDeRyMhPrmU+VFAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,136 +76,25 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='57886a3f3065d20b9db27b9d721906b1f50144fccfad195cafcdc63afd6c3469':return [95]
-              try:
-                  import ast,re,collections,hmac,unicodedata,datetime
-                  from types import SimpleNamespace
-                  from decimal import Decimal
-                  folder=Path('/opt/bh26-collector')
-                  ns={}
-                  code=(folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0]
-                  assert 'dst.open' not in code
-                  exec(compile(code,'selection','exec'),ns)
-                  poolrows=ns['check']()
-                  assert poolrows and type(poolrows[0])==list and len(ns['private'])==2
-                  private=ns['private'][1]
-                  start=1798142400
-                  end=1798196400
-                  source=(folder/'read3.py').read_text()
-                  names=set('label families levels tag shortlist normalized floor_value quote rate_check review_terms attributed valid_project_code corroborated market_fields clue align review_repeats messages_for'.split())
-                  defs=[n for n in ast.parse(source).body if (isinstance(n,ast.FunctionDef) and n.name in names) or (isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs')]
-                  assert len(defs)==len(names)+1
-                  memory=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  salt=memory.execute('select salt from config where k=1').fetchone()[0]
-                  token=lambda s:hmac.new(salt,s.encode(),hashlib.sha256).hexdigest()
-                  pool=[[token(str(i)),v[1],v[2]] for i,v in enumerate(poolrows)]
-                  terms=[[p[0],*r[3:]] for p,r in zip(pool,poolrows)]
-                  tx=set()
-                  wide=set()
-                  result=[]
-                  class Channel:pass
-                  for role in 'nl':
-                      root=Path('/var/lib/private/bh26-reader-'+role)
-                      path=root/'bh26-window-v1.sqlite'
-                      assert not path.is_symlink()
-                      live=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
-                      live.execute('pragma trusted_schema=off')
-                      audit=root/'audit-251226-1500.sqlite'
-                      assert audit.is_file() and not audit.is_symlink()
-                      a=sqlite3.connect(audit.as_uri()+'?mode=ro',uri=True)
-                      a.execute('pragma trusted_schema=off')
-                      a.execute('begin')
-                      db=sqlite3.connect(':memory:')
-                      db.executescript("""create table work_peer(ref blob primary key,floor integer);
-                      create table work_inbox(ref blob,mid integer,version integer,stamp integer,topic integer,body text,stage text,primary key(ref,mid,version));
-                      create table work_repeat(fp text, ref blob,primary key(fp,ref));""")
-                      auth=ns['private'][0][role]
-                      account=next(v for v in auth[2] if v!=auth[1])
-                      env=dict(re=re,unicodedata=unicodedata,hashlib=hashlib,hmac=hmac,runkey=salt,target=end,Decimal=Decimal,slot=role,time=time,datetime=datetime,T=SimpleNamespace(InputPeerChannel=Channel),authorization=[end-1]*(1 if role=='n' else 2),audience=auth,client_id=[account],private_profiles=private)
-                      exec(compile(ast.Module(defs,[]),'offline','exec'),env)
-                      norm=env['label']
-                      env['profiles']=[(k,env['families'](norm(t)),env['levels'](norm(g))) for k,t,g in pool]
-                      plan={r:(Channel() if ch else None,did,f) for r,did,ch,f in live.execute('select ref,did,channel,forum from work_peer')}
-                      anchor=1797976800 if role=='n' else 1797992100
-                      assert set(plan)=={r[0] for r in live.execute('select ref from progress where ts=?',(anchor,))}
-                      done={r for r, in a.execute('select ref from todo where t=0 and done=1')}
-                      db.executemany('insert into work_peer values(?,?)',[(r,end if r in done else 0) for r in plan])
-                      data={}
-                      for origin in (live,a):
-                          for r,m,v,st,thread,text in origin.execute('select ref,mid,version,stamp,topic,body from work_inbox where stamp>=? and stamp<? and version<? order by version',(start,end,end)):
-                              if r in plan and (r,m) not in data or r in plan and data[r,m][2]<v:data[r,m]=(r,m,v,st,thread,text,'review')
-                          if origin==live:stored=len(data)
-                      assert len(data)<5001
-                      db.executemany('insert into work_inbox values(?,?,?,?,?,?,?)',data.values())
-                      uniq={}
-                      jobs=[]
-                      for r,m,v,st,thread,text,_ in data.values():
-                          x=norm(text)
-                          uniq.setdefault(x,set()).add(r)
-                          jobs.append([token(x),r.hex(),m,v])
-                      env['jobs']=jobs
-                      tx.update(uniq)
-                      if role=='n':ntexts=set(uniq)
-                      leads=set()
-                      for x in uniq:
-                          if re.search(r'ищем|требу(?:ется|ются)|ваканси|нуж(?:ен|на|ны)|запрос|hiring|looking for|потребность|на проект|позиция',x) and env['families'](x) and not re.search(r'ищу работу|предлагаем специалистов|наши специалисты|вакансия закрыта|неактуал|закрыт[аоы]?\b',x):leads.add(x)
-                      wide.update(leads)
-                      if role=='n':nleads=leads.copy()
-                      def diagnose(texts):
-                          stages=[0]*7
-                          for x in texts:
-                              if not re.search(r'ищем|нуж[еннаы]+|требуется|требуются|запрос|ваканси|looking for|hiring',x):stages[0]+=1
-                              elif re.search(r'только (?:рф|росси)|строго (?:рф|росси)|только в штат|предлагаем специалистов|ищу работу|вакансия закрыта',x):stages[1]+=1
-                              elif not re.search(r'аутстаф|outstaff|t\s*&\s*m|b2b|субподряд|почасов|руб./час|₽/ч',x):stages[2]+=1
-                              elif not any(f&env['families'](x) for _,f,g in env['profiles']):stages[3]+=1
-                              elif not env['shortlist'](SimpleNamespace(message=x),'sample'):stages[4]+=1
-                              else:stages[5]+=1
-                              if any(f&env['families'](x) and (not g or not env['levels'](x) or g&env['levels'](x)) for _,f,g in env['profiles']):stages[6]+=1
-                          return stages
-                      if role=='l':
-                          comparison=[len(nleads&leads),diagnose(leads),diagnose(wide)]
-                          def prices(texts,strict):
-                              counters=collections.Counter()
-                              for x in texts:
-                                  if strict:
-                                      keys=env['shortlist'](SimpleNamespace(message=x),'sample')
-                                  else:
-                                      keys=[token('review/sample/'+k) for k,f,g in env['profiles'] if f&env['families'](x) and (not g or not env['levels'](x) or g&env['levels'](x))]
-                                  if not keys:continue
-                                  flags={env['rate_check'](x,t[1]) for t in terms if token('review/sample/'+t[0]) in keys}
-                                  flag=next((f for f in ['nominal','below','manual','ask','profile_missing'] if f in flags),'none')
-                                  counters[flag]+=1
-                                  counters['grade']+=int(bool(env['levels'](x)))
-                              return [counters[k] for k in ['nominal','below','manual','ask','profile_missing','none','grade']]
-                          comparison.extend([prices(leads,False),prices(wide,True)])
-                      auditmeta=a.execute("select count(*),sum(tid=1) from idx").fetchone()
-                      validation=a.execute("select count(*) from todo x left join idx i using(ref) where x.t=i.tid and x.done=2 and (i.stamp<=0 or i.stamp>=?)",(start,)).fetchone()[0]
-                      assert not validation
-                      coverage=a.execute('select sum(t=0 and done=1),sum(t=-1 and done=1),sum(t>0),sum(t>0 and done>0),sum(t>0 and done=2) from todo').fetchone()
-                      forums=a.execute('''select count(*) from todo x where x.t=-1 and x.done=1 and not exists(select 1 from todo y where y.ref=x.ref and not y.done) and not exists(select 1 from work_inbox w where w.ref=x.ref and w.topic>1 and not exists(select 1 from idx i where i.ref=w.ref and i.tid=w.topic))''').fetchone()[0]
-                      log=live.execute('select count(*),coalesce(sum(state="SENT"),0) from delivery_log_v1 where stamp>=? and stamp<?',(start,end)).fetchone()
-                      summary=[*coverage,forums,stored,len(data),len(uniq),len(leads),sum(len(uniq[x])>1 for x in leads),*log]
-                      if role=='n':
-                          env['review_repeats'](db)
-                          stats=db.execute('select * from clue_stats').fetchone()[1:]
-                          count=db.execute('select count(*) from market_review').fetchone()[0]
-                          summary.extend([*stats,count])
-                      else:
-                          counts=collections.Counter()
-                          for x in uniq:
-                              keys=env['shortlist'](SimpleNamespace(message=x),'sample')
-                              if not keys:continue
-                              counts['hit']+=1
-                              flags={env['rate_check'](x,t[1]) for t in terms if token('review/sample/'+t[0]) in keys}
-                              flag=next((f for f in ['nominal','below','manual','ask','profile_missing'] if f in flags),'none')
-                              counts[flag]+=1
-                          summary.extend([counts[k] for k in ['hit','nominal','below','manual','ask','profile_missing','none']])
-                      cards={(cid,pair) for cid,pair,*_ in env['messages_for'](db,plan)}
-                      summary.extend([len(cards),*auditmeta])
-                      result.append(summary)
-                  return [len(pool),len(private),len(tx),len(wide),*result,comparison,memory.execute('select count(*),sum(complete=2),sum(complete=1),sum(n),sum(l) from delivery_gate where slot>=? and slot<?',(start,end)).fetchone()]
-              except Exception as e:
-                  import traceback
-                  return [type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__)[-4:]]]
+              if active("bh26-intake.service") or any(active("bh26-reader-"+k+".service") for k in 'nl'):return [88]
+              import fcntl
+              guard=open(base/'dispatch.lock','a')
+              fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              paths=[]
+              for k in 'nl':
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'audit-251226-1500.sqlite'
+                  assert p.is_file() and not p.is_symlink() and p.stat().st_nlink==1 and not p.stat().st_mode&0o077
+                  assert not any(Path(str(p)+x).exists() for x in ['-wal','-shm','-journal'])
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  db.execute('pragma trusted_schema=off')
+                  assert db.execute("select count(*) from todo where done=0").fetchone()==(0,)
+                  assert db.execute("select count(*) from todo where t=0").fetchone()[0]==(89 if k=='n' else 75)
+                  assert db.execute("select count(*) from todo where t=-1").fetchone()[0]==(3 if k=='n' else 7)
+                  assert db.execute("select count(*) from work_inbox").fetchone()[0]==(54 if k=='n' else 13)
+                  db.close()
+                  paths.append(p)
+              for p in paths:p.unlink()
+              return [int(not p.exists()) for p in paths]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
