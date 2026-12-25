@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuU6qgI3fvU07lu3LruK9
-          eu+I2Yam03g8M9isC582SOHwdninVEfQPYA9nsY/AbzwyvG+2mHIpv5zQBWVaZBS
-          Ap1KH5AhfcOVW0HO3iLgMwscOIj80cAh+tmdLEJrwNRSEPvvHlh5O8SHa0jOEXPL
-          h1zzNPVZ92w+BgwN0iMM0nPKZO7Fq8T2e8o0PWnMS/AxsigbfzYZ5YF9DCo/wVHX
-          0je9Xr4VP9usMhPQvhCZ/cK3InP+V0TOooGWI33iiHv+L9uzPZwLBEuTVdnZQSuz
-          yc9EmfQEnrtSyhXR5ei49SCbBWDgsUeLK5pNlNOjltgLIQ4JN2TJwH8Jykki/3NY
-          k5lY6qSwJ445D5vGpCaE/54IDMyrTYzVCOvpqmcykNNpI1xl5ZWFSc8cxKsOtiza
-          2Vxhk3xBpoxYi5LoMTf3D1Os2OASjgsa6WzHolWU/7z3HbNJ/qeB76oCJ8ZIO7DQ
-          89wRzhrhYegr9wcRhLGSfsrbXuCrqs8cP6wUTKnojcx3AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtYwcaXhAncWTsrvXpB/q
+          LkWch1QytZXpmVeCcSMhCBJCU4aR6dznFXD6+wokVc/1z+Xs6cBbaJc+crLYuNDv
+          sFXpjV2zXKbqAwauixQvKJqXlCAxZnUCR5ifuAW/eeaUQbTF54udg3EzfgaZLVGq
+          TD7+7eC7g76fHFG13cs0/0YU6gFCQYJwhlhuXh5WXjIJ8WBSxxOZYLW6ac0cXgJ7
+          8B5TxVY9jh60jta3VFmS7jV4jUk1kODwpLk1TITSFbLjC+Eg8z3UpCB6UQwbkCMC
+          iTKNOJTFqe78fhXqAgtRLxTPieP6v2HtOxkPf3K4dMb/jOw2J7+OwC/YuRxZX8W/
+          o8ChSpv9lBxIYirqRBGpsmYW39oGAc8hbAM+TgdjLz0/sKpzjPOFKJNRAcLuofib
+          g/BwxCg0RjUP+cJ8fJh7MFjGDJNIWZfH+h6HjHhlvYfFgEUfTVb7GCggJTU+a0gW
+          mRhkCysJbR4pbn056N4jnBE3/FllT04f3yT30Ob3yrJZAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,110 +76,18 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='57886a3f3065d20b9db27b9d721906b1f50144fccfad195cafcdc63afd6c3469':return [95]
-              def prop(u,k):
-                  return subprocess.run(['systemctl','show','--value','-p',k,'bh26-intake.'+u],capture_output=True,timeout=6).stdout.strip()
-              status=[active('bh26-intake.timer'),int(prop('timer','UnitFileState')==b'enabled'),active('bh26-intake.service'),int(prop('service','Result')==b'success')]
-              outcome=subprocess.run(['journalctl','--quiet','--no-pager','-o','cat','-u','bh26-intake.service','-n','12'],capture_output=True,timeout=8)
-              code=-1
-              for line in outcome.stdout.splitlines():
-                  if line.startswith(b'{"slot":'):
-                      try:
-                          item=json.loads(line)
-                          if type(item['code'])==int and 0<=item['code']<=99 and item['slot']<=time.time():code=item['code']
-                      except Exception:pass
-              status.append(code)
-              con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-              con.execute('PRAGMA trusted_schema=OFF')
-              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
-              ledger=con.execute("SELECT * FROM intake_stats ORDER BY slot DESC LIMIT 1").fetchone() if con.execute("SELECT 1 FROM sqlite_master WHERE name='intake_stats'").fetchone() else []
-              if con.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_gate'").fetchone():
-                  ledger=[ledger,con.execute("SELECT * FROM delivery_gate ORDER BY slot DESC LIMIT 1").fetchone()]
-              con.close()
-              if not last or not last[0][1]:return [summary(),status,96]
-              slot=last[0][0]
-              if status[2] or summary()!=[1,1,1]:return [88]
-              record=json.loads(last[0][1])
-              status.extend([r[0] for r in last])
-              """Read-only proof of a fixed interval. No live flags, sends or cursor writes."""
-
-              def coverage(db, account, cutoff):
-                  # Closed boundaries are half-open. A dialog preview is never a proof.
-                  anchor, seed, size = {'n':(1797976800,1798029900,89),'l':(1797992100,1798029000,75)}[account]
-                  expected={r[0] for r in db.execute('SELECT ref FROM progress WHERE ts=?',(anchor,))}
-                  peers={r:(forum,floor) for r,forum,floor in db.execute('SELECT ref,forum,floor FROM work_peer')}
-                  if len(expected)!=size or expected!=set(peers):
-                      return [-1]
-                  forums={ref for ref,(is_forum,_) in peers.items() if is_forum}
-                  if not forums:return [-2]
-                  def window(start,end):
-                      def rows(fields,table,key='stop'):
-                          return db.execute('SELECT '+fields+' FROM '+table+' WHERE '+key+'=?',(end,)).fetchall()
-                      main=dict(rows('ref,done','progress','ts'))
-                      complete={k for k,v in main.items() if v==1}
-                      inventory={r:(n,d,c) for r,n,d,c in rows('ref,total,dated,complete','topics')}
-                      conflicts=set(rows('ref','topic_conflict'))
-                      index={(r,t):d for r,t,d in rows('ref,topic,dated','topic_index')}
-                      probes={(r,t):(done,seen) for r,t,done,seen in rows('ref,topic,done,seen','topic_probe')}
-                      history=set(rows('ref,topic','topic_history'))
-                      proved=set()
-                      for ref in forums:
-                          marks=[d for (k,_),d in index.items() if k==ref]
-                          if marks and inventory.get(ref)==(len(marks),sum(marks),1) and (ref,) not in conflicts:
-                              proved.add(ref)
-                      outstanding=sum(probes.get(i,(0,0))[0]!=1 for i in index)
-                      mismatch=len(history-index.keys())+sum(v[1]>0 and i not in history for i,v in probes.items())
-                      compatible=(set(main)==expected==complete and proved==forums==inventory.keys()
-                                  and all(r in forums for r,_ in index) and probes.keys()==index.keys()
-                                  and not outstanding and not mismatch and not conflicts)
-                      # Older archive checks may lack persisted bodies. Only count windows
-                      # created after durable ingestion and covered by the bootstrap range.
-                      prior=max(seed,start)
-                      gap=sum(floor<prior for _,floor in peers.values())
-                      valid=(compatible and 1798054200<=end<=cutoff and 1797969600<=start<end
-                             and not gap and not db.execute("SELECT 1 FROM work_pending m LEFT JOIN work_peer p USING(ref) WHERE p.floor IS NULL OR p.floor<? LIMIT 1",(end,)).fetchone())
-                      return [start,end,len(complete & expected),len(proved),len(forums),len(index),outstanding,mismatch,gap,int(valid)]
-                  windows=db.execute('SELECT start,stop FROM bhwindows WHERE stop<=? ORDER BY stop DESC LIMIT 3',(cutoff,)).fetchall()
-                  if not windows:return [-3]
-                  checks=[window(a,b) for a,b in windows]
-                  # Conservative count. Never skip a broken window to join two good ones.
-                  consecutive=0
-                  for i,entry in enumerate(checks):
-                      if not entry[-1] or (i and entry[1]!=checks[i-1][0]):break
-                      consecutive+=1
-                  return checks[0]+[consecutive]
-
-              def metrics(k):
-                  a=record.get(k,[])
-                  if len(a)!=28:return [-1]
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  try:
-                      db.execute('PRAGMA trusted_schema=OFF')
-                      db.execute('PRAGMA query_only=ON')
-                      db.execute('BEGIN')
-                      tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-                      proof=coverage(db,k,slot)
-                      if len(proof)!=11:return proof
-                      lastproof=proof if proof[9] else coverage(db,k,proof[0])
-                      sealed=lastproof[1:2]+lastproof[10:11] if len(lastproof)==11 else [0,0]
-                      receipts=db.execute("SELECT count(*),coalesce(sum(state='SENT'),0) FROM delivery_log_v1").fetchone() if 'delivery_log_v1' in tables else (-1,-1)
-                      errors=db.execute("SELECT count(*) FROM delivery_errors").fetchone()[0] if 'delivery_errors' in tables else 0
-                      if k=='n' and 'clue_stats' in tables:
-                          errors+=db.execute("SELECT coalesce(sum(fault),0) FROM clue_stats WHERE slot>=?",(slot-2700,)).fetchone()[0]
-                      pending=db.execute("SELECT count(*) FROM work_pending").fetchone()[0]
-                      return [a[0],a[13],a[22],*proof[2:8],*sealed,pending,*receipts,errors]
-                  finally:db.close()
-              out=[]
-              for k in 'nl':
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
-                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  a=record.get(k,[])
-                  if len(a)!=28:return [96]
-                  tech=db.execute('SELECT * FROM cycle_v2 ORDER BY slot DESC LIMIT 1').fetchone() if db.execute("SELECT 1 FROM sqlite_master WHERE name='cycle_v2'").fetchone() else []
-                  proof=coverage(db,k,slot)
-                  out.append([tech,proof,[a[0],a[11],a[12],a[13],a[14],a[16]],db.execute('SELECT count(*) FROM work_pending').fetchone()[0]])
-              return [status[:6],out]
+              g=Path('/opt/bh26-collector/gate.py').read_text()
+              ns={}
+              exec(g[g.index('def coverage('):g.index('def authorize(')],ns)
+              state=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+              res=[]
+              for role in 'nl':
+                  db=sqlite3.connect((Path('/var/lib/private/bh26-reader-'+role)/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
+                  db.execute('pragma trusted_schema=off')
+                  h=ns['coverage'](db,role,slot)
+                  if not h[9]:h=ns['coverage'](db,role,h[0])
+                  res.append([*h,db.execute('select count(*) from work_peer where floor>=1798198980').fetchone()[0]])
+              return [res, [list(r) for r in state.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 5')]]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
