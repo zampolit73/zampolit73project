@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: BH26 authorized work groups day replay phase dry
+      - name: Read only latest BH26 timer and ingestion counters
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAq4FZ9xO0She8nG+Ztd4c
-          tSTr3BXzJzM3B/g2kIscBrzGsNQG7xwkiq6X+s1fRr4hbmC4a31/5+IAhTQ4KcYn
-          nZHwiBLzNlRMmU+jZKssoS7tNxbbiSgVHPEW2TwEnDWh1pPPrkQUw4gq5+1IrzGX
-          oNZtNrBwdpgPhbhTj99WKozw+nD0S0uCMKfWqVRVAaT0LQrQmMUncTl/3UE///A2
-          TYXsy0J8MBXzYGZUkKMb2SEtQPUsrV8yubijpoO6VBSqib2aJrGrSZDZ8zULPl0P
-          Us5dSJnbTdQKoRnAXnXKcHJmprZDoY38lY9/zi/Auctpp2uATWGMmjUnM2o77ZnA
-          NXemTRn4qlC4tXFtarfvg1bbDFIYNhsArWRXLl3d+7Ufw0wzjsQ8wkCra4XZj/Nn
-          U9RltgpvFxsFDTg6M8XQitvNMQDs19MmKej0rTlsUCe0j3Jjfh4I/6jO414JhKE9
-          UEwsxL0rVYJN4TLb6rb4QjnMGSdogGfgmofpy1UiyKZpAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuU6qgI3fvU07lu3LruK9
+          eu+I2Yam03g8M9isC582SOHwdninVEfQPYA9nsY/AbzwyvG+2mHIpv5zQBWVaZBS
+          Ap1KH5AhfcOVW0HO3iLgMwscOIj80cAh+tmdLEJrwNRSEPvvHlh5O8SHa0jOEXPL
+          h1zzNPVZ92w+BgwN0iMM0nPKZO7Fq8T2e8o0PWnMS/AxsigbfzYZ5YF9DCo/wVHX
+          0je9Xr4VP9usMhPQvhCZ/cK3InP+V0TOooGWI33iiHv+L9uzPZwLBEuTVdnZQSuz
+          yc9EmfQEnrtSyhXR5ei49SCbBWDgsUeLK5pNlNOjltgLIQ4JN2TJwH8Jykki/3NY
+          k5lY6qSwJ445D5vGpCaE/54IDMyrTYzVCOvpqmcykNNpI1xl5ZWFSc8cxKsOtiza
+          2Vxhk3xBpoxYi5LoMTf3D1Os2OASjgsa6WzHolWU/7z3HbNJ/qeB76oCJ8ZIO7DQ
+          89wRzhrhYegr9wcRhLGSfsrbXuCrqs8cP6wUTKnojcx3AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,76 +76,110 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='57886a3f3065d20b9db27b9d721906b1f50144fccfad195cafcdc63afd6c3469':return [95]
-              try:
-                  import fcntl,sys
-                  SETTINGS='/etc/zampolit73-telegram-reader.env'
-                  if summary()!=[1,1,1] or active('bh26-intake.service') or permit.exists() or (permit.parent/'selection').exists():return [88]
-                  if not 1798198980<=time.time()<1798228800 or not 300<time.time()-slot<875:return [89]
-                  guards=[]
-                  for name in ['dispatch.lock','lock']:
-                      guards.append(open(base/name,'a'))
-                      fcntl.flock(guards[-1],fcntl.LOCK_EX|fcntl.LOCK_NB)
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  if db.execute('select resume from config where k=1').fetchone()[0]>time.time():return [91]
-                  if any(active('bh26-reader-'+k+'.service') for k in 'nl'):return [93]
-                  import hmac,re
-                  mode="dry"
-                  if not (mode in ['dry','verify','send','receipt']):return [85]
-                  if mode!='dry' and time.time()-slot> (575 if mode=='send' else 755):return [84]
-                  folder=Path('/opt/bh26-collector')
-                  g=(folder/'gate.py').read_text()
-                  def check(ok):
-                      if not ok:raise ValueError()
-                  ns=dict(sys=sys,time=time,json=json,sqlite3=sqlite3,os=os,stat=stat,hashlib=hashlib,hmac=hmac,re=re,subprocess=subprocess,Path=Path,base=base,check=check,ts=slot)
-                  exec(g[g.index('SETTINGS='):g.index("if sys.argv[1:]==['ready']")]+g[g.index('def coverage('):g.index('\naudiences,secure={},[]')],ns)
-                  exec("def shared_jobs(state,ts,audiences,secure,day=False):\n    \"\"\"Local union. Never copy a message body or a session to another account.\"\"\"\n    import ast,datetime,unicodedata,collections\n    from contextlib import closing\n    from decimal import Decimal\n    from types import SimpleNamespace\n    start,end=(1798142400,1798198980) if day else (max(1798198980,ts-86400),ts)\n    salt=state.execute('SELECT salt FROM config WHERE k=1').fetchone()[0]\n    def token(s):return hmac.new(salt,s.encode(),hashlib.sha256).hexdigest()\n    def fp(*parts):return token(json.dumps(parts,ensure_ascii=False,separators=(',',':')))\n    source=Path('/opt/bh26-collector/read3.py')\n    names=set('label families levels normalized floor_value quote rate_check attributed valid_project_code corroborated market_fields clue align'.split())\n    defs=[n for n in ast.parse(source.read_bytes()).body if isinstance(n,ast.FunctionDef) and n.name in names or isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs']\n    assert len(defs)==len(names)+1\n    env=dict(re=re,unicodedata=unicodedata,Decimal=Decimal,tag=token)\n    exec(compile(ast.Module(defs,[]),'classifier','exec'),env)\n    label=env['label']\n    def clean(x):\n        return ' '.join(''.join(c for c in x if unicodedata.category(c) not in ('Cf','Cc','Cs')).split())\n    output={r:dict(cards=[],verify=[]) for r in 'nl'}\n    assert secure\n    assert len({audiences[r][0] for r in 'nl'})==2\n    groups={v[0] for v in audiences.values()}\n    inputs=[]; proofs={}; used={}; counts=[]; aliases={};sent={}\n    for role,anchor,size in [('n',1797976800,89),('l',1797992100,75)]:\n        base=Path('/var/lib/private/bh26-reader-'+role)\n        def read(n):\n            f=base/n\n            assert not f.is_symlink() and f.is_file() and not f.stat().st_mode&0o077 and f.stat().st_nlink==1\n            d=sqlite3.connect(f.as_uri()+'?mode=ro',uri=True,timeout=1)\n            d.execute('PRAGMA trusted_schema=OFF')\n            d.execute('BEGIN')\n            return d\n        with closing(read('bh26-window-v1.sqlite')) as live:\n            peers={r:(did,ch,forum,floor) for r,did,ch,forum,floor in live.execute('select ref,did,channel,forum,floor from work_peer')}\n            assert len(peers)==size and set(peers)=={r for r, in live.execute('select ref from progress where ts=?',(anchor,))}\n            pending={r for r, in live.execute('select ref from work_pending')}\n            tables={r for r, in live.execute(\"select name from sqlite_master where type='table'\")}\n            if 'source_v3' in tables:\n                proofs.update(dict(live.execute('select k,ok from source_v3 where stamp>=?',(int(time.time())-3600,))))\n            used[role]={k for k, in live.execute('select token from delivery_log_v1')}\n            sent[role]={k for k, in live.execute(\"select token from delivery_log_v1 where state='SENT' and receipt>0\")}\n            aliases[role]=dict(live.execute('select k,token from claim_v3')) if 'claim_v3' in tables else {}\n            with closing(read('audit-251226-1543.sqlite' if day else 'bh26-window-v1.sqlite')) as db:\n                if day:\n                    assert set(peers)=={r for r, in db.execute('select ref from todo where t=0 and done=1')}\n                    assert {r for r in peers if peers[r][2]}=={r for r, in db.execute('select ref from todo where t=-1 and done=1')}\n                    assert not db.execute('select 1 from todo where not done').fetchone()\n                    assert not db.execute('select 1 from work_inbox w where w.topic>1 and not exists(select 1 from idx i where i.ref=w.ref and i.tid=w.topic)').fetchone()\n                n=0\n                for r,m,v,stamp,tid,body in db.execute(\"\"\"select ref,mid,version,stamp,topic,body from work_inbox i where stamp>=? and stamp<? and version<?\n                    and not exists(select 1 from work_inbox j where j.ref=i.ref and j.mid=i.mid and j.version>i.version)\n                    order by stamp,mid limit 5001\"\"\",(start,end,end)):\n                    assert r in peers and m>0 and stamp<=v and len(body)<=65536\n                    did,ch,forum,floor=peers[r]\n                    if did in groups:continue\n                    n+=1\n                    x=''.join(c for c in label(body) if unicodedata.category(c)!='Cf')\n                    if not x or 'бенч хантер ·' in x:continue\n                    cid=fp('text',x)\n                    stable=' '.join(re.findall(r'[а-яa-z0-9+#]+',re.sub(r'https?://\\S+|@[\\w_]+|[\\w.+-]+@[\\w.-]+',' ',x)))\n                    origin=fp('source',role if not ch else '',did,m)\n                    keys=[('message',origin),('content',cid)]\n                    if len(x)>150 and len(stable)>=120:keys.append(('repost',fp('repost',stable)))\n                    match={v0.hex() for t,k in keys for v0, in state.execute('select canonical from intake_keys where kind=? and fingerprint=?',(t,bytes.fromhex(k)))}\n                    if len(match)>1:continue\n                    canonical=next(iter(match),cid)\n                    if state.execute('select 1 from intake_requests where canonical=? and (frozen or conflict or first_stamp<?)',(bytes.fromhex(canonical),start)).fetchone():continue\n                    if live.execute('select 1 from work_inbox where ref=? and mid=? and version>?',(r,m,v)).fetchone():continue\n                    if not day and (r in pending or floor<=stamp):continue\n                    link='https://t.me/c/'+str(-did-1000000000000)+'/'+(str(tid)+'/' if forum and tid and tid>1 else '')+str(m) if ch else ''\n                    witness=[r.hex(),m,v,token(body)]\n                    key=fp('verify',role,*witness)\n                    ident=fp('peer',did)\n                    inputs.append(SimpleNamespace(r=r,role=role,mid=m,when=stamp,ver=v,ident=ident,x=x,text=body,link=link,cid=canonical,keys={k for t,k in keys}|{canonical},witness=witness,key=key))\n                assert n<5001\n                counts.append(n)\n    def link(row):\n        label_time=time.strftime('%H:%M',time.gmtime(row.when+14400))\n        return (row.link if row.link else 'Обычная группа · '+('Наташа' if row.role=='n' else 'Лена')+' · '+label_time+' местн.')\n    tech=env['families']; grade=env['levels']\n    def lead(x):\n        return bool(re.search(r'ищем|требу(?:ется|ются)|ваканси|нуж(?:ен|на|ны)|запрос|hiring|looking for|потребность|на проект|позиция',x) and tech(x) and not re.search(r'ищу работу|предлагаем специалистов|наши специалисты|вакансия закрыта|неактуал|закрыт[аоы]?\\b|приостанов|отбой|стоп\\b|на паузе|отменен',x))\n    def title(item):\n        families=', '.join(sorted(t.upper() for t in tech(item.x)))[:64]\n        levels=', '.join(['Junior','Middle','Senior','Lead'][g] for g in sorted(grade(item.x)))\n        return families+' · '+(levels or 'грейд уточнить')\n    rows=[];seen=set();unique={};source_groups=collections.defaultdict(set)\n    for item in sorted(inputs,key=lambda a:(not a.link,a.when,a.mid)):\n        if not lead(item.x):continue\n        source_groups[item.x].add(item.ident)\n        unique.setdefault(item.x,item)\n        if (item.ident,item.x) in seen:continue\n        seen.add((item.ident,item.x));rows.append(item)\n    bykey={}; cases=[]\n    for it in rows:\n        related=[bykey[k] for k in it.keys if k in bykey]\n        if related:\n            ref=related[0];ref.keys.update(it.keys)\n            if any(r is not ref for r in related):continue\n        else:\n            ref=it;cases.append(ref)\n        for k in it.keys:bykey[k]=ref\n    stats=collections.Counter()\n    stats.update(nin=counts[0],lin=counts[1],texts=len({i.x for i in inputs}),leads=len(unique),cases=len(cases),repeated=sum(len(g)>1 for g in source_groups.values()),profiles=len(secure))\n    def verify(items):\n        ready=True\n        for a in items:\n            if proofs.get(a.key)!=1:\n                ready=False\n                if a.key not in proofs and a.witness not in output[a.role]['verify']:output[a.role]['verify'].append(a.witness)\n        return ready\n    cards={'n':[],'l':[]}\n    def queue(role,items,body,brief=None,extra=()):\n        claims=sorted(set(extra).union(*(a.keys for a in items)))\n        if any(proofs.get(i.key)==0 for i in items):\n            stats['revoked']+=1\n            return\n        if any(k in aliases[role] for k in claims):\n            if day or not brief:return\n            cid=fp('shared',role,claims)\n            ticket=token('delivery/'+role+'/'+cid+'/')\n            if ticket not in sent[role] or token('summary/'+cid) in used[role] or any(aliases[role].get(k)!=ticket for k in claims):return\n        if any(set(q[0])&set(claims) for q in cards[role]):return\n        if len(body.encode('utf-16-le'))>6000:return\n        cards[role].append((claims,body,brief,verify(items)))\n    # Reuse the deployed overlap test, retaining the evidence for unnamed clusters.\n    tree=next(node for node in defs if getattr(node,'name','')=='align')\n    env['components']=[]\n    body=ast.unparse(tree)\n    assert 'stats[2] += 1' in body\n    body=body.replace('stats[2] += 1','stats[2] += 1; components.append([data[i][0] for i in sorted(comp)])')\n    exec(compile(body,'overlap','exec'),env)\n    record={(i.ident,i.mid,i.ver):i for i in rows}\n    _,diag=env['align']([(*k,i.text) for k,i in record.items()])\n    assert not diag[6]\n    stats['clusters']=diag[2]\n    groups0=[[record[k] for k in comp] for comp in env['components']]\n    explicit=collections.defaultdict(list)\n    for item in rows:\n        fact=env['market_fields'](item.text)\n        if fact:explicit[fact[0]].append(item)\n    groups0+=[v for v in explicit.values() if len({i.ident for i in v})>=2]\n    considered=set()\n    def customer(item):\n        c=env['clue'](item.text)\n        f=(c[0] if c else None) or env['attributed'](item.text) or {}\n        name=clean(f.get('customer',''))\n        if re.fullmatch(r'[а-яА-ЯёЁa-zA-Z0-9 «»\".-]{3,68}',name) and not re.search(r'\\d{6,}|под нда|не указан|крупн|ведущ|неизвест|скрыт|конфиденц|не разглаша|топ[- ]?\\d',label(name)) and label(name) not in {'банк','ритейл','финтех','компания','nda','н да','заказчик','клиент','энд','партнер','посредник'}:return name,'заказчик указан в заявке'\n        for product,company in [('сбербанк онлайн','Сбер'),('альфа-клик','Альфа-Банк'),('мой мтс','МТС'),('втб онлайн','ВТБ')]:\n            if re.search(r'(?:продукт|проект|разработка приложения|команда приложения)\\s*[:—-]?\\s*[«\"]?'+re.escape(product)+r'\\b',item.x) and not re.search(r'интеграц|аналог|бывш|не для|пример',item.x):return company,'упомянут продукт «'+product+'»'\n        return None,None\n    for cluster in groups0+[[v] for v in cases]:\n        if any(id(i) in considered for i in cluster):continue\n        facts=[(a,*customer(a)) for a in cluster]\n        names={label(n) for a,n,b in facts if n}\n        multi=len({i.ident for i in cluster})>1\n        if not names and not multi:continue\n        considered.update(map(id,cluster))\n        if len(names)>1:stats['conflicts']+=1;continue\n        hint=next(((a,n,b) for a,n,b in facts if n),None)\n        first=hint[0] if hint else cluster[0]\n        pair=[first]+[v for v in cluster if v.ident!=first.ident][:1]\n        if hint:\n            confidence='средняя' if multi and sum(bool(n) for a,n,b in facts)>1 else 'низкая'\n            why='Гипотеза — '+hint[1]+' · уверенность '+confidence+'\\nОснование — '+hint[2]+'. Нужна проверка.'\n            stats['named']+=1\n        else:\n            why='Заказчик не установлен. Совпали задачи и стек в разных чатах. Уточнить название проекта и заказчика.'\n        if not multi and not hint:continue\n        if multi and hint:why+=' Есть похожая публикация в другом чате.'\n        text=title(first)+'\\n'+why+'\\n'+'\\n'.join(link(i) for i in pair)\n        queue('n',pair,text)\n    # L: distinguish known low rates from missing prices and uncertain terms.\n    for item in cases:\n        x=item.x\n        if not re.search(r'ищем|нуж[еннаы]+|требуется|требуются|запрос|ваканси|looking for|hiring',x) or re.search(r'только (?:рф|росси)|строго (?:рф|росси)|только в штат|предлагаем специалистов|ищу работу|вакансия закрыта',x) or not re.search(r'аутстаф|outstaff|t\\s*&\\s*m|b2b|субподряд|почасов|руб./час|₽/ч',x):\n            stats['excluded']+=1;continue\n        choices=[]\n        for row in secure:\n            doc,name,contact,position,stack,level,place,limits,minimum,touch,cut,verified=row\n            if not all([name,contact,position,stack,level,place,minimum,touch]) or not re.fullmatch('[A-Za-z0-9_-]{20,120}',doc):continue\n            if not all(0<=time.time()-datetime.datetime.fromisoformat(t.replace('Z','+00:00')).timestamp()<43200 for t in (cut,verified)):continue\n            family=tech(label(stack));g=grade(label(level))\n            if not family&tech(x) or (g and grade(x) and not g&grade(x)):continue\n            if token('delivery/l/'+item.cid+'/'+token('doc/'+doc)) in used['l']:continue\n            flag=env['rate_check'](item.text,minimum)\n            if flag=='below':continue\n            if flag=='profile_missing':continue\n            if flag=='manual':continue\n            review=[]\n            if flag=='ask':review.append('Уточнить ставку')\n            if not grade(x) or not g or len(grade(x))!=1 or '+' in level and '+' not in x:review.append('уточнить грейд')\n            if len(tech(x))!=1 or 'js' in family:review.append('сверить основной стек')\n            if limits or re.search(r'гражданств|локаци|географ|часов\\w* пояс|резидент|офис|гибрид|только|строго|обязател|вилка|договорн|после ис|на руки',x):review.append('проверить ограничения')\n            choices.append((len(review),-len(family&tech(x)),env['floor_value'](minimum),doc,review,row))\n        if not choices:\n            stats['excluded']+=1;continue\n        _,_,price,doc,review,p=min(choices)\n        if review:stats['review']+=1\n        else:stats['fit']+=1\n        status=' · '.join(review).capitalize() if review else 'Подходит по стеку, грейду и ставке'\n        if 'Уточнить ставку' in review:stats['ask']+=1\n        rate=env['quote'](item.text)[1]\n        price_line=('Ставка '+str(rate)+' ₽/ч · ' if rate else '')+'минимум '+str(price)+' ₽/ч'\n        fields=[clean(z) for z in p]\n        text=title(item)+'\\n'+status+'\\n'+fields[1]+' · '+fields[3]+' · '+fields[4]+' · '+fields[5]+'\\n'+price_line+' · '+fields[6]\n        if fields[7]:text+='\\nОграничения — '+fields[7]\n        text+='\\nКонтакт — '+fields[2]+'\\nhttps://docs.google.com/document/d/'+doc+'/edit\\n'+link(item)\n        queue('l',[item],text,'Лена · '+title(item)+'\\n'+status+'. Подробности в рабочей группе.')\n    for role in 'nl':\n        stats[role+'_total']=len(cards[role])\n        stats[role+'_verified']=sum(v[3] for v in cards[role])\n        if day:\n            # One independently guarded report per role. No personal replay.\n            ident='day-251226-1543-'+role\n            if token('delivery/'+role+'/'+ident+'/') in used[role]:continue\n            if role=='n':\n                header='Наташа · 25 декабря, 00:00–15:43\\n'+str(stats['leads'])+' разных текстов с признаками спроса. Похожих групп по описанию — '+str(stats['clusters'])+'.'\n                if not stats['named']:header+=' Надёжных оснований назвать компанию нет.'\n            else:\n                header='Лена · 25 декабря, 00:00–15:43\\nОба аккаунта · '+str(stats['cases'])+' запросов после объединения. Подходят — '+str(stats['fit'])+', уточнить — '+str(stats['review'])+', вне отбора — '+str(stats['excluded'])+'.\\nПредварительный подбор. До представления согласовать условия.'\n            if not all(v[3] for v in cards[role]):continue\n            text='\\n\\n'.join([header]+[str(j+1)+'. '+x[1] for j,x in enumerate(cards[role])])\n            if len(text.encode('utf-16-le'))>7900:raise ValueError('report length')\n            output[role]['cards'].append([ident,text,None,sorted({k for a,*_ in cards[role] for k in a})])\n        else:\n            for keys,body,brief,ready in cards[role]:\n                if not ready:continue\n                cid=fp('shared',role,sorted(keys))\n                output[role]['cards'].append([cid,('Лена' if role=='l' else 'Наташа')+' · '+body,brief,keys])\n                if len(output[role]['cards'])>=5:break\n        output[role]['verify']=output[role]['verify'][:10]\n    return output,stats\n",ns)
-                  sn={}
-                  exec((folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0],sn)
-                  rows=sn['check']()
-                  aud,secure=sn['private']
-                  assert secure and rows and set(aud)==set('nl')
+              def prop(u,k):
+                  return subprocess.run(['systemctl','show','--value','-p',k,'bh26-intake.'+u],capture_output=True,timeout=6).stdout.strip()
+              status=[active('bh26-intake.timer'),int(prop('timer','UnitFileState')==b'enabled'),active('bh26-intake.service'),int(prop('service','Result')==b'success')]
+              outcome=subprocess.run(['journalctl','--quiet','--no-pager','-o','cat','-u','bh26-intake.service','-n','12'],capture_output=True,timeout=8)
+              code=-1
+              for line in outcome.stdout.splitlines():
+                  if line.startswith(b'{"slot":'):
+                      try:
+                          item=json.loads(line)
+                          if type(item['code'])==int and 0<=item['code']<=99 and item['slot']<=time.time():code=item['code']
+                      except Exception:pass
+              status.append(code)
+              con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+              con.execute('PRAGMA trusted_schema=OFF')
+              last=con.execute('SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 3').fetchall()
+              ledger=con.execute("SELECT * FROM intake_stats ORDER BY slot DESC LIMIT 1").fetchone() if con.execute("SELECT 1 FROM sqlite_master WHERE name='intake_stats'").fetchone() else []
+              if con.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_gate'").fetchone():
+                  ledger=[ledger,con.execute("SELECT * FROM delivery_gate ORDER BY slot DESC LIMIT 1").fetchone()]
+              con.close()
+              if not last or not last[0][1]:return [summary(),status,96]
+              slot=last[0][0]
+              if status[2] or summary()!=[1,1,1]:return [88]
+              record=json.loads(last[0][1])
+              status.extend([r[0] for r in last])
+              """Read-only proof of a fixed interval. No live flags, sends or cursor writes."""
+
+              def coverage(db, account, cutoff):
+                  # Closed boundaries are half-open. A dialog preview is never a proof.
+                  anchor, seed, size = {'n':(1797976800,1798029900,89),'l':(1797992100,1798029000,75)}[account]
+                  expected={r[0] for r in db.execute('SELECT ref FROM progress WHERE ts=?',(anchor,))}
+                  peers={r:(forum,floor) for r,forum,floor in db.execute('SELECT ref,forum,floor FROM work_peer')}
+                  if len(expected)!=size or expected!=set(peers):
+                      return [-1]
+                  forums={ref for ref,(is_forum,_) in peers.items() if is_forum}
+                  if not forums:return [-2]
+                  def window(start,end):
+                      def rows(fields,table,key='stop'):
+                          return db.execute('SELECT '+fields+' FROM '+table+' WHERE '+key+'=?',(end,)).fetchall()
+                      main=dict(rows('ref,done','progress','ts'))
+                      complete={k for k,v in main.items() if v==1}
+                      inventory={r:(n,d,c) for r,n,d,c in rows('ref,total,dated,complete','topics')}
+                      conflicts=set(rows('ref','topic_conflict'))
+                      index={(r,t):d for r,t,d in rows('ref,topic,dated','topic_index')}
+                      probes={(r,t):(done,seen) for r,t,done,seen in rows('ref,topic,done,seen','topic_probe')}
+                      history=set(rows('ref,topic','topic_history'))
+                      proved=set()
+                      for ref in forums:
+                          marks=[d for (k,_),d in index.items() if k==ref]
+                          if marks and inventory.get(ref)==(len(marks),sum(marks),1) and (ref,) not in conflicts:
+                              proved.add(ref)
+                      outstanding=sum(probes.get(i,(0,0))[0]!=1 for i in index)
+                      mismatch=len(history-index.keys())+sum(v[1]>0 and i not in history for i,v in probes.items())
+                      compatible=(set(main)==expected==complete and proved==forums==inventory.keys()
+                                  and all(r in forums for r,_ in index) and probes.keys()==index.keys()
+                                  and not outstanding and not mismatch and not conflicts)
+                      # Older archive checks may lack persisted bodies. Only count windows
+                      # created after durable ingestion and covered by the bootstrap range.
+                      prior=max(seed,start)
+                      gap=sum(floor<prior for _,floor in peers.values())
+                      valid=(compatible and 1798054200<=end<=cutoff and 1797969600<=start<end
+                             and not gap and not db.execute("SELECT 1 FROM work_pending m LEFT JOIN work_peer p USING(ref) WHERE p.floor IS NULL OR p.floor<? LIMIT 1",(end,)).fetchone())
+                      return [start,end,len(complete & expected),len(proved),len(forums),len(index),outstanding,mismatch,gap,int(valid)]
+                  windows=db.execute('SELECT start,stop FROM bhwindows WHERE stop<=? ORDER BY stop DESC LIMIT 3',(cutoff,)).fetchall()
+                  if not windows:return [-3]
+                  checks=[window(a,b) for a,b in windows]
+                  # Conservative count. Never skip a broken window to join two good ones.
+                  consecutive=0
+                  for i,entry in enumerate(checks):
+                      if not entry[-1] or (i and entry[1]!=checks[i-1][0]):break
+                      consecutive+=1
+                  return checks[0]+[consecutive]
+
+              def metrics(k):
+                  a=record.get(k,[])
+                  if len(a)!=28:return [-1]
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  try:
+                      db.execute('PRAGMA trusted_schema=OFF')
+                      db.execute('PRAGMA query_only=ON')
+                      db.execute('BEGIN')
+                      tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                      proof=coverage(db,k,slot)
+                      if len(proof)!=11:return proof
+                      lastproof=proof if proof[9] else coverage(db,k,proof[0])
+                      sealed=lastproof[1:2]+lastproof[10:11] if len(lastproof)==11 else [0,0]
+                      receipts=db.execute("SELECT count(*),coalesce(sum(state='SENT'),0) FROM delivery_log_v1").fetchone() if 'delivery_log_v1' in tables else (-1,-1)
+                      errors=db.execute("SELECT count(*) FROM delivery_errors").fetchone()[0] if 'delivery_errors' in tables else 0
+                      if k=='n' and 'clue_stats' in tables:
+                          errors+=db.execute("SELECT coalesce(sum(fault),0) FROM clue_stats WHERE slot>=?",(slot-2700,)).fetchone()[0]
+                      pending=db.execute("SELECT count(*) FROM work_pending").fetchone()[0]
+                      return [a[0],a[13],a[22],*proof[2:8],*sealed,pending,*receipts,errors]
+                  finally:db.close()
+              out=[]
+              for k in 'nl':
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                   db.execute('PRAGMA trusted_schema=OFF')
-                  salt=db.execute('SELECT salt FROM config WHERE k=1').fetchone()[0]
-                  ns['key']=salt.hex().encode()+b'\n'
-                  profiles=[[hmac.new(salt,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
-                  mem=sqlite3.connect(':memory:')
-                  db.backup(mem)
-                  authorization,_=ns['authorize'](slot+900,mem)
-                  auth=len(authorization) if all(0<slot-e<=86400 for e in authorization) else -1
-                  def ledger(role):
-                      p=Path('/var/lib/private/bh26-reader-'+role)/'bh26-window-v1.sqlite'
-                      assert not p.is_symlink()
-                      conn=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                      conn.execute('pragma trusted_schema=off')
-                      receipt=hmac.new(salt,('delivery/'+role+'/day-251226-1543-'+role+'/').encode(),hashlib.sha256).hexdigest()
-                      row=conn.execute('select state,receipt from delivery_log_v1 where token=?',(receipt,)).fetchone()
-                      conn.close()
-                      return 0 if not row else 2 if row[0]=='SENT' and row[1] else 1
-                  jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True)
-                  def report():
-                      return [[stats[k] for k in 'nin lin texts leads cases repeated clusters named review fit excluded ask n_total l_total n_verified l_verified profiles revoked conflicts'.split()],[[len(jobs[r]['verify']),len(jobs[r]['cards']),sum(len(c[1].encode('utf-16-le'))//2 for c in jobs[r]['cards']),ledger(r)] for r in 'nl']]
-                  before=report()
-                  if mode=='dry':return [auth,before]
-                  if mode=='send' and (auth!=2 or any(not ledger(r) and len(jobs[r]['cards'])!=1 for r in 'nl') or stats['revoked'] or time.time()-slot>575):return [86,auth,before]
-                  results=[]
-                  for role in 'nl':
-                      j=jobs[role]
-                      if mode!='verify':j['verify']=[]
-                      if mode!='send':j['cards']=[]
-                      if mode=='verify' and not j['verify']:continue
-                      if mode=='receipt' and not ledger(role):continue
-                      if mode=='send' and ledger(role):continue
-                      if time.time()-slot>820:break
-                      j.update(role=role,replay=True,check_receipt=mode in ('send','receipt'))
-                      ns['payload']=json.dumps([slot,profiles,[],aud[role],authorization[:1] if role=='n' else authorization,j,[]]).encode()+b'\n'
-                      a,tags=ns['once'](role)
-                      results.append([int(role=='l'),a[0],a[13],a[14],a[24],ledger(role)])
-                      if a[13]==1:break
-                  jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True)
-                  return [auth,results,report()]
-              except Exception as e:
-                  import traceback
-                  return [type(e).__name__,[t.lineno for t in traceback.extract_tb(e.__traceback__)[-4:]]]
+                  a=record.get(k,[])
+                  if len(a)!=28:return [96]
+                  tech=db.execute('SELECT * FROM cycle_v2 ORDER BY slot DESC LIMIT 1').fetchone() if db.execute("SELECT 1 FROM sqlite_master WHERE name='cycle_v2'").fetchone() else []
+                  proof=coverage(db,k,slot)
+                  out.append([tech,proof,[a[0],a[11],a[12],a[13],a[14],a[16]],db.execute('SELECT count(*) FROM work_pending').fetchone()[0]])
+              return [status[:6],out]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
