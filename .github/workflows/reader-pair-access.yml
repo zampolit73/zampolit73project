@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoT7JuiZ+bQBnPXE3PzXf
-          F4eg0Ju8u3YOKi/NJQGbpPHFsqFI+UO3bdqxr5zbthg/m0jbdIywYeyzWjduQw9j
-          P2LuL+4miE7tRbzZJegTtk/L0msm+xOL1F7ioZD/BprTJkCRQ/pL+kyV+etbaBGp
-          MPfX+yyXGfoll1VNqcLzX2OXG6TbYlJ0I5USJ3uIUJerpzmVshkxMih2euE0Ntgi
-          u1xTJwFw+mepBYkUHk5IPLmL5+H0shjT8J0jBqy44lsDtwxm280F6PKrySTOWw/B
-          ulgSWWxuhMi9RrN+zknWRxihXGRnrtqXD9MNXgo6IDQwRVepyX6w56MopVXMDQ05
-          Rx/je0Osrcwrp51bJtUG1cPqb2sloTiA6uFhfRfatQUmpAlmJqtjENinxcd0sCVQ
-          6V3ni7ggQ7UNbyUuJ5o/UOmmrsOSscH+VXN8+uve/ejixBykyaKdjHqPFIkksIiK
-          zr0p8EZlT5BdHcgKRRO68K4fl66R8Ob9PnaTxEqPonnXAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA3ztG/KIaHioeHLuLnetY
+          pAX7jAdFACaS7K7MeTl5ZoZAAziQHTQvR8RzXkMoSKjIsznYkphVlioyPVIzBqxs
+          tGBOyZDiefyba4m0/pujzTQWBdvi4DzfoJeIvjWgxwWdyVySlDrzaCed25IWrUja
+          HtEIpRlvIe9C3JyBA7iIDdeazPztc2J+brS8JsS4Maobh078Z3WUIBL8Bn2LagDC
+          ORZqwY29Vv5l2WQg/Sh/2BHZFQgDwa4+RTe6f2HQ0OXlMIvt7gI/2bD22H8LlGTj
+          3oSSaA2ILHSPaw6AGKkfLDIStIPF7baV+At6bAq3XUJaw5jCeNagm/YOxu/bcOij
+          1Nu8qqWSY0GOEsL+70ss6DfuqxSxToq3Du0W+Y2zYEU7KZQ4/gBQeePECFIduvh8
+          KOxVVZoekw9PNPK4muWffohMyWAj3Vwzafe/PSU0M0ukxAOsuPSWvt5D3IHBK6nh
+          yJVKMC+jNLP/tX1n+xXmsZ7+Xc5Km4xd7/w+UdPHWTuNAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,13 +76,36 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='e2d7d3c54d307e722be14a0c782ab020623de83c3192e42072a4c9f8ba6fee2a':return [95]
-              import socket,ipaddress
-              out=[]
-              for host in ['kws2.web.telegram.org','kws4.web.telegram.org','venus.web.telegram.org','vesta.web.telegram.org']:
-                  try:
-                      out.append([x for x in socket.gethostbyname_ex(host)[2] if ipaddress.ip_address(x) in ipaddress.ip_network('149.154.160.0/20')])
-                  except OSError:out.append([])
-              return out
+              script="""
+              import asyncio,sys,json,time,logging
+              logging.disable(logging.CRITICAL)
+              sys.path.insert(0,'/opt/bh26-collector/transport-1.12.0')
+              from proxy import tg_ws_proxy as t
+              from proxy.config import proxy_config as cfg
+              from proxy.utils import DC_DEFAULT_IPS
+              cfg.fallback_cfproxy=False
+              async def main():
+                  from proxy.raw_websocket import RawWebSocket
+                  from proxy.utils import ws_domains
+                  async def test(dc,ip):
+                      try:
+                          started=time.monotonic()
+                          ws=await RawWebSocket.connect(ip,ws_domains(dc,False)[0],timeout=5)
+                          ms=round(1000*(time.monotonic()-started))
+                          await asyncio.sleep(4)
+                          ok=int(not ws.reader.at_eof())
+                          await ws.close()
+                          return [ms,ok]
+                      except Exception as e:return [type(e).__name__]
+                  return await asyncio.gather(*[test(dc,ip) for dc in (2,4) for ip in ('149.154.167.99','149.154.167.220')])
+              print(json.dumps(asyncio.run(main())))
+              """
+              import textwrap
+              script=textwrap.dedent(script)
+              flags=['DynamicUser=yes','NoNewPrivileges=yes','ProtectSystem=strict','ProtectHome=yes','PrivateTmp=yes','RuntimeMaxSec=68','MemoryMax=192M','RestrictAddressFamilies=AF_UNIX AF_INET','IPAddressDeny=any', 'IPAddressAllow=127.0.0.1/32 91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24']
+              r=subprocess.run(['systemd-run','--quiet','--wait','--pipe','--collect',*['--property='+v for v in flags],'/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-'],input=script.encode(),capture_output=True,timeout=75)
+              if r.returncode:return [r.returncode]
+              return json.loads(r.stdout)
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
