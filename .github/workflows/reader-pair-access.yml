@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0D940IMlaxpTNzZVHd2a
-          fTN2HyU6Bs01yFPiz0neUni62WL8cu5Eji85wirUwtmdyVw4xy9qih1LcUsuGv0T
-          xzx/cdU2KRasBPeSjK2E0EOT3cKHI2Fjo5+Giu6sw5rwOCoebpm4Bw6MOpEtK9d2
-          xdV1nevFLa9JMm7IJRgvB0XZa8bV4aQfhpR5rU4icYwOQe5ZlXygtr0STXJvk4qa
-          IGt2FTjslZP9xbCeWWEDLRWY1SNlQciulyVLCzlXzcnaWxHjwTc/xyBdzd/XFSpn
-          Gz1OaIAr5KJ7gCMNsSEtHM2Bdu9gX2ZWFcAtZ6pI6GG0xF0t8Zq+5pix6uToqDdz
-          KdVXyfBcplSuQLd8rmtycodQM0n8aFeJXuZwU9G6zwjM0h88cI9iP9xqh5IrGhbO
-          AwPiS6Hj+FXovCtEXVv0E9yPbLexl9I+W5APS4sCLLVHB1QVIosUJvITcKvSXul/
-          L8UqmxFFSohd/AbF3iA8Bfamuiub/cs7p+QLQPM5FUBJAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuq/B76FzT1EgXypiPzHZ
+          mGtaGicBKNC3TKvy8Chadxhr6BUV7HSpNMGdLeVbCCGvipv6LJPjGL7fel8kVg1z
+          LjQDPQvdnbyE9G46rtF53q+FrxCkTMZBG9fvvDxCav8cgibe3jFDE4NVrfnCqYgq
+          dWmh6aomJGnFKypwd9kbNVS8tgvN+PMruPv5KuTnredMokBgVDmkNDEFus/+Gqpe
+          9hTGusNtxCqSfkaBsgV5gu+CJOYKc3DZq23/S4QxIha1V8CzkBk7yNDH7QjI0Q2s
+          dX7w9ZhzHKBE+VggHBxgdJ9apmWyp3z687LKFUE45Q0SYQM1IR8DegVq9Tl9cTwy
+          dAYYKOi6BUaDZq/HCZO1CELLDt1TumOytlMLBKpeUhZtKYO8/blWB+9U4wVeszmx
+          po+GrhgLR24nxvCwPZJ2CXNSop/oneb/qCMu7S6y01NMuSnYSdEagS3Uw7Faq1yz
+          AEtHz/BQUbhAA3yY1pMTNJWADMfF+wwGA9vaajcoFgpHAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -177,9 +177,7 @@ jobs:
                   a=record.get(k,[])
                   if len(a)!=28:return [96]
                   end=a[21]
-                  out.append(db.execute("""select count(*),sum(t.complete),sum(coalesce(t.total,0)),count(c.ref),count(f.ref),count(s.ref),count(s.prior),max(at.tries),sum(coalesce(pg.planned,0)),sum(coalesce(v.phase,0)) from topic_attempts at left join topics t using(stop,ref) left join topic_conflict c using(stop,ref) left join forum_inflight f using(stop,ref) left join sweep_cursor s using(stop,ref) left join topic_pages pg using(stop,ref) left join list_witness v using(stop,ref) where at.stop=?""",(end,)).fetchone())
-                  out.append(db.execute('select count(*) from sweep_item where stop=?',(end,)).fetchone()[0])
-                  out.append(db.execute('select * from topic_stats where stop=?',(end,)).fetchone())
+                  out.append(db.execute("""select coalesce(t.total,0),at.tries,coalesce(pg.planned,-1),coalesce(v.phase,-1),coalesce(v.n,-1),coalesce(f.amount,-1),coalesce(s.reported,-1),coalesce(s.prior is not null,0) from topic_attempts at left join topics t using(stop,ref) left join forum_inflight f using(stop,ref) left join sweep_cursor s using(stop,ref) left join topic_pages pg using(stop,ref) left join list_witness v using(stop,ref) where at.stop=? order by at.tries desc limit 4""",(end,)).fetchall())
               return out
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
