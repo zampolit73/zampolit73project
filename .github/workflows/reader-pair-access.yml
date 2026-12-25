@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvmc+8QHzmJEdwyEaacSp
-          fA+T5Btw44AAXZu1PjXHVwHSd8dwEafZQdQEpmxx+Vevu739NnrWPevO4Tx0YEc7
-          T1fJJjWG+DsZlaLLL9y9dpsDEOmKvXVxmzLf/MysnPtaXwBCacg/lO8voI5BniTS
-          3YfcjBSeufVb3xJ4WU4HmhHUsFY71K3uhWPxbppU6VYA1ShFCQmwHYyR+PfELCqX
-          lbmwVD/ba2we9MQ+wQH89XrZ0lXrpReeTeSVH4PSUkdIyrIrh0dDBpGmZPSxTTwY
-          ErgWMF7BR5DpKUqqd7IonLRT8J8RjF50gYwI61ATQebALsUUAZ5hIYjG6SUeiPF4
-          eM2yYkrKg53+HA94HqaIZJ6+jVLxnAIqiWFCD94lw4ENCEJgDx9GM3grLJvEo9U9
-          Lg4tOPXL/Kiwo2ew4IHGrfcLl73aCMS4YLlyLdnMa6HtdkX2iYIwbEi/uayi+cgU
-          8oRwIp+IaQ63DsJupkVrpN+W3au4Ta+yeGp7Fx49S+9TAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsH2/gmBX/vGrbufd/Fis
+          2/x0/GCcgDXdLHvxlanki0OnkAeM5ZjjpObCtCWeA5a+kli10NqncRWMMXiILhIW
+          L2uCYCnJKrOhsztz1wg5g4Q39TiusJYDn/OMgJqMC3LtaaKMaD72Os1rejBJJQpu
+          C423Qd0dDX5Zu96vnE588F/lcVA3sh96or/fL6RDcq0L9ZHMEn6aQLv23ZHHbRfm
+          gE07q3Xjdge/W5qtaANhlOAUy9ZwSdvt08RnMmSS2hP3PUESbj5EQbz1PahceVwt
+          07qkOZuqyQL4q+5lqmY8bKbBtL+O/MhwizuOG/cTx1CbVPQwDrdujD2dqg6lpwCM
+          zq2eCw+tqrhu/RQBTMW27QsI2t97Y/TEAfSDg2g+nFJ5as1cj9CPIwiG7ZGd9o1P
+          O9TvwuqPyM/G4m8rbyctu/S7Kzrykl6D4vk3D/TEw5AuEusX/b97+FfgQwop/ybZ
+          o2oEBxnbbNiKpJZ2xvBjNznVjxt7oZdiNh/pW3weH6L9AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,7 +76,6 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='a6bb1197921a457cff3d4ec9c0933210924188cdf6d48b4caa729d12d0871510':return [95]
-              import os
               p=Path('/opt/bh26-collector')
               return [summary(),[int((p/name).is_file()) for name in ('enrich.py','openai.py','ai.py','worker.py','api.py')], [sum(any(v in f.name.lower() for v in ('openai','enrich','cloudflare','bh26-ai','research')) for f in path.iterdir()) for path in [p,base,Path('/etc'),Path('/var/lib')]],int((base/'runs.sqlite').exists()),[int('OPENAI' in n) for n in os.environ if 'OPENAI' in n]]
           print(json.dumps(main(),separators=(',',':')))
