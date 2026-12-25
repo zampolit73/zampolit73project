@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnC0//ygfFMimxwwd8h/g
-          l4Jy1qSjK3DdIrnjTowpDj0Y1NJfskT9vynJlCddbbz/XfAxfg0deb7dMLxYlKdB
-          f9KddvlHZQztaaieUCBuoMfwGTcNvPN0Qw04ldPY/drJH2CvkfrKzjRmET7EF5TY
-          sFBuFCEu4T7ddRZbzUAc1lauXX+VGtQTKBJci7BW1hlN4XjqchZ+7XWMQ9jNIMcr
-          YWg1uoZt09aZLTs2orjWNKP4zVoIIAkrmqzvyaSIcntHseRqn+upWhKe+3fVmBtG
-          2+cEutcKvQ/od7efab2BfJMlcZCIWtzOrTsy+ExUBIvC86EsI2GlkIwstH5VgFpj
-          yx5r60ImOhYMUuQS11Ye0Or6vup4uJCn2LAdJb/cCqWETFf2AOr4/8kQyNbASGJa
-          P0v9HFy12oZDgogKEuWAgt9zw+RWATVzS3yNu05fzz6Kcr2YuLbpoYfUJ6W/rjSe
-          MerLF2doKYD4yEEmDmSxaGy332TzuidCFv0IMbzxmEUHAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAt44KQtUOkxp7ZtpWmUxA
+          oBOJ73gCDgTK+HDW0luKNI0L9V9/SWy6gf8plfGdLPl4NVd9dKt0XNR/WnWmwDYW
+          P205Oqnz9TSIt+PSQbsEtO9H4sylTnIhPlCaLT/yyugh3Mqr21uQlnjroiUoeE1b
+          mVrAhx8k4GjE0aYBmbHgJB8mKnNFazLb6zbfiAIssEB+hGnDrsptSpVi3DPs8fHq
+          OGBh2m0cFEFi9BPTJLTQ6VSm6spsIqksC63QAzTUW91aPfCEpshPdxdSNywmmVFP
+          kvBIR9ga1PBrH0ERYPPdfC3AEQ+oAKXuVF1UgAM4NLItywqtCskR6lMj6CIjym/C
+          oXhnsrCid+yVuX9nqDT+J0dSTDg8RLISvZIfFh5eAt3pwPpE7uF0L1m/HcoYUUHR
+          heTM0rCPICt9fAPvVvrgAzzdz+MdZozl+J58+l1fkbkQgGG+8DrhTt3S3V2Ev0OK
+          cHGlMAIpfdMNDN4pp742a4qwCVME7fmx50G8e2S3wk3tAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -75,7 +75,6 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='6cab7008b4b38bc6a7882020c8726bd994cb4e3c9d93a05c130cab4016fb96cd':return [95]
               import tempfile,hashlib,zipfile,io,base64,shutil,stat
-              from pathlib import Path
               root=Path('/opt/bh26-collector')
               dest=root/'transport-1.12.0'
               assert os.getuid()==0 and not root.is_symlink() and root.stat().st_uid==0 and not root.stat().st_mode&0o022
