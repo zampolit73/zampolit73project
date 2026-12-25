@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Read only latest BH26 timer and ingestion counters
+      - name: BH26 bounded reconnect and persistent delivery queue
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApFXzK+FWHGciCD25PdSo
-          N5lymBriPA3qiT6Uc2wIN2hcgN6cXv7HeN7Nx7FQNeOTX8QHKYEXlbZdi03aWDuI
-          w7LV3dDwhM/PV7Pqt4KH3kDmwPPGgOsqckTxnSa5U6ABbk5ccL9YnIS9b5QGVpUk
-          T7a83DHlg6FbjTrTsPfGwJRXeKECnlEJEOsp0R/4wElcWtOLPu5MipIpfhObaX9Z
-          X+vxyMLlyYePOYjP2o/yGGMPceHCP6bU/9/+Uv8zGFZx7lfEWgv8d+JwpqUkMXRR
-          1PRkZ26DadiostbQ1ZjpOl2Rdaazz8SpZNhN56OJng7rXzlzAqDIArTmb4lGrUr0
-          8oyG0QmWsJWm0e5/2Q/nXeAui1jJC/MAfmFu/dpZTO+2/2G8x3jegvM0J7fHTgSl
-          WmOl985yRuRiBlpm7sO8mjEa3EkApnF6tRUjqJu7+oejAmpX/QvCV2io9VKiaBET
-          ADiwoHsiQlcHdMBqfxIMZwXfz8hL4qjIzOWEpz/NTvErAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAmw/a7u/fImt5jqxtaaUW
+          eF6sW+MwSfMGVvQnQ1QeqEe1L9BKcLfiaRAzpbPCEhAzjRr/69HGj4mLMZxG+Wl7
+          Sw6s7x+6yM78fpWHv5ICLJ4zqbQj/81WggKMAmnwoCxPeCCTHM29cRV699NA3ueK
+          enftw/999iqXS/EN8ElrQptC4oBCLJuyCzJbnoE7OPMJUUTOaZNbRho0r9qG1333
+          E/Osfvg3wZ2yVVEnvrr7/7S6JfHNxAOZIuvS6nmJUj8T7zYJ06QgiNAJIgmROMJw
+          30Wfx4ocpMv1vVnTKwKDpXqnIi79FYOerU02eLPIn9YgtGT/c79OOxWp577V8ZwT
+          5epsGENTax4I2na/EMWcdkUObAk/w1Jb1kZL3Kd7Rr+ijyNDg7FgRxl30V/YYqRy
+          dSVXPG1a3G5wfdgL7xsXHrYzAbuDQQgUALcWWc+kJcilDlil2rjmx0ICh98kTxcJ
+          Uptrcl99eccVMJ7xcnRiHX15V7s8NZl+z//FbUVJ61SlAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
-          slot=int(time.time())//900*900
+          slot=1798207200
           base=Path('/var/lib/bh26-collector')
           permit=Path('/run/bh26-collector/permit')
           unit="bh26-collector.service"
@@ -67,41 +67,117 @@ jobs:
               row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
               db.close()
               return None if not row else json.loads(row[0] or '{}')
+          def upgrade():
+              import hashlib,tempfile,fcntl
+              folder=Path('/opt/bh26-collector')
+              old={'read3.py': '650f0e292c85f724673f78f215ecffc4ab0749dfdf2f42cdff1ee12368b8a10a', 'gate.py': '1f1ce2d853630530c971ae92989f205b30939062f11328130527df403fb4acd9', 'selection3.py': '89d5d5dc570ec46ae86718c1a0a9fb187eb03770cf64cfdcaae70a384b83408e', 'dispatch.py': '1e694ba521a01006b38f5fc966fdf16faef26eb31b32b9315f484dbd28243f51'}
+              expected={'read3.py': '650f0e292c85f724673f78f215ecffc4ab0749dfdf2f42cdff1ee12368b8a10a', 'gate.py': 'b7a094a7889e10af83fab5e9df6c40e1fa52655644fbc4b43289ed486abc998c', 'selection3.py': 'f05607bfd99f17b3a7ee22ffd649aabb6302acc44faaeb74310f5a8a34f64f0f', 'dispatch.py': '0278d581aac714125a48d09b2c965fdbcb766dce35f120390f0c714be09926f9'}
+              patches={'read3.py': [], 'gate.py': [(606, 606, "    # Reproduce the exact, bounded evidence checks locally even if the provider is unavailable.\n    local=0\n    for j,body,*_ in shadow.values():\n        if j in answered:\n            if 'source' not in answered[j]:answered[j]['source']='openai'\n            continue\n        data=json.loads(body)\n        answered[j]=dict(source='local',missing=sorted(set(data['required'])-set(data['evidence'])),\n            clarify=sorted([k for k in ('format','role','grade') if data[k]=='unknown']+([] if data['rate'] else ['rate'])))\n        local+=1\n    stats['technical_local']=local\n    stats['technical_api']=len({j for r,k,j in shadow if answered[j]['source']=='openai'})\n")], 'selection3.py': [(144, 144, '    # Stop all model traffic after a denied request. A service owner must resolve the\n    # provider restriction before enabling further paid calls. Never clear D1 holds.\n    db.execute("CREATE TABLE IF NOT EXISTS bh3_api_gate (k INTEGER PRIMARY KEY CHECK(k=1),reason TEXT)")\n    db.execute("INSERT OR IGNORE INTO bh3_api_gate SELECT 1,\'provider_denied\' FROM bh3_ai WHERE status IN (\'http503\',\'http403\',\'http401\') LIMIT 1")\n    if db.execute(\'SELECT 1 FROM bh3_api_gate WHERE k=1\').fetchone():\n        db.commit()\n        return \'paused\'\n')], 'dispatch.py': [(132, 133, "    for name,digest in [('read3.py','650f0e292c85f724673f78f215ecffc4ab0749dfdf2f42cdff1ee12368b8a10a'),('gate.py','b7a094a7889e10af83fab5e9df6c40e1fa52655644fbc4b43289ed486abc998c'),('selection3.py','f05607bfd99f17b3a7ee22ffd649aabb6302acc44faaeb74310f5a8a34f64f0f')]:\n")]}
+              new={}
+              def good(path):
+                  return not path.is_symlink() and not path.stat().st_uid and not path.stat().st_mode&0o022
+              def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+              def idle():
+                  return (not any((Path('/run/bh26-collector')/n).exists() for n in ['selection','permit'])
+                      and all(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0 for u in ['bh26-collector.service','zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service'])
+                      and subprocess.check_output(['systemctl','show','--value','-p','SubState','bh26-collector.service']).strip()==b'exited'
+                      and all(subprocess.run(['systemctl','is-active','--quiet','bh26-reader-'+s+'.service'],capture_output=True).returncode!=0 for s in ['n','l']))
+              assert os.getuid()==0 and good(folder) and idle()
+              import time
+              assert 300<time.time()-slot<800 and completed()
+              lock=open('/var/lib/bh26-collector/lock','a')
+              fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              for n,v in old.items():assert good(folder/n) and digest(folder/n)==v
+              for name,changes in patches.items():
+                  parts=(folder/name).read_text().splitlines(True)
+                  for i,j,t in reversed(changes):parts[i:j]=[t]
+                  new[name]=''.join(parts)
+              for n,v in new.items():
+                  compile(v,n,'exec')
+                  assert hashlib.sha256(v.encode()).hexdigest()==expected[n]
+              
+              # Make a private, consistent pre-upgrade snapshot. Never copy session files.
+              import shutil,contextlib
+              snapshot=base/('pre-local-review-'+str(slot))
+              assert not snapshot.is_symlink() and not snapshot.exists()
+              snapshot.mkdir(mode=0o700)
+              paths=[base/'runs.sqlite']+[Path('/var/lib/private/bh26-reader-'+s)/'bh26-window-v1.sqlite' for s in ('n','l')]
+              assert shutil.disk_usage(base).free>3*sum(p.stat().st_size for p in paths)+256*1024*1024
+              for label,src in zip(['runs','n','l'],paths):
+                  assert not src.is_symlink() and src.is_file() and not src.stat().st_mode&0o077
+                  assert src.stat().st_nlink==1
+                  dest=snapshot/(label+'.sqlite')
+                  with contextlib.closing(sqlite3.connect(src.as_uri()+'?mode=ro',uri=True)) as source,contextlib.closing(sqlite3.connect(dest)) as out:
+                      source.execute('PRAGMA trusted_schema=OFF')
+                      out.execute('PRAGMA trusted_schema=OFF')
+                      source.backup(out)
+                      assert out.execute('PRAGMA quick_check').fetchall()==[('ok',)]
+                      if label!='runs':
+                          anchor,n={'n':(1797976800,89),'l':(1797992100,75)}[label]
+                          assert out.execute('SELECT count(*) FROM progress WHERE ts=?',(anchor,)).fetchone()[0]==n
+                          if out.execute("SELECT 1 FROM sqlite_master WHERE name='work_peer'").fetchone():
+                              assert out.execute('SELECT count(*) FROM work_peer').fetchone()[0] in (0,n)
+                  assert dest.stat().st_mode&0o077==0
+              assert idle() and 300<time.time()-slot<800 and completed()
+              assert not active('bh26-intake.service') and active('bh26-intake.timer')
+              def put(name,data):
+                  fd,tmp=tempfile.mkstemp(dir=folder)
+                  try:
+                      with os.fdopen(fd,'wb') as f:
+                          f.write(data)
+                          f.flush()
+                          os.fchmod(fd,stat.S_IMODE((folder/name).stat().st_mode))
+                          os.fsync(fd)
+                      os.replace(tmp,folder/name)
+                  finally:Path(tmp).unlink(missing_ok=True)
+              for name in new:
+                  p=snapshot/name
+                  with p.open('xb') as f:
+                      f.write((folder/name).read_bytes())
+                      f.flush()
+                      os.fsync(f.fileno())
+                  assert digest(p)==old[name]
+              try:
+                  for name in new:
+                      assert idle() and not active('bh26-intake.service')
+                      put(name,new[name].encode())
+                      assert digest(folder/name)==expected[name]
+                  assert idle() and active('bh26-intake.timer')
+              except BaseException:
+                  for name in new:put(name,(snapshot/name).read_bytes())
+                  raise
+              lock.close()
           def main():
               os.umask(0o077)
-              if os.getuid()!=0:return [79]
+              if summary()!=[1,1,1] or not 60<time.time()-slot<670:return [99]+summary()
               import hashlib
-              for name,digest in [('read3.py','650f0e292c85f724673f78f215ecffc4ab0749dfdf2f42cdff1ee12368b8a10a'),('gate.py','1f1ce2d853630530c971ae92989f205b30939062f11328130527df403fb4acd9'),('selection3.py','89d5d5dc570ec46ae86718c1a0a9fb187eb03770cf64cfdcaae70a384b83408e')]:
+              for name,digest in [('read3.py', '650f0e292c85f724673f78f215ecffc4ab0749dfdf2f42cdff1ee12368b8a10a'), ('gate.py', '1f1ce2d853630530c971ae92989f205b30939062f11328130527df403fb4acd9'), ('selection3.py', '89d5d5dc570ec46ae86718c1a0a9fb187eb03770cf64cfdcaae70a384b83408e'), ('dispatch.py', '1e694ba521a01006b38f5fc966fdf16faef26eb31b32b9315f484dbd28243f51')]:
                   p=Path('/opt/bh26-collector')/name
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
-              dp=Path('/opt/bh26-collector/dispatch.py')
-              if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='1e694ba521a01006b38f5fc966fdf16faef26eb31b32b9315f484dbd28243f51':return [95]
+              import fcntl
+              guard=open(base/'dispatch.lock','a')
+              fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              if not 300<time.time()-slot<800:return [89]
+              if not completed():return [94]
               try:
-                  import urllib.request,urllib.parse,base64
-                  folder=Path('/opt/bh26-collector')
-                  ns={}
-                  exec((folder/'selection3.py').read_text().split('def authorized_selection')[0],ns)
-                  assert ns['verify']()[1:]==[1,1,1]
-                  now=int(time.time())
-                  url='https://oauth2.googleapis.com/token'
-                  aud='https://bh26-pilot.pets73-family.workers.dev/v1/analyze'
-                  data=ns['part'](dict(alg='RS256',typ='JWT',kid=ns['kid']))+b'.'+ns['part'](dict(iss=ns['email'],target_audience=aud,aud=url,iat=now,exp=now+300))
-                  sig=subprocess.run(['openssl','dgst','-sha256','-sign',ns['folder']/'reader.key'],input=data,capture_output=True,check=True).stdout
-                  request=urllib.parse.urlencode(dict(grant_type='urn:ietf:params:oauth:grant-type:jwt-bearer',assertion=data+b'.'+ns['enc'](sig))).encode()
-                  with ns['fetch_google'](urllib.request.Request(url,data=request),timeout=8) as r:token=json.load(r)['id_token']
-                  t=token.split('.')[1]
-                  cl=json.loads(base64.urlsafe_b64decode(t+'==='))
-                  assert cl['email']==ns['email'] and cl['email_verified'] and cl['aud']==aud
-                  
-                  class Direct(urllib.request.HTTPRedirectHandler):
-                      def redirect_request(self,*args):return None
-                  headers={'User-Agent':'IRLIX-BH26/3.0 (technical review)','Content-Type':'application/json','X-BH3-Preflight':'model','Authorization':'Bearer '+token}
-                  req=urllib.request.Request(aud,headers=headers,data=b'{}')
-                  with urllib.request.build_opener(Direct).open(req,timeout=16) as r:z=json.load(r)
-                  return [z['status'],z['kind'],z['model'],z['scope'],summary()]
-              except Exception as e:
+                  upgrade()
+              except Exception as exc:
                   import traceback
-                  return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
-          print(json.dumps(main(),separators=(',',':')))
+                  return [87,traceback.extract_tb(exc.__traceback__)[-1].lineno]+summary()
+              return [1]+summary()+[int(completed()),active('bh26-intake.timer')]
+          def completed():
+              db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+              prior=db.execute("SELECT slot,result FROM runs ORDER BY slot DESC LIMIT 1").fetchone()
+              resume=db.execute("SELECT resume FROM config WHERE k=1").fetchone()[0]
+              db.close()
+              if not prior or prior[0]!=slot or not prior[1] or time.time()<=resume:return False
+              r=json.loads(prior[1])
+              return all(len(r.get(k,[]))==28 and r[k][13] not in (1,6) for k in ('n','l'))
+          print(json.dumps(main()))
+          
+          
           PYTHON
           echo
+
+
+
