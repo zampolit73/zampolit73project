@@ -10,7 +10,7 @@ jobs:
     timeout-minutes: 3
     runs-on: ubuntu-latest
     steps:
-      - name: Review hash-pinned BH26 program sources only
+      - name: Read only latest BH26 timer and ingestion counters
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAmSOb/OHhMaXs7RaynO2n
-          HfiAcR2ljya+l41nW/8jz8eM+vTKGud1gdQt2Kw+9HA0h8cUn2ZQXUR3+yJt6m0j
-          gVZzgTE968JLyMpXktHb8Pwg+BZNEbhmTgRTKP1mlJkKA+9ViQZNkVpPTIfcjE28
-          3e6wkVTAbiieaRAQRYMHECRn/V1UnxcMAdx2b2gSC3R+/bt8q3R7qHZW3g9+dhm7
-          kkC4KB2tXY8hgI1+hWLpzww+FMlyWfM1CxVT06Cj88101eC7VaeRKEJKtPgNSBNr
-          cO7PAGslkbn3jjs8LOtcreq2P9ECk1hX5/o3ZInXqa2aK17UkdOWlgCubFE7pSwS
-          3RdIGVC7a45C3uRYa5w6yXgsFVxzp7lpI5xR818iZjB0miE5XrQnOmYhSUPg/rjv
-          mlL3j8PST9BDZWxt6Tj4cREClGHo9mgHoKSdP0YVSxYzo7FLdZ9drrqJwttCWxF5
-          rMis3F/WofIM03jmSoV7elY5M4yWdHDrQ2mG5oSVNEf5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwMFXniLsFxLQDQJ4sL8S
+          VEH9XbTPPGeeb07c7jO9AHtUxGbFBzP0wruutqRUFVTcmCHO8gPq+ex269HtvQYM
+          TXwwVwhY9OblWy4uPxJITtZTHVS/+5Yg6EIi58nS1rHzrE14B4xeXVK+bCm6/Dqv
+          hweH63e5odXGpcOs3t73pIvEXlaVNrw1cra45yzFhKRnJXACqu1eo7wrvgCNl7qT
+          3edNgb/6o027jaP88lOq+WWUDTv1I78TjzSD/+MXniUSl8r/8E8mQLj/yovmSapP
+          kkvKg9tr474P8wTvPOK7bRbrOb+pJpAbtXrmqsGN5a8Pd+UOVmL7UzW5wL56Z05O
+          WnyHBpQ6amr80jftOx1uOVzbKM4HchylexErNukAdqn+Q7c1NJI6Hc67iN8N+FLN
+          z7Jl/mWQ/jQHk7OnCzX7NcqGCOiGbuyjHU0QnuTNmr9EVO3smpUcEDqpcRAFNayV
+          VBq270GrQU9HybXBL8po2Chp9tcZN32zVLDJoGUtGs4PAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,23 +49,42 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | split -b 285 - chunk-
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
-          import hashlib,zlib,sys
-          expected={'selection3.py': '073df78162223794879612eb8a5e5f746ae548b994484636d7aed2e550729d37', 'gate.py': '25e8351a4f004cbd8c6da75f323528552112b33c68f760f601f48b3f2324ed29', 'read3.py': '3f3fdeb5d169224faa7e0973de46502d396be2b7b61f95b9de3eaf62a8f11e52', 'dispatch.py': '0157412c0acf10c5589f18e64a282b277f3ddc0fa25ab117d415ce1127ac36fb'}
-          code={}
-          for n,h in expected.items():
-              p=Path('/opt/bh26-collector')/n
-              assert not p.is_symlink() and not p.stat().st_uid
-              b=p.read_bytes()
-              assert hashlib.sha256(b).hexdigest()==h
-              code[n]=b.decode()
-          sys.stdout.buffer.write(zlib.compress(json.dumps(code).encode(),9))
+          base=Path('/var/lib/bh26-collector')
+          permit=Path('/run/bh26-collector/permit')
+          unit="bh26-collector.service"
+          def active(u):
+              return int(subprocess.run(['systemctl','is-active','--quiet',u],capture_output=True).returncode==0)
+          def summary():
+              return [active(u) for u in [unit,'zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service']]
+          def query():
+              p=base/'runs.sqlite'
+              if not p.exists():return None
+              db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+              row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
+              db.close()
+              return None if not row else json.loads(row[0] or '{}')
+          def main():
+              os.umask(0o077)
+              if os.getuid()!=0:return [79]
+              import hashlib
+              for name,digest in [('read3.py','3f3fdeb5d169224faa7e0973de46502d396be2b7b61f95b9de3eaf62a8f11e52'),('gate.py','25e8351a4f004cbd8c6da75f323528552112b33c68f760f601f48b3f2324ed29'),('selection3.py','073df78162223794879612eb8a5e5f746ae548b994484636d7aed2e550729d37')]:
+                  p=Path('/opt/bh26-collector')/name
+                  if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
+              dp=Path('/opt/bh26-collector/dispatch.py')
+              if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='0157412c0acf10c5589f18e64a282b277f3ddc0fa25ab117d415ce1127ac36fb':return [95]
+              if active('bh26-intake.service'):return [88]
+              output=[]
+              for k in 'nl':
+                  p=Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite'
+                  db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                  limit=slot-86400
+                  def rows(sql):return db.execute(sql,(limit,)).fetchall()
+                  output.append([rows("select count(*),sum(ws),sum(tcp),sum(ws_error),sum(bad),sum(down) from bridge_state where slot>=?"),rows("select b.reason,b.code,w.kind,count(*),round(avg(w.elapsed_ds)) from work_breaks w left join bridge_state b using(slot,attempt) where w.slot>=? group by 1,2,3 order by 4 desc limit 3"), rows("select stage,count(*) from work_breaks where slot>=? group by 1 order by 2 desc limit 3")])
+              return output
+          print(json.dumps(main(),separators=(',',':')))
           PYTHON
-          for f in chunk-*; do
-            openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$f" | base64 -w0
-            echo
-            rm "$f"
-          done
+          echo
