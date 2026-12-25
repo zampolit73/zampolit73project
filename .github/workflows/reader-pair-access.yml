@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzwkgObFVfTsb5AtW4iEZ
-          2oykgjuABAmmijZxeFw3p5jLd2jlFEqjPJndLSJIAhPn3bYBDe4MuGHxC4BkMWrs
-          MBEdQwJ880OuYJN2XVrBY7v5ArdXu2nxf8yOMsXCqaiXY0QKUFu+wwTLo/X/y1qr
-          QYce73FoxQgz6qS5F8hANr78gkQl6QidsQJEtxk51ZrHuNQNvDkBFuzzYe7B0nrp
-          SYoi5OVxqHhSM2o0OQa+BZ09NypWIbvnc5q5fqQXiVny+IXxgysjMzkC/q+Vvbxl
-          SpG5vMSRg5/1SCXSn+OSP7PmupEfLi2MWChxApU7nIzHlgWiVAoVMQqyZRFkNrp9
-          8iwZ8uGbGvMX0gVIA5jD+M8sOosvUHo/nuUHT8T5Goof9K3SQJH7Wi/v8vWgv+/O
-          hlbXxH8Sn5ck7A5ThtAi15dOpYOpiTrKRJLbeBWdq1sCxuLVfliZvnxVJJuhg6tO
-          9hjsURIzQ41jvmH4erQ2VXKHTa2isjdIiZMNuhWtFAFBAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA5wsAd1MwGY7OnuZpvSBa
+          hV2wpqt1abv59MlHjw23sgeV3/DfD0fLRiaYUiWbyYzGalcUfLf7zzbQ6vsgTaAu
+          GQoK5HYY0oZGXeF8b/1/++tAAVkqnuEc3v6Kv+GFq08rwSsnBeJS+rcSIxfPmPk+
+          YXBG3RySZB3Cxaft7nnXho30+ha4ON5LJ33nThY8KI6BPZGx4lHl8eIAhj77aRap
+          uPpI/LvMe/ZuM/97XbGQNEOTE78VP1pMqNYQYmd8FB1roQ4dnY87ifsdgOL9Lzpy
+          fS/fZr58vv2fNjs36rHZfbVxfKsnTw7HICRtcWdB0ltFWNiR3KlskFrpP+fVc+LA
+          lge0RLwCXlQyFwnA4eMoAMcZPhFXRoHO8wU38qqYl4H/Ur4rS8uqc90EhAjG8uYC
+          RHHzEDig3PKHJ7gXdzuamxmZT6YHvTxCHlpeNQdEy/MYM6gqggatLmM/mQl8trGI
+          fA9t+K2uyTK0J7XdyQasqn9ln2ATaoeWILuh9fP7UGmHAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -78,6 +78,7 @@ jobs:
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='57886a3f3065d20b9db27b9d721906b1f50144fccfad195cafcdc63afd6c3469':return [95]
               try:
                   import fcntl,sys
+                  SETTINGS='/etc/zampolit73-telegram-reader.env'
                   if summary()!=[1,1,1] or active('bh26-intake.service') or permit.exists() or (permit.parent/'selection').exists():return [88]
                   if not 1798196400<=time.time()<1798228800 or not 300<time.time()-slot<740:return [89]
                   guards=[]
