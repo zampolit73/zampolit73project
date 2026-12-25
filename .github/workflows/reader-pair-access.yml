@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAsAZziXXozCUaYUOnfhpF
-          WXV8KXkO7iR6NtvJmisCem7ob24PKTjIH/a1epLpy9H0rsbP/GDGxmgw1rBnKHxD
-          dv9rFtBw8RhsBlZNu1oghv2k38fDrUrBwR/+iqpsRBEEzbDczpOOKT89IF+nlYiT
-          5lrHi8nashVI4UhXVMjhyGiXZZfTWXDuGa0xFX0B03sead0YETYED97LjFVkbgUb
-          aVrP+0AKpnzSe3BC4Cx3/iMt2mT3q+tplKiMZY84bEmr5oreQn4KM5cHx1GaLZG4
-          LpT69YIPUj+8Fggwzw8MHpwn4JA74zrsAiU1aU6JKXw+AStQygff/MZ05UjehTOE
-          Z48dgN/ANQsTea7UE100QHvi1+Af4atezxF1d8oQYsoBjk9aG3x4IXwkvvxw/eKw
-          ymH4Vz6OGvYl2DnaCI3SUcZ82qDtpM43cPWNzhccpDSlpDQgbS38HAOH6APODaAX
-          FYyNPCnRVhCi0iEZNqOwbqsFpEFXMY8s3afBn0rnF69nAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvKBlGzHIQycDbpyZgHGq
+          cGs3g1CVu9R41wZ/m2GWwYa/DO+4xNzJcdCf/ATkimnuX8+qZo7m6M1hv/LU2C+b
+          r8zJNZ9jKQKzor01s4IMqRKyywikVf3j+i5MC4CEYxspnSaUnfK0k21kAnvgxvul
+          GqwKi6ZSrcnaWBA4JnBIMMUyORKGlnO0uVRV6lotetDMQpJriM0ebiF+bDyAyBPz
+          t4rUiLah0kVO+NtwBYb7jBf8PORpGMcjIhE8aOtwXTEhXkDJZa+/FUvaAybSpWOd
+          l3s3yhy3G8O8uAcftSC0kjyFBlNYO+//lwbXCt9ovS36uVLytdBuFQR0naEsG6Gh
+          YKUxixVzJl1XtenRzBHzMplGDiFpy5I/ilpRFuRVz6D/I8WAYIVWHK/4u6OIvZxO
+          XB41QSUaRRVAqHciOsQgQHlCIiQRdG8374Hil8tckQnPubWchfZBRtuQfmn4x5A0
+          Ysg3j50ehP8jKme7iyAOG8iuSy2aEeT0FZuT96bA9ru5AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -120,7 +120,7 @@ jobs:
                       a=json.loads(r.stdout)
                       assert len(a)==13 and all(type(v)==int and 0<=v<=500000 for v in a)
                       return a
-                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:return list(ex.map(worker,"nl"))
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:return list(ex.map(worker,"l"))
                   
               except Exception as e:
                   import traceback
