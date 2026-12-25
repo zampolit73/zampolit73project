@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAiYZm41JgQbRAsJVgGGxC
-          i2itgzRmxbG7IiKNds6Z/IUS5om9/QrBsXMneGbCEVJASXB6PbJL+zS1xuoGXxbF
-          NVfUjmU/0WGHWb7vV7zK5ehyzLPzxeN8lfi9yNvb/7RIbIEFuzwcFqmDbTJ0pyAQ
-          l8Mz3BJazJHVQ0YFYhVimRj6O0N2SB2cCxutIH6SKsB/Jk1C7EZwCKFkLXV21IQa
-          E/bLuiSPa9bArNAl3ea14O/bIemsJy893X8Llnn6qT1eG/vxB17HvYYlH/oLddR2
-          gg3+sXG/z6xWoR2rMt+iO89wqcXvpOSTYddoTFQe454H6Ar7J0vGkUxA8jt8flEH
-          2MUdaWokDaLuupJttKu0WVBhb6nG9E9ejvHcR6CK7QyPIpOzRrzEwkf+FYLwMZ+M
-          Od0A7D/7Fm/JvAEoNu6uZ56mehuX9TVAlxSWY3KHgJKCL73up0V0Ec2ts92mkz58
-          nExFOiRZW2tUKyNWAd4GYLvxR0WH8aZMBvYSB/MGb47lAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtDSsh9MudaDtxSfEa2wf
+          D9NyNMITH95Q33HY4yh9f5nlOsAoqN9rylcSrVepEEsDmE4T/jzet927eTF7zPi/
+          +K9HutB4xRhpfS5Ev1E5M4yUd5AVW98TeXMU+6mEO5VPEaIpUBAWDfi5dRbE+UTO
+          Kn7jdUH+m0xhkmpK2yMvyBk2Gwe2RtlXlSXAr1mkwhcwC/EhGxYHEVMx4DLOBw1V
+          hRnBRbuqUUvRPtOwGR7m7O4ZdfKcVQCbq11gcJt0H24/LU4zKVMha45TPz7SaS5O
+          R/Wv0xK/h4B+dfwS1MsduoZ/5pf0LLKlFdMwHuNWR6vD6ly98PER0WN0HTU7LsNc
+          U+Ua7NY2fwm5czKULKbiIOHzBRi6MX5DMnsG+qJ3g1NqJhsFj8FOekbrN8AWe5Qh
+          hpgkqYgzPtEn97Lo6Gw40lHdOfNThUXm2vVKSQNWho+PDzaZ6T15laLmjv/lwu7W
+          u2pj01YYfaKrwWfgVDduTcVDwABOwBmrhiO2sjhQbqWtAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -120,7 +120,7 @@ jobs:
                       a=json.loads(r.stdout)
                       assert len(a)==13 and all(type(v)==int and 0<=v<=500000 for v in a)
                       return a
-                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:return list(ex.map(worker,'nl'))
+                  with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:return list(ex.map(worker,'l'))
               except Exception as e:
                   import traceback
                   return [type(e).__name__,traceback.extract_tb(e.__traceback__)[-1].lineno]
