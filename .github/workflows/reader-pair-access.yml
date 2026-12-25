@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA6rhXxPMs2w+1K1ZAejeO
-          7/4YfQWxDdaJoHGIXiOGPBDgd2zCgAfgjSSgLZF7xcN7oM4fLrO/myGlKcwFUqh9
-          iRz3oBCOwT5u4C/avH2F1ERlVqJCLyPJorK7SgAX1H3NlgOs0cBBA3oxI/kcVzcs
-          7Vx+kCNhEVg5RTEWSgWZIwHYgISNswquQGbxiuk72mYSmHpG1Cpp8MJsK1mHsQDK
-          kHajGJqBt9t53t+za2m1fKyVPI/2ryIB8UVPUVhGLdQtkVTj+RcSVo8ULPmEY1n+
-          jBuAPE/ewFTHBY7U+IlLpklFpr4tlIXQWZqy23pgNspyMyXD4PGOjYPl6OH2OR69
-          8NFvfbMwV30W1GfW6OgN/Rdl/2lN7y4aDSNZvtkEp06QZNWmRVk2uxYDO/WFbBmX
-          qUj98KjYLWyVMk7ExLNmlILEOLyTEOXYjPnJBHRq80CkMkTL88E/E29/wPWiNy/5
-          jus6GAt31eFnUmPfa7vV/tYiWYWGAShXucth8x9manG9AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA8Te4BH/yKvUZWbV+5L19
+          w97Uv3ODQwVKAg6jNa9aOs/JHa8oEqiqs9TXGotlv//vs5tv0M5mXRX6EsrcRvFB
+          GgR7Z6EP3ZK0a662uRwioMhX9NrgcQIV/JzVw2g029A+UqN3Yc6fRTwl3u33eJow
+          gRFs/HG63VihyM03LdRIjUeLZIz3hg1rCVt8L3ISbV2MfiAgiXeoGEXwaI+rYj1O
+          rCq6lFV6k1Ph//Nfx87vrHWCx2xISKeWax121g1BAiJShR+GBqYeg3DHBfSw5tff
+          Q+EZ8XthZ1Fr025ssvPKIUywGhRqA4oMr9tA6fX90QkIvI39TQNtEEt+YYrxftHp
+          uHE/D0I1rPl/XhffzuOgvfjTDuoQ256pDAAXO3xtlIR70twrzwjLndovTbRJFvXb
+          BHNK363/YMw5GBioMfE9XIXMGadH9451DYVXCYaYoDO8ifxLdUNOzk2vCHvay+9Y
+          IQF/OO2arn8G78H8QhFegsXXpEheIhURPo0Hol7jKpoLAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -76,13 +76,9 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='57886a3f3065d20b9db27b9d721906b1f50144fccfad195cafcdc63afd6c3469':return [95]
-              out=[]
-              for k in 'nl':
-                  p=Path('/var/lib/private/bh26-reader-'+k)/'audit-251226-1500.sqlite'
-                  d=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  out.append(d.execute('select t.done,t.tries,coalesce(c.reported,-1),count(i.tid),count(o.tid),(p.ref is not null) from todo t left join cursor c using(ref) left join idx i using(ref) left join observed o using(ref,tid) left join prior p using(ref) where t.t=-1 and not t.done group by t.ref').fetchall())
-                  out.append(d.execute('select sum(t=0 and done=0 and off>0),sum(t>0 and done=0),sum(t>0 and done=0 and off>0),max(tries) from todo').fetchone())
-              return out
+              p=Path('/var/lib/private/bh26-reader-l/audit-251226-1500.sqlite')
+              d=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+              return [d.execute('select success,kind,count(*) from measures where t=-1 group by success,kind').fetchall(),d.execute('select success,kind from measures where t=-1 order by rowid desc limit 15').fetchall(),d.execute('select count(*),sum(i.stamp<c.dd),sum(i.tid=1),sum(i.stamp=0),sum(i.stamp>=1798142400) from cursor c join idx i using(ref)').fetchone()]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
