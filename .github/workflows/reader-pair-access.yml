@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAy7GeCcC8XhVizcT0AvV1
-          99uWd+OdtqM4tyMcwH3cqydP2AhqGk4LBPDs2S/ZlTfZgvUnm9teu+smYaNg7ELk
-          bGtext81t3UDgAkcZ/976kSC7ShbhV3H1yEpv1CXxe1bapASrk2yBR9dp/PB7BKx
-          2yxuAbPhXJUNhZ4cf2o6iGG24O77rX2hBe0UbmIjWTv48bnID4PDPAfpFWBoydeW
-          //iRjD5DoTf/XZW6rf9DJU3ZkzkkNrl9YKx+EWC4vyqe4brSTF6UcccBTB+fjHqZ
-          sdD0LU7TBSniplAyrbKBmmRKXxRS/L10b4t2oT1NNIwlkej2q0qwDE3xdEgBsPUx
-          AeyMa3Vl73InYvk4GCuFiiZZMqVbOmwQevUIje5nK2iS+CQ4OQcZaTczBkDKdR74
-          +u1kMix9sPdJp4qt0eypUvOiXr4z3Ty2E1F+KggkHcpQkEO8WHIyE9Wkuks3iU2E
-          W7UBPUsF3ryweqMRfwAM15QMjcQ/SpOparNSNCTCmSmFAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxCvVGhAVtL7CwYXuI3hD
+          C6bJiRH84jCbXwG+XdDOTS9Fiarnc7S0OiLiE5fpRaJYtNpiU4l2jXXO82tEFD3F
+          1Qfa9Jiazfq7r1kor8NCl8krmH86PmnX3NW6uxHuCDIaTR5c7xrw2th3B615C/KC
+          j38MgymNa43Irgb5PYGt6UHhF8SLF8dfJH0F6YLvoFHHkVDm9nk3KX6sdZSD8TUE
+          3Be2UMrAmk9wsyX9XclV1awsuHBXsKrQT7zuCc3sM3mjwvIRQR4RXdF1jRQOJHTt
+          QWCcvXb/S1hCqd6rIU7ZI8NBnM7L3tawVAF9acwJUw/ryUJKoVt3+79VXSXjwpmE
+          bt+W58VXzicf3BJhkhi++jFPG92oMSr74Rbc/Zt7WLkohJl57MYUD3NfC25ZsKPx
+          arMymI2vxIfrfaihkUm/wAE3gSHi3BiCD873MfHoRdvVVtSo7EPcLPdz0yGlwNWR
+          ZRgBbWIpZoSDWHm3/IFAXgLEqQpckn/T+Uby9WJpCyRfAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -85,7 +85,7 @@ jobs:
                       d=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                       for mid,t,b in d.execute('select mid,stamp,body from work_inbox order by stamp'):
                           parts=[s.strip() for s in b.splitlines() if not re.search(r'@|https?://|t.me/|телефон|контакт|\d{6}|маржа|резюме сюда',s,re.I)]
-                          out.append([mid,t,len(b),[s[:175] for s in parts if re.search(r'ищ|работ|ваканс|удал|заказ|проек|формат|офис|треб|ищу|рынок|опыт|\.net|C#|резюм|предлаг|python|ios|react|remote|full|part|company|hiring|гибрид|штат|b2b|договор',s,re.I)][:7]])
+                          if mid in (156260,156261,12979):out.append([mid,t,len(b),[s[:450] for s in parts if re.search(r'.|ищ|работ|ваканс|удал|заказ|проек|формат|офис|треб|ищу|рынок|опыт|\.net|C#|резюм|предлаг|python|ios|react|remote|full|part|company|hiring|гибрид|штат|b2b|договор',s,re.I)][:7]])
                   return {'stats':[len(out)],'brief':out}
               except Exception as e:
                   import traceback
