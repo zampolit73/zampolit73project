@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAw6kyxO2LIrc7WJi8JpUW
-          MZ/K+ZDc3uFtnXs2Si/rD5Tr323h3VhJenHf5TbahzOtKY5LUp2MvBV0NR+e9yJf
-          3X6M0dlVDjDJUyq5OOWsd5OWaXgDQYuyMl+b+7T06W8yfDQtaagOQoBe+z2rCoRK
-          dfMnoFm/4hwZfjyS4N2lAwGAKshzu27GW8fioWg07Pcdgg28mnI+KosER7xiqcHb
-          kF0QQwi6ufPGbVmoFqBJkwFKOf4d4rpnJR3L7XeZnVvDcMo1HXpQYlSxuhhzNjDM
-          wUzH494kfxpU+AvJJ4FYN70qbTeA4LdHxfXip1jDT2Ud/e7Q9QVRLrd7+cbxftSb
-          HgboV4BqkWrYDsusH8YM63DW3BTvBBWN8VQFjF0ZQvOkEpPja/F2MMkFFUwlJZIB
-          5CGfLvCmuxLBUE7h+G/thNbQ4kowmWjERtHQhH1GfevlqGlvn5OymbhvS9rKschh
-          Pb5EEx4QomQ0fbD/rPKUvhxUHk7ZlnWmeUNiW7RGgCtzAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAmMF2+5pO6cb4QPPcF1xD
+          QOeGD8DchqmhPeIKLoR65qo57XSsaYRm8PuPE/oZ7JlHmb2BAxklywGrdLfcLX8X
+          cTYxPAyZeP9CGl8Y/h66bvctwtEKOHEM5VN0vrAQ0pOMRmkQjgU/RTls2GEDmkzn
+          NaRNK007Ssr3tBb9WKIPOabSBnfc3W2Bipa2ztSrirvO3BVvpkCNaaASet/q6S2h
+          gNF+9yR2KzpqpOO5l0dKRfZotQCb8X7aYyXwHyh+k6n2/okRbZ1gKgZuJUV/Ac/C
+          BjL3FzhdiIzr4Bf3IehgCnGBcmfXeUfiiBYg9cCfRtOn47UcKFNG0YlLQAfujEIJ
+          uubIuOHiK4pwpuKuKMAB4t2fka8KH1zRd7p8CIok2mb7p3EeJKNGItFTmDDAPN8E
+          QZQ5KjfsRmVjs8gRDy/r0NzE7DASluwssEQyiYDNyao2jotif1IOGcGjKAmux7Ym
+          l35jvCYeMmxOrw9acmMPaaFQ/ZUxv2vjWP4qsTFGNIzBAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,66 +77,15 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='f6459ad18253f2fabf6eb0f9fda8c2525dea9a68688862198545528d49d07b81':return [95]
               try:
-                  import fcntl,sys
-                  SETTINGS='/etc/zampolit73-telegram-reader.env'
-                  if summary()!=[1,1,1] or active('bh26-intake.service') or permit.exists() or (permit.parent/'selection').exists():return [88]
-                  if not 1798228800<=time.time()<1798315200 or not (300<time.time()-slot<855 or time.time()-slot<55):return [89]
-                  guards=[]
-                  for name in ['dispatch.lock','lock']:
-                      guards.append(open(base/name,'a'))
-                      fcntl.flock(guards[-1],fcntl.LOCK_EX|fcntl.LOCK_NB)
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  if db.execute('select resume from config where k=1').fetchone()[0]>time.time():return [91]
-                  if any(active('bh26-reader-'+k+'.service') for k in 'nl'):return [93]
-                  import hmac,re
-                  mode="verify"
-                  if not (mode in ['dry','verify','send','receipt']):return [85]
-                  if mode!='dry' and time.time()-slot> (608 if mode=='send' else 796):return [84]
-                  folder=Path('/opt/bh26-collector')
-                  g=(folder/'gate.py').read_text()
-                  def check(ok):
-                      if not ok:raise ValueError()
-                  ns=dict(sys=sys,time=time,json=json,sqlite3=sqlite3,os=os,stat=stat,hashlib=hashlib,hmac=hmac,re=re,subprocess=subprocess,Path=Path,base=base,check=check,ts=slot)
-                  exec(g[g.index('SETTINGS='):g.index("if sys.argv[1:]==['ready']")]+g[g.index('def coverage('):g.index('\naudiences,secure={},[]')],ns)
-                  exec(g[g.index('def shared_jobs('):g.index('\naudiences,secure={},[]')].replace('1798202880','1798228800').replace('251226-1648','251226-full').replace('    return output,stats',"    if preview is not None:\n        preview['titles']=[[jobname(a),a.link,sorted(skills3(a.text))[:20],deadline(a),a.when] for a in cases]\n        preview['evening']=[[a.link,jobname(a),int(supply(a.x)),len(a.x),sorted(skills3(a.text))[:14]] for a in inputs if a.when>=1798209000]\n        preview['stack']=[]\n        for p in secure:\n            useful=[(lo,hi,sorted(set(keys)&{'React','Node.js','TypeScript','JavaScript','Java','Docker','CSS'})) for lo,hi,keys,domains in index3.get(writeflag(p[0]),[]) if month-hi<=18]\n            found=set().union(*(set(z[2]) for z in useful))\n            if {'React','Node.js'}<=found or len(found&{'React','Node.js','TypeScript','JavaScript'})>=3:\n                preview['stack'].append([p[1],p[5],sorted(found),max([int({'React','Node.js'}<=set(z[2])) for z in useful]+[0])])\n    return output,stats"),ns)
-                  sn={'__name__':'roster'}
-                  exec((folder/'selection3.py').read_text().split('import sys\nstamp=int(sys.argv[1])')[0],sn)
-                  rows=sn['check']()
-                  aud,secure=sn['private']
-                  assert secure and rows and set(aud)==set('nl')
-                  db.execute('PRAGMA trusted_schema=OFF')
-                  salt=db.execute('SELECT salt FROM config WHERE k=1').fetchone()[0]
-                  ns['key']=salt.hex().encode()+b'\n'
-                  profiles=[[hmac.new(salt,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
-                  preview={}
-                  jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True,preview)
-                  if mode=='verify':
-                      assert 300<time.time()-slot<800 or 0<=time.time()-slot<55
-                      for r in 'nl':
-                          work=jobs[r]
-                          if work['cards']:raise ValueError()
-                          if not work['verify']:continue
-                          work.update(role=r,replay=True)
-                          ns['payload']=json.dumps([slot,profiles,[],None,[],work,[]]).encode()+b'\n'
-                          a,tags=ns['once'](r)
-                          if a[13]==1:break
-                      jobs,stats=ns['shared_jobs'](db,slot,aud,secure,True,preview)
-                  for rec in preview['records']:
-                      rec.pop('case')
-                      rec.pop('change')
-                      for q in rec.get('candidates',[]):
-                          q['doc']=next(i for i,p in enumerate(secure) if hashlib.sha256(p[0].encode()).hexdigest()==q['doc'])
-                  preview['verify']=[len(jobs[r]['verify']) for r in 'nl']
-                  preview['order']=[hashlib.sha256(p[0].encode()).hexdigest()[:16] for p in secure]
-                  preview.pop('order',None)
-                  for d in preview['diagnostics']:
-                      for q in d[-1]:
-                          q['doc']=next(p[1] for p in secure if hashlib.sha256(p[0].encode()).hexdigest()==q['doc'])
-                  preview['gate']=db.execute('select * from delivery_gate order by slot desc limit 1').fetchone()
-                  preview['pause']=db.execute('select reason from bh3_api_gate').fetchone()
-                  preview['cache']=[len(json.loads((base/'bh3-public-v1').read_bytes())['items'])] if (base/'bh3-public-v1').exists() else []
-                  return preview
-                  
+                  import re
+                  out=[]
+                  for k in 'nl':
+                      p=Path('/var/lib/private/bh26-reader-'+k)/'audit-251226-full.sqlite'
+                      d=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                      for mid,t,b in d.execute("select mid,stamp,body from work_inbox where mid in (14130,14112,14120,14121)"):
+                          parts=[s.strip() for s in b.splitlines() if not re.search(r'@|https?://|t.me/|телефон|контакт|\d{6}|маржа|резюме сюда',s,re.I)]
+                          out.append([mid,t,[s[:180] for s in parts if s][:16 if mid==14130 else 6]])
+                  return {'stats':[len(out)],'brief':out}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
