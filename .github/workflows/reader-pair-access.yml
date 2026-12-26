@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxCvVGhAVtL7CwYXuI3hD
-          C6bJiRH84jCbXwG+XdDOTS9Fiarnc7S0OiLiE5fpRaJYtNpiU4l2jXXO82tEFD3F
-          1Qfa9Jiazfq7r1kor8NCl8krmH86PmnX3NW6uxHuCDIaTR5c7xrw2th3B615C/KC
-          j38MgymNa43Irgb5PYGt6UHhF8SLF8dfJH0F6YLvoFHHkVDm9nk3KX6sdZSD8TUE
-          3Be2UMrAmk9wsyX9XclV1awsuHBXsKrQT7zuCc3sM3mjwvIRQR4RXdF1jRQOJHTt
-          QWCcvXb/S1hCqd6rIU7ZI8NBnM7L3tawVAF9acwJUw/ryUJKoVt3+79VXSXjwpmE
-          bt+W58VXzicf3BJhkhi++jFPG92oMSr74Rbc/Zt7WLkohJl57MYUD3NfC25ZsKPx
-          arMymI2vxIfrfaihkUm/wAE3gSHi3BiCD873MfHoRdvVVtSo7EPcLPdz0yGlwNWR
-          ZRgBbWIpZoSDWHm3/IFAXgLEqQpckn/T+Uby9WJpCyRfAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnT+3bUH3mYZ8W0LrjHbG
+          SPdgdP7PW7uUm5760mZNtKx9yeqHyblMpLGOZrQraRsCmgNuXP+BO8yt8FhsUB3o
+          u2rD19CSVcM6UNt8S+culjhkrPs1OHZM0sQQjLMSDfxm/BuYAhWwL9YW0cTNe2kW
+          gADb9ywVUjj/tNHXML+rxWPS+uk0nt9VifpQbFfdUbNu1atXchraPfdpnCC/QGMc
+          c10eg1prcDVXj8zmWVm8ZBH3gB9Eq4gxIXC064QAn48hqCC9nxAsYVrsqCxrBYDq
+          sQ/+oIN+HCC7RkxJ2wr3Z15+owYg2B1m9TzbW5PNJpkVkjEf2BEDvaflfs8SLfSc
+          AUj0EdhRsE5gK9UyO+2cUtnpfQVkIs++ZsfJv2FpmHZvNPuh2R8rQ8I9bydFvq6H
+          GUAXvXH419dNPCUMFrRC22+ZVfEDjX+YYEg8EoKXo8OAr4ch5VZit8d3UoUWoveO
+          Ozr0y62yIXyLbxjDsdeVVjXWb8OsWNIWXmqBzHzh8lpTAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,7 +49,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | python3 -c 'import sys,zlib,base64,subprocess; data=zlib.compress(sys.stdin.buffer.read(),9); assert len(data)<30000; [print(base64.b64encode(subprocess.run("openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256".split(),input=data[i:i+300],capture_output=True,check=True).stdout).decode()) for i in range(0,len(data),300)]'
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -77,16 +77,26 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='f6459ad18253f2fabf6eb0f9fda8c2525dea9a68688862198545528d49d07b81':return [95]
               try:
-                  import re
-                  out=[]
-                  for k in 'nl':
-                      p=Path('/var/lib/private/bh26-reader-'+k)/'audit-261226-1433.sqlite'
-                      assert not p.is_symlink() and p.is_file()
-                      d=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                      for mid,t,b in d.execute('select mid,stamp,body from work_inbox order by stamp'):
-                          parts=[s.strip() for s in b.splitlines() if not re.search(r'@|https?://|t.me/|телефон|контакт|\d{6}|маржа|резюме сюда',s,re.I)]
-                          if mid in (156260,156261,12979):out.append([mid,t,len(b),[s[:450] for s in parts if re.search(r'.|ищ|работ|ваканс|удал|заказ|проек|формат|офис|треб|ищу|рынок|опыт|\.net|C#|резюм|предлаг|python|ios|react|remote|full|part|company|hiring|гибрид|штат|b2b|договор',s,re.I)][:7]])
-                  return {'stats':[len(out)],'brief':out}
+                  import fcntl
+                  if not base.is_dir():return [88]
+                  guards=[]
+                  for n in []:
+                      guards.append(open(base/n,'a'))
+                      fcntl.flock(guards[-1],fcntl.LOCK_EX|fcntl.LOCK_NB)
+                  files=[]
+                  for r in 'nl':
+                      root=Path('/var/lib/private/bh26-reader-'+r)
+                      p=root/'audit-261226-1433.sqlite'
+                      assert not p.is_symlink() and p.is_file() and p.stat().st_nlink==1 and p.stat().st_mode&0o077==0
+                      db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
+                      db.execute('pragma trusted_schema=off')
+                      assert not db.execute('select 1 from todo where not done').fetchone()
+                      assert p.name=='audit-261226-1433.sqlite'
+                      db.close()
+                      assert not any(Path(str(p)+e).exists() for e in ['-wal','-shm','-journal'])
+                      files.append(p)
+                  for p in files:p.unlink()
+                  return [sum(not p.exists() for p in files),summary()]
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
