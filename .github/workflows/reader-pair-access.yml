@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyqWruGPGxg25NdAfpH3j
-          aMdW38+4Cm5DdajYAxVza+fGZyXAIfJXJn/EeXJItnP7HMLtMJPEkHfR5TJYM0PG
-          0Yihsk7JkXdFgTAfj9A5Fp4HanGd2MVI2BVy58wyK9ILFFWNBXyD73I2cbC05266
-          eTq38HBU7m3bG5ELtrRsYW/7w7FgqLW/TN4SfIY92jRezMaWy4m8UPLKAHZhxfPq
-          yIYAvrxrvH9rqePWd/yiGPE2fiOmhtoxwURP/K5UegenWs2sRfUNOQP0okPV27UP
-          1wBiD+2KPlhQvjB+6RJFQ0KGZnyDPgMzZ62XZcWvooKun6akm66Ic4oC04TX1oQb
-          TucyQ9XZwflgBC2rxI0iOzctGJrwL2uP51TictVluNoKxaMDSBhWzMwVHAqC61Xe
-          nIhTmPdONaRkyb87VZkWaVYbdVvTJkGHtZog+xwYXUQsygaZlgpeemT1BjE53uBQ
-          x35MS3U4G0VQ6qUwz5cfemuCtZd5siHU6xjhUC3ROsWdAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqRZoIwjwXNzi9b29B475
+          /0gbpMc2GOsuQ5/EQYErG00FXX072gPoZ/NCDPVGPsDOMvr2cq+idsR3fRkci6+f
+          JUm/xIkpgyZHSTj0GbUEo2IKup4rG3tomn8LHUKvu/RaOBl9Mnk+xLKqeTQXR3Dg
+          sxZ1w/wRTCPqpyG7XB/8k7DceM0/Q3ONqt3qFzTfCEDgkZsY7kMeStQmBan0DKCi
+          Bp1lYenDp5tkI6njCpDOtbDyMNC3XrGUJtVsssz0esyrtxfwNSO2uF4r3/XUT9Lf
+          RbXw+uwZNpTyNGFEVNKhM5VF2PUegssJ36/Gj5jhDQBOK20Z3kI4At2XU6EvBF2X
+          TEoL35nKFIjIYZvVM+fn9qVrraRPaVLCdQeF0TXrhayHmYgFVIlI2kXGFxVAawIU
+          wvIzfLefVHaE5F7fF+cP60cnTLrYwVkC5RiOFA4nYhFYA+52/rLiAjoA8rsQKLy5
+          DkHkTKpSS5JrDeB6EtLyXmOY01s8z/wbtSAfrQSze/tLAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -108,7 +108,7 @@ jobs:
                   key=db.execute("select salt from config where k=1").fetchone()[0]
                   profiles=[[hmac.new(key,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
                   # Run only the deployed group queue, without advancing intake cursors.
-                  runner="""from pathlib import Path
+                  runner=__import__('textwrap').dedent("""from pathlib import Path
                   import hashlib,sys
                   p=Path('/opt/bh26-collector/read3.py')
                   s=p.read_text()
@@ -117,10 +117,9 @@ jobs:
                   s=s[:s.index('network_ms=int(1000*(time.monotonic()-started))')]+'print(json.dumps([status,[]]))'
                   __file__=str(p)
                   exec(compile(s,__file__,'exec'))
-                  """
+                  """)
                   env.update(base=base,ts=slot,key=key.hex().encode()+b'\n',runner="exec(__import__('base64').b64decode('"+__import__('base64').b64encode(runner.encode()).decode()+"'))")
-                  exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot").replace("stderr=subprocess.DEVNULL","stderr=subprocess.PIPE").replace('if out.returncode:return',"""if out.returncode:raise ValueError([out.returncode,re.findall(rb'[a-zA-Z]+Error|line [0-9]+|Failed to [a-z]+',out.stderr)[-5:]])
-                      if out.returncode:return"""),env)
+                  exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot").replace("stderr=subprocess.DEVNULL","stderr=subprocess.PIPE").replace('if out.returncode:return',"""if out.returncode:raise ValueError([out.returncode,re.findall(rb'[a-zA-Z]+Error|line [0-9]+|Failed to [a-z]+',out.stderr)[-5:]])\n    if out.returncode:return"""),env)
                   z=[summary3()['stats']]
                   for r in 'ln':
                    w=out[r]
