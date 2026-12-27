@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuGfunDLexquR2HK95vhX
-          MdmU64/4AytKFdCQ6PPk1lkav2m2M+672RXQ9iYdFoxDDsHCCxslc1BO2W91bqN4
-          vnTfCNScGZxMPdNauAeOOx4/GrJ8IINIfZntHUkHm4M1RIjirRbUrMDUQMncN+0c
-          CTG4qPOS+rJ5v5jzkuzux8JEbNmwUL8zSy76d9iqbs1sYWtXL53WfuvHLvt7aEPU
-          I0kJWrKCzWLmKt9qocZNZhtTW9S9kaUuE88uDN2rXsZ2DCKni28M17f0LpferXm9
-          pJtxNV9Jn1d9Q9wLP/9d7rhVhphZLs+tqYnpTHh+NEoMgoYJKw1mNr4Y0Ed3HKUX
-          tj+mBT1M7DyLyRK9aQ6MwH4o8FY5ccEIXPvpCWHylPJ1e9fFCMOg1/hw+BeZaY/K
-          YPBh0Tc1FAXHV/ymHMm4gojVrNuj6icVC91DomrGfvjrBR9E7x9jVDt3b8Lx6+Qq
-          iiLDHZTihGiQI+a8hRn3pxbf2nWW44/fIFgYQSXLiu31AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwW5A7UcAktGCjCe1XUrM
+          H02n/77FC/qOtdbJnqhqdmYQIsHoeiYl2PQ7UvekjiPNUxLP6KstkKYtlmlFYSGs
+          qI+rpLGtb2xLvfMgQxcRNAR2YHqLJxVgJCaVCphmX/eKMfLbYGl45O30QLg3RbB5
+          VnaIrRkUEf4juzKjl+8gzKLQNKC/BlYyDlqCYCLC3tQBH25rjmq1mdIhPFAlcKZl
+          hXsyjvAXelgikVcGsd/wokXziA2k1jM+WR+BVmo9AIEXfRTVHWcg65KSmtjMkphp
+          P4Q9kCTS7/c6iKCc/6ItKWOHNA+l2e6FSvIzCdXbqHVHGy/v+PHBfE/0PoUP/RsJ
+          RebSjjCnnkLn7uGcKcibFjlb72lnp1MVb4wlVWpzw66pl8Fw/MY1i5ShWe7SCYBG
+          1kkdum2kOR6w9dXQJAIq/ASY1zOKg68j2RYfJSPP6fZ3ClP0fYnY1hRZqHEYyWqH
+          XfF5m1IypBJHMYPSGKWUiWhTbiArPuzlXTOriXgwf+WpAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -88,11 +88,11 @@ jobs:
                    d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
                    tables={v for v, in d.execute("select name from sqlite_master where type='table'")}
                    w=d.execute('select max(stop) from bhwindows').fetchone()[0]
-                   z.append([r,env['coverage'](d,r,w-1),d.execute('select tries,coalesce(total,0),coalesce(complete,0),coalesce(phase,0),exists(select 1 from topic_conflict c where c.stop=a.stop and c.ref=a.ref) from topic_attempts a left join topics using(stop,ref) left join list_witness using(stop,ref) where a.stop=?',(w,)).fetchall(),d.execute('select * from topic_stats where stop=?',(w,)).fetchone(),d.execute('select forum,count(*),min(floor),max(floor) from work_peer group by forum').fetchall(),d.execute('select count(*),sum(ok) from cycle_v2 where slot>=?',(t-3600,)).fetchone(),d.execute('select count(*) from work_inbox where mid=14130 and stamp=1798219509').fetchone()])
+                   z.append([r,d.execute('select tries,reported,n,ordering,phase,coalesce(amount,0) from topic_attempts left join list_witness using(stop,ref) left join forum_inflight using(stop,ref) where stop=?',(w,)).fetchall(),d.execute('select count(*),min(floor),max(floor) from work_peer where ref in (select ref from work_inbox where stamp=1798219509)').fetchone(),d.execute("select max(stamp) from source_v3").fetchone() if 'source_v3' in tables else 0,d.execute('select count(*) from work_inbox where stamp>=1798219509 and (body like "%5312%" or body like "%14130%")').fetchone()])
                   return z
               except Exception as e:
                   import traceback
-                  return [type(e).__name__,str(e)[:80],[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
+                  return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
