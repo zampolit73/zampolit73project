@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGHIFlMg3UBQU17XFtTF
-          fr8IxwkNt7mfEvo86SVL4WC/EN4IJnFVH7zqxdlI5ijTQc5hMtSJQjT+yhrNjOm0
-          cJwf/AbmxLQ1HZfbcgxHkG8RahKJzfYms2t11oufQ1U5PnqsWlyBDP4ycdBI0WuM
-          lRWBq3GcP6s72ui7Os5L7CcmDrHxMm/aXxMdoej/i/UlmKLAj+sC534cTY1majMv
-          950Efx5Mq69ZhkHE0sxHmgrEygfQYOxlprlUg20kKaUFjZC00AKo/WiKN1dfCp0C
-          x2jUmQQj+wJXAQBZOeUMN9yziu3Sz1L1yUpd3YPQwujjAYKK23inBegGSEw1rvMk
-          BGd31+KQfLNBaVagAQ0QMz/yQmJ+hE5cpoE5dcQkf3x+WM7LOesooQdbEi6ZkhF9
-          4TALmTykq8xJSCUd0uTRUhUABFPZvKjgTx5Xb5Kbw1KyMXdfH4aukMevEuxnDgxH
-          OqxF96AyB3NAt2JDp228XmKtDi23GEZ+7KZYt6f1MS8hAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqdt1nvDG4DFSU7K26+uE
+          W0vKQ2FnKjE69FRe/ezGQ+UNASYdr+Zai48odI85IrAzQ4dqSNBoNHP0nk2ZUUM+
+          XYLAmA53tPVSvElHx629cm2SP81LeI3x1E4U8cvgf7J/eakgBuoyyhEArBEk/z4D
+          800c6bftXgbByrrEnCGo/8LR10uOulgV02CRAaxlVpWEqTyz7ygRN9U9SpfhKcU6
+          Xv5UPoOplXN5puLrGM9dvcTRcSWbvZnZqX0G5CVMFFW847DMNaB9iLr0PSsVXSLQ
+          PGw1yhKrEsMBUWGYRx3G425r1u2P45j4fBcpbto7rDXBw7A/sqIrspeKmela9gkg
+          /3A+JRh4HdDi0vMXLKMuYEjt7M2k88DnOrcDwe3xcUn58s7kEQpsivukj0xfbdBj
+          aLTf9j2MVoQwyH1sNpIVIwkoQsu6yCs0t7VthuiRH/EZ1p5Qg/DzAb/Qho/yMGub
+          8WLOs5gMaEOHmG6u5q5RMOjj17pXbSRiT9R5HezHfBYXAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -87,7 +87,7 @@ jobs:
                   for r in 'nl':
                    d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
                    tables={v for v, in d.execute("select name from sqlite_master where type='table'")}
-                   z.append([r,env['coverage'](d,r,t),d.execute('select * from bhwindows order by stop desc limit 4').fetchall(),d.execute('select count(*) from work_pending').fetchone(),d.execute('select count(*) from claim_v3').fetchone() if 'claim_v3' in tables else [],d.execute("select count(*) from cards_251226").fetchone() if 'cards_251226' in tables else [],d.execute('select ok,count(*),max(stamp) from source_v3 group by ok').fetchall(),d.execute('select min(floor),max(floor) from work_peer').fetchone()])
+                   z.append([r,env['coverage'](d,r,t),d.execute('select start,stop from bhwindows order by stop desc limit 4').fetchall(),d.execute('select count(*) from work_pending').fetchone(),d.execute('select count(*) from claim_v3').fetchone() if 'claim_v3' in tables else [],d.execute("select count(*) from cards_251226").fetchone() if 'cards_251226' in tables else [],d.execute('select ok,count(*),max(stamp) from source_v3 group by ok').fetchall() if 'source_v3' in tables else [],d.execute('select min(floor),max(floor) from work_peer').fetchone()])
                    for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where mid in (4771,4775,14112,14120,14121,14130,14126,14116) and stamp>=1798142400"):
                     items[str(mid)]=[dt,b[:2000]]
                    for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where stamp>=1798142400 and (body like '%Бенч хантер ·%' or body like '%Bench Hunter%' or body like '%Наташа ·%' or body like '%Лена ·%')"):
@@ -95,7 +95,7 @@ jobs:
                   return {'stats':z,'items':items}
               except Exception as e:
                   import traceback
-                  return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
+                  return [type(e).__name__,str(e)[:80],[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
