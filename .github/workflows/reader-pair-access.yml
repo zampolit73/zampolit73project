@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApCbhy6EMUhAAtSR64VYU
-          OJwPIFinB57lx4fvpWsi6wXlqsFgnarGnSq0U62iTGwluAtMaDAA+xsC8tjEHQsB
-          Bmjv2xo/gemxK7JlzXaFfYEWBucYzTUMnXCmcGwvZp2qeJJR6KArGGfLvYAc5PZi
-          Q7ugiLz/42E/IuHKcfmT+gAQgC1m2U4Zv9nEqhnH19dFqFNG2pkptVnuyzNO5Msx
-          j/ap2lYs0N7mXZWM+hM/As9pzW+AMF7Zj834Bhb94EPlt0++t1sbSKVnhI4RQ3e9
-          ++aXCED+IVqOi2SSmwT9XriDmchBnbnN0xsxxE3BUa9NBfDgACIQn/GUWdepAEwN
-          yVZNqEQ1IbYfvf2oVXEbinvHCxNaBgY1x84/Ccb+4s297vlHu8vmsrjxNWGZdoZ1
-          zRBQNb/wZtZM9WJAQwfkgW86f7zlawWMO9umOOjvTs1LetibIEID7pazSmxUEK8K
-          dF/aqh9NkoQJtdQYAiBk3PdThd0AbGzGbTA6iSpdXpW9AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoDMxn3rgCwD7uoIxyVVw
+          1dCj7zjCFOUPepSPWMOh3sapg9augCqQtVw6TEf44ndBQKrgM3+87l/BDQKeY+Mh
+          J6gGyrAq2r8OeTMS5SC2JSLL2Ir5vvl+XTb4do687+w95upVXVx82ZKnTj9RKUzO
+          Qp+UhGz4CPVuCtz5bBJFsofLOyMCKI+1KLTVd6gskClt3KvWRCFG9rbSXfy2eHGX
+          XcJXbLN1PRZJ0uY/ftjkP58KLWOpA8Ejq9zR4Y4ZHfOHiVOatU27+tmoHyBNgE/s
+          i1C5YVDUTD5+ha4VQHo20zurzT+VqKZ4ihlFPpAZdwBW4WqQMgnG24/Ot9ky1sUd
+          LcLPtvjH57sBBlT7u+0v4mLOxNHQsCQZHpxYnCKE+g+YIcyQHnMHVDv3COQ2qQcL
+          krgK2fyKfQ8F7owmbAVt9vtjlX3u+EAAMg6AQmMfuQCdmYR9i/zMubfB6wb6TvW0
+          VIMs87aH8vHAegmbKQPxUw4FRaFfNKi3UM16eO6nLLBZAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,7 +77,7 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='f6459ad18253f2fabf6eb0f9fda8c2525dea9a68688862198545528d49d07b81':return [95]
               try:
-                  return {'stats':[1],'files':{n:Path('/opt/bh26-collector',n).read_text()[:60000] for n in ["read3.py"]}}
+                  return {'stats':[1],'files':{n:Path('/opt/bh26-collector',n).read_text()[60000:] for n in ["read3.py"]}}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
