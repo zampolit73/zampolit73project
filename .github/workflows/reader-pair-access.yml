@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0shhoDlUsxI1Qg4UbFcS
-          lR14Tp3qvjgQbDvAXhkXMYGDcuM3JCzzSivY10FkH38teNNMQTTN32e2WdYGqlXd
-          RIeP0JmbZkcpIHLbJEZ763neCYgoUWXxMGaupm2S10jzhLH3LMmAbXhKZSivSQZs
-          P+/XdlRmpuoyooasllUaMv0Cbp9Bj6nhNTmEx75m5VnDctYVpPE5KBl6iCY+6Ik7
-          Vy/TLiGi1E65w00erwQvOESm3U9CdktBzg0Qud93V1+rAEC2O/aGVlW+k8PAZep7
-          1tId09c5h6AcE9inAq5ZmnPntkm9YcJ5diwT2MJOedOn3NTMVEZBhAazJuOw2S2f
-          ya0DWjVkCh3GkamNHAvbvjpAOcNfXirum6mhc2GEZQ97KMux4t6O2LUOc2Jo2dRy
-          r92XbUnU4KL4Ic+nmtumRsKBNPHdjP27SSgnSbNNj5egAuRWwwu2OVvzhYA3XxmE
-          5QdyoobWRuRCLdAwnNUL5h0w4YRZmAL2vc1CRM1QnS7ZAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAmybsFoCnTlbn94gzLDXg
+          8x6AVNKjpItGLZj69YDlbTE9Df6HEIhzfMqPPB5VUWwaOlduYauSEUAmUkppLUXH
+          k/l89y+WbAypFeoAuF7zw0nZ5wUAniK/Ei9SFf1sio4dn8jyoIRIQHmuF7WGH0q/
+          MzMk5Eea6PZk0BTcRxJ/Z5DniRxrzzY3+ytI/mx9Ft4GoIHSwC3wqbmw+gG1FPIJ
+          dLQmi5mH79H4t0WXJJj+CmnFAJai7w2uIMXIvM3RtF0pZQsVbYAdezzP06RgCC1b
+          EqCmJMFdkGiMkcfY5dbLlVtT6SJm/z6Zqv99W8LPeJJcI6dffI5TW+SBDiQpSFxj
+          JbiHRa+0fx0Hfo6d97id6dYiOD/yK0F5Czj5t6xv9u5sVkMSlZ8bEkz2lCwWGFJx
+          MZxPb3vnDttRvm61qSCy10nieM5i7osVpPGdaFkO2I4uMXWWKLrggIweO+ozgB6Z
+          xU6qz/Jy5iDhtMOdtxVDbDCb2TNQQD+rxXAzEz/mqVgvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,8 +77,65 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='0bb7f39bf914c7decab414e486104c00126f08d73838ba2b095739df551c6516':return [95]
               try:
+                  g=Path('/opt/bh26-collector/gate.py').read_text()
+                  import fcntl
+                  locks=[]
+                  for name in ['dispatch.lock','lock']:
+                   f=open(base/name,'a')
+                   fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                   locks.append(f)
+                  assert 300<time.time()-slot<615 and not permit.exists() and not active('bh26-intake.service')
+                  assert not any(active('bh26-reader-'+r+'.service') for r in 'nl')
+                  import hmac,re,fcntl
+                  db=sqlite3.connect(':memory:')
+                  src=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  src.backup(db)
+                  src.close()
+                  db.execute('PRAGMA trusted_schema=OFF')
+                  ts=db.execute("select max(slot) from runs where result is not null").fetchone()[0]+900
+                  env=dict(Path=Path,sqlite3=sqlite3,json=json,time=time,re=re,hmac=hmac,hashlib=hashlib,os=os,subprocess=subprocess,stat=stat)
+                  exec(g[g.index('def coverage'):g.index('audiences,secure={},[]')],env)
+                  sel={'__name__':'check'}
+                  exec(Path('/opt/bh26-collector/selection3.py').read_text().split('# Separate process')[0],sel)
+                  rows=sel['check']()
+                  aud,sec=sel['private']
+                  auth=env['authorize'](ts,db,True)[0]
+                  out,stats=env['shared_jobs'](db,ts,aud,sec)
+                  def summary3():
+                   return {'stats':[ts,len(sec),auth,stats['tiers'],[[r,len(out[r]['cards']),len(out[r]['verify'])] for r in 'nl']],'text':[[c[1] for c in out[r]['cards']] for r in 'nl']}
+                  
+                  assert ts==slot+900 and db.execute("select resume from config where k=1").fetchone()[0]<time.time()
+                  key=db.execute("select salt from config where k=1").fetchone()[0]
+                  profiles=[[hmac.new(key,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
+                  # Run only the deployed group queue, without advancing intake cursors.
+                  runner="""from pathlib import Path
+                  import hashlib,sys
+                  p=Path('/opt/bh26-collector/read3.py')
+                  s=p.read_text()
+                  assert hashlib.sha256(s.encode()).hexdigest()=='fc9d1131cc1e1a147669d4a2c0d73956b4cb7bbbc290975b2ce7119e0a2a32c8'
+                  s=s.replace('return await read(client,root)','return')
+                  s=s[:s.index('network_ms=int(1000*(time.monotonic()-started))')]+'print(json.dumps([status,[]]))'
+                  __file__=str(p)
+                  exec(compile(s,__file__,'exec'))
+                  """
+                  env.update(ts=slot,key=key.hex().encode()+b'\n',runner=runner)
+                  exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot"),env)
+                  z=[summary3()['stats']]
+                  for r in 'ln':
+                   w=out[r]
+                   w.update(role=r,verify=[])
+                   if r=='n':w['cards']=[]
+                   if r=='l':
+                    if len(auth)!=2 or not sec:continue
+                    assert len(w['cards'])<=1
+                    if w['cards']:assert w['cards'][0][0] in w['relay'] and w['cards'][0][1].startswith('🟡 Лена · ')
+                   if not w['cards'] and not w.get('recheck'):continue
+                   if time.time()-slot>=650:break
+                   env['payload']=json.dumps([slot,profiles,[],aud[r],auth[:1] if r=='n' else auth,w,[]]).encode()+b'\n'
+                   st,_=env['once'](r)
+                   z.append([r,st[0],st[12:17]])
                   db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  z=[int(time.time()),db.execute('select * from delivery_gate order by slot desc limit 2').fetchall(),db.execute('select max(slot) from intake_stats').fetchone(),db.execute('select slot,counts from union_stats order by slot desc limit 1').fetchone()]
+                  z+=[int(time.time()),db.execute('select * from delivery_gate order by slot desc limit 2').fetchall(),db.execute('select max(slot) from intake_stats').fetchone(),db.execute('select slot,counts from union_stats order by slot desc limit 1').fetchone()]
                   cards={}
                   for r in 'nl':
                    d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
@@ -88,7 +145,7 @@ jobs:
                   return {'stats':z,'cards':cards}
               except Exception as e:
                   import traceback
-                  return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
+                  return [type(e).__name__,str(e)[:70],[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
           print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
