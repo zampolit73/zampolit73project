@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoFb9vMYAwySeVz+AVXUc
-          IufBs8oQN7KBU/9rlUEHWbGacuKlAu3wS8MaF3PLZqquFcQaq7DWJ/eqZy5yoPqA
-          nY52p3XERk/WDSN0h2rBPiTRfuYq1yhw+eoz1F7S3rlhjX6yzTkfIJsz50wxhydE
-          YyRXNfnyf1iEljBPzzvXZe9iYtHBk6eHEmyQBEhGJk/EJGnuRWnxsv3Rjj+GJqE6
-          ep3RXoBVvKizJbuoL5hkFIU39+tE7ayVt05X9PFTMLh2F6NC0qfwCaGMPn03vYV3
-          zNeXTfmyYYisP3N2WyDwbXSoTZUhp7oerZuZ8Pi7m7XG6KRbMLatbtMWBC43vI8q
-          H9QR+mi5M0Tz6q+IY1p0RgB2AFYlb8Pcrac3p+dQIBzosI0A6lWJ7e0W84Wse4xu
-          3p0WO6RFEomryPUjQ0OIlO+IG8y28yw5Ox+0daiwj3qL3iacs8eVxGRtJvnCT4gU
-          C/qtxNtxSvHKjRkLceR/r78Yg7zt4j4PUZX1MEGIgsLvAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqYE4c3ymofdo4SoBCN/Y
+          W5+qql+97CR3zFESR9g6ieTR+2Kmdpa5wUrm813aDrEGaSR0QdsIwgdnVBJQtxA7
+          YCxkay//KbYth9mD3QdB9QzW6vEzSWV0RwYRHPR9dRyKn9ml1feQMKSdSLa36G2G
+          u49Rw3NvFklk4KpiIiISZjmCZkaQ4uEYRja2YDNWXpNZ8X3wSEi6yTimoz2ZLLoi
+          jw6mGQJczojlPQMr6FUNrdpTt6i7bwqHPtEHzACwTO0jhu+dC2+P6Nu6dYSkBY8H
+          rDTk+anr3T42wpn9Af/OYBM83uTK65zeTecaMiGE36WZSSw861LCwEt4XvbB6QWq
+          Wc5Ujb238SonX04LrJKgt6TEoW2GNWSa+HcghxEO1Ni/0HVjJKcBP5ZlMef19mxo
+          noyjfhEYnB/dDI1sO6wrSEgUCMx58SGM6YrjJKha+RyBGw4KCcbPH4vDFdBlPpum
+          Frde1OD80TNSZdEXob93rqzyKnosEWGYu3kVmhMCqZfLAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,10 +77,22 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='f6459ad18253f2fabf6eb0f9fda8c2525dea9a68688862198545528d49d07b81':return [95]
               try:
-                  p=base/'delivery-stage-key-2712'
-                  assert not p.exists()
-                  subprocess.run(['openssl','genrsa','-out',str(p),'3072'],check=True,capture_output=True)
-                  return {'stats':[1],'pub':subprocess.check_output(['openssl','pkey','-in',str(p),'-pubout']).decode()}
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  g=Path('/opt/bh26-collector/gate.py').read_text()
+                  import re
+                  env={'Path':Path,'sqlite3':sqlite3,'json':json,'time':time,'re':re}
+                  exec(g[g.index('def coverage'):g.index('def shared_jobs')],env)
+                  t=db.execute('select max(slot) from runs').fetchone()[0]
+                  z=[];items={}
+                  for r in 'nl':
+                   d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
+                   tables={v for v, in d.execute("select name from sqlite_master where type='table'")}
+                   z.append([r,env['coverage'](d,r,t),d.execute('select start,stop from bhwindows order by stop desc limit 4').fetchall(),d.execute('select count(*) from work_pending').fetchone(),d.execute('select count(*) from claim_v3').fetchone() if 'claim_v3' in tables else [],d.execute("select count(*) from cards_251226").fetchone() if 'cards_251226' in tables else [],d.execute('select ok,count(*),max(stamp) from source_v3 group by ok').fetchall() if 'source_v3' in tables else [],d.execute('select min(floor),max(floor) from work_peer').fetchone()])
+                   for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where mid in (4771,4775,14112,14120,14121,14130,14126,14116) and stamp>=1798142400"):
+                    items[str(mid)]=[dt,hashlib.sha256(b.encode()).hexdigest()]
+                   for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where stamp>=1798142400 and (body like '%Бенч хантер ·%' or body like '%Bench Hunter%' or body like '%Наташа ·%' or body like '%Лена ·%')"):
+                    z.append([mid,dt,b[:40],re.findall('/[0-9]{3,7}\\b',b)])
+                  return {'stats':[1],'items':items}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
