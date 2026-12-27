@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAm3MZrR44QhASIt7RwgXP
-          TqmItCZItgDJ1qbyNpyAZg4EjL48Uo9m4gtuJ4UT1WypgedWkto9579sdsWCZzMt
-          vsW+nkX5KQUSgx+Uz0pVTGISqYCLFDlas2Xz5oO++YRs1gZuS6Osw1BYF2Y3nyDZ
-          ugGVPMFwO8L+e0S6WB7Pc1z38qxfgXYgOggraXwEqlscPXwDccvlpo32w9uQorl7
-          rbJtITfl0Za1FqciG6bK+IhTwV2Sp5IAJknXBuzsNMyBswDq9yTfacqn2Cgj5RMj
-          hUdGrOZt2P3kN/zSD6xiesh2w1x9QW1mhgP9BooMA+5SUnsfoUt6VMEsR98n6ISC
-          cOl1WGa8mRn9BRrBS2L/m+U8ed1rWCG9N7A6z3aLP7v+wwb2oZYuymEwFpv02Kcp
-          EteyyOEaIagCsQA3U8ATq08fR5HaJpQ7J8xUl763lk39EA9+/lUHcGHDXB+311aa
-          joQNc+mhnthz0/YIpwYH+S/qS+CAB7pcmMGKcFeJRCahAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGHIFlMg3UBQU17XFtTF
+          fr8IxwkNt7mfEvo86SVL4WC/EN4IJnFVH7zqxdlI5ijTQc5hMtSJQjT+yhrNjOm0
+          cJwf/AbmxLQ1HZfbcgxHkG8RahKJzfYms2t11oufQ1U5PnqsWlyBDP4ycdBI0WuM
+          lRWBq3GcP6s72ui7Os5L7CcmDrHxMm/aXxMdoej/i/UlmKLAj+sC534cTY1majMv
+          950Efx5Mq69ZhkHE0sxHmgrEygfQYOxlprlUg20kKaUFjZC00AKo/WiKN1dfCp0C
+          x2jUmQQj+wJXAQBZOeUMN9yziu3Sz1L1yUpd3YPQwujjAYKK23inBegGSEw1rvMk
+          BGd31+KQfLNBaVagAQ0QMz/yQmJ+hE5cpoE5dcQkf3x+WM7LOesooQdbEi6ZkhF9
+          4TALmTykq8xJSCUd0uTRUhUABFPZvKjgTx5Xb5Kbw1KyMXdfH4aukMevEuxnDgxH
+          OqxF96AyB3NAt2JDp228XmKtDi23GEZ+7KZYt6f1MS8hAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -83,13 +83,16 @@ jobs:
                   env={'Path':Path,'sqlite3':sqlite3,'json':json,'time':time,'re':re}
                   exec(g[g.index('def coverage'):g.index('def shared_jobs')],env)
                   t=db.execute('select max(slot) from runs').fetchone()[0]
-                  z=[t,query(),db.execute('select * from delivery_gate order by slot desc limit 2').fetchall(),db.execute('select * from union_stats order by slot desc limit 1').fetchone()]
-                  try:z.append(env['authorize'](t+900,db)[0])
-                  except Exception as exc:z.append(str(exc)[:70])
+                  z=[];items={}
                   for r in 'nl':
                    d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
-                   z.append([r,d.execute('select state,count(*),max(stamp) from delivery_log_v1 group by state').fetchall(),d.execute('select max(stamp) from work_inbox').fetchone(),d.execute('select * from cycle_v2 order by slot desc limit 1').fetchone()])
-                  return {'stats':z,'tiers':[json.loads(p) for p, in db.execute('select payload from bh3_levels where tier<=2')],'draft':[json.loads(p) for p, in db.execute('select body from bh3_drafts limit 15')]}
+                   tables={v for v, in d.execute("select name from sqlite_master where type='table'")}
+                   z.append([r,env['coverage'](d,r,t),d.execute('select * from bhwindows order by stop desc limit 4').fetchall(),d.execute('select count(*) from work_pending').fetchone(),d.execute('select count(*) from claim_v3').fetchone() if 'claim_v3' in tables else [],d.execute("select count(*) from cards_251226").fetchone() if 'cards_251226' in tables else [],d.execute('select ok,count(*),max(stamp) from source_v3 group by ok').fetchall(),d.execute('select min(floor),max(floor) from work_peer').fetchone()])
+                   for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where mid in (4771,4775,14112,14120,14121,14130,14126,14116) and stamp>=1798142400"):
+                    items[str(mid)]=[dt,b[:2000]]
+                   for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where stamp>=1798142400 and (body like '%Бенч хантер ·%' or body like '%Bench Hunter%' or body like '%Наташа ·%' or body like '%Лена ·%')"):
+                    z.append([mid,dt,b[:40],re.findall('/[0-9]{3,7}\\b',b)])
+                  return {'stats':z,'items':items}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
