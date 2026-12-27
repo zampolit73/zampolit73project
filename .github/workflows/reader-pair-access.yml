@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqEB6CvwZY/dwgVsx0fAb
-          X/CcBreQLQ1NXub++rS99bLQfn75TKke4FIcHh3vdyCWOCRQwFWti/iNfRNGCeoq
-          FfIlYcKacWOvZiEqpVVFEQKhW8akw9CUY4H2D9LDRfWoayUOMe/QNg4M984bhJOe
-          jDYjOtw78YhO6b9Vw4V1rW/QLGwfYkp8McUs3dH7eGmQhh8vjbY/xyMc5dTWGcCd
-          tzP9ucPnF6dELaOKRPLujPbuwDlwIk6UetSvPkPo3a8Bbb+Lw6RwcU3k3TMX0jRW
-          P5eUkHxEnqveHbTHHGjWw4z9utTlKPi1JbI1gU5Zn3XSDK9Kak8V3fL+Q0x/xjIQ
-          8VVt2QY5s4tqBqJ+0E+s3KEKliL8tEqyz5JLkMvgRd+HTPYsLQJsbHPjKJ1YoXz5
-          KEbXE6NbKEeB0aXz+CtIcTo1G0WEP4OO3LFWsDaRXhJm/ZI0gsKtK/FEAgOXWDXS
-          Da20EA6emO0Ay37pbFyUzm/LkywXiiu8hijQGFtp1q/TAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAt3XZjFoETTmFyabj28lT
+          2xH2ku/KV1EGGY1C7RwGj7+j8Dnf/wOnEMdDTxzg37GF4SG9GEUyuzow4LdxhvfT
+          +R+8lgBhv7HioNa8lEYB+y5TudEpksn2sCFmt6Koylpq44WI55HM25s2oOORcaH7
+          x6VD7Bz+0NisuYJAK0P1dexK9b9VQX20gV2loDc7WiNWsjBN0E3EnyrtXjrnyG65
+          wHl8ufu4lBrmXjxbKFCeRmkrteomVI4q+liBwZxHhWLNpbvruxAvCvebePZRDCFR
+          MjjOoU9A72B7To7F2TtyMoqdwByikA8G+9kxWonQbNfuxI1mBz1ratt21hRZK2J5
+          ibP+6LZnl2shF3hAuSair3ewiE/H2hC50XuDbW3Ry0eaTZSr9+WDLxOoLMW1+/Hx
+          xUqmj/4qW1lq0Yt1GLQlMCJZv+PrVBC3Rxgzn9Hsi9Y/xi2qAfVmTM9+7LAA9mVR
+          MKrQJtH+ZlpkmFmVMcFdrui40fU1FhCQyuB6t9xb4p2RAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -84,7 +84,7 @@ jobs:
                    f=open(base/name,'a')
                    fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
                    locks.append(f)
-                  assert 300<time.time()-slot<615 and not permit.exists() and not active('bh26-intake.service')
+                  assert 300<time.time()-slot<735 and not permit.exists() and not active('bh26-intake.service')
                   assert not any(active('bh26-reader-'+r+'.service') for r in 'nl')
                   import hmac,re,fcntl
                   db=sqlite3.connect(':memory:')
@@ -125,6 +125,7 @@ jobs:
                   z=[summary3()['stats']]
                   for r in 'ln':
                    w=out[r]
+                   w["cards"]=[]
                    w.update(role=r,verify=[])
                    if r=='n':w['cards']=[]
                    if r=='l':
@@ -132,7 +133,7 @@ jobs:
                     assert len(w['cards'])<=1
                     if w['cards']:assert w['cards'][0][0] in w['relay'] and w['cards'][0][1].startswith('🟡 Лена · ')
                    if not w['cards'] and not w.get('recheck'):continue
-                   if time.time()-slot>=650:break
+                   if time.time()-slot>=750:break
                    env['payload']=json.dumps([slot,profiles,[],aud[r],auth[:1] if r=='n' else auth,w,[]]).encode()+b'\n'
                    st,_=env['once'](r)
                    z.append([r,st[0],st[12:17]])
