@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyMPrX0v3i4uxkVNtmvkA
-          R9Vidau7vwEX56n9UHxuEvFeOnwZiSxrdU+9+62CSuIfRNhro9w0zb+KSnPPAVJ7
-          5Nxi3KqI7z1ObaeHi/kwS6G7HiZylYfW3Fqxi3IMk6roTUIFpXiXRePVt0ubDLo/
-          wUPA+n7s+B9euqRQiy6Xd98R+cs2QDE0KuAj045eyypASWUYut9AordJzB1Rz4N5
-          ZUDMKU2y8BfYH9Qy53Vvj37xRdTC78q4X/3v8qWWqOIgwkAdnTPx/jAemsdjsVUa
-          YOgUow8bg6jzsB2wkgcRF7Nq1xJh0DFSLHI2hjH4G6O2EjohxLHgGTxeaY+9j1Lm
-          fhC3immMJkVR+QuSk9mqh7jtRLiXQ+UB9XOKsL5uA45BuAj/6UOTZR1HLyn3ybSK
-          lY/7/e7dDAUPZKMH9XPptb04hq8v977iSGlgG4bTjhKCJgBkKl7KFaGnXljUHpAr
-          lLRAk4JiXiR4dbYYNvBIw0CjEz8iyjMjjhwzKpm+7iv7AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqEB6CvwZY/dwgVsx0fAb
+          X/CcBreQLQ1NXub++rS99bLQfn75TKke4FIcHh3vdyCWOCRQwFWti/iNfRNGCeoq
+          FfIlYcKacWOvZiEqpVVFEQKhW8akw9CUY4H2D9LDRfWoayUOMe/QNg4M984bhJOe
+          jDYjOtw78YhO6b9Vw4V1rW/QLGwfYkp8McUs3dH7eGmQhh8vjbY/xyMc5dTWGcCd
+          tzP9ucPnF6dELaOKRPLujPbuwDlwIk6UetSvPkPo3a8Bbb+Lw6RwcU3k3TMX0jRW
+          P5eUkHxEnqveHbTHHGjWw4z9utTlKPi1JbI1gU5Zn3XSDK9Kak8V3fL+Q0x/xjIQ
+          8VVt2QY5s4tqBqJ+0E+s3KEKliL8tEqyz5JLkMvgRd+HTPYsLQJsbHPjKJ1YoXz5
+          KEbXE6NbKEeB0aXz+CtIcTo1G0WEP4OO3LFWsDaRXhJm/ZI0gsKtK/FEAgOXWDXS
+          Da20EA6emO0Ay37pbFyUzm/LkywXiiu8hijQGFtp1q/TAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -114,6 +114,7 @@ jobs:
                   p=Path('/opt/bh26-collector/read3.py')
                   s=p.read_text()
                   assert hashlib.sha256(s.encode()).hexdigest()=='fc9d1131cc1e1a147669d4a2c0d73956b4cb7bbbc290975b2ce7119e0a2a32c8'
+                  s=s.replace("status[16]!=10 or isinstance(jobs,dict) and jobs.get('replay')","status[16]!=10 or isinstance(jobs,dict) and jobs.get('live3')")
                   s=s.replace('return await read(client,root)','return')
                   s=s[:s.index('network_ms=int(1000*(time.monotonic()-started))')]+'print(json.dumps([status,[]]))'
                   __file__=str(p)
