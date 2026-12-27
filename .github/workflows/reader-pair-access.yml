@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqRZoIwjwXNzi9b29B475
-          /0gbpMc2GOsuQ5/EQYErG00FXX072gPoZ/NCDPVGPsDOMvr2cq+idsR3fRkci6+f
-          JUm/xIkpgyZHSTj0GbUEo2IKup4rG3tomn8LHUKvu/RaOBl9Mnk+xLKqeTQXR3Dg
-          sxZ1w/wRTCPqpyG7XB/8k7DceM0/Q3ONqt3qFzTfCEDgkZsY7kMeStQmBan0DKCi
-          Bp1lYenDp5tkI6njCpDOtbDyMNC3XrGUJtVsssz0esyrtxfwNSO2uF4r3/XUT9Lf
-          RbXw+uwZNpTyNGFEVNKhM5VF2PUegssJ36/Gj5jhDQBOK20Z3kI4At2XU6EvBF2X
-          TEoL35nKFIjIYZvVM+fn9qVrraRPaVLCdQeF0TXrhayHmYgFVIlI2kXGFxVAawIU
-          wvIzfLefVHaE5F7fF+cP60cnTLrYwVkC5RiOFA4nYhFYA+52/rLiAjoA8rsQKLy5
-          DkHkTKpSS5JrDeB6EtLyXmOY01s8z/wbtSAfrQSze/tLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyMPrX0v3i4uxkVNtmvkA
+          R9Vidau7vwEX56n9UHxuEvFeOnwZiSxrdU+9+62CSuIfRNhro9w0zb+KSnPPAVJ7
+          5Nxi3KqI7z1ObaeHi/kwS6G7HiZylYfW3Fqxi3IMk6roTUIFpXiXRePVt0ubDLo/
+          wUPA+n7s+B9euqRQiy6Xd98R+cs2QDE0KuAj045eyypASWUYut9AordJzB1Rz4N5
+          ZUDMKU2y8BfYH9Qy53Vvj37xRdTC78q4X/3v8qWWqOIgwkAdnTPx/jAemsdjsVUa
+          YOgUow8bg6jzsB2wkgcRF7Nq1xJh0DFSLHI2hjH4G6O2EjohxLHgGTxeaY+9j1Lm
+          fhC3immMJkVR+QuSk9mqh7jtRLiXQ+UB9XOKsL5uA45BuAj/6UOTZR1HLyn3ybSK
+          lY/7/e7dDAUPZKMH9XPptb04hq8v977iSGlgG4bTjhKCJgBkKl7KFaGnXljUHpAr
+          lLRAk4JiXiR4dbYYNvBIw0CjEz8iyjMjjhwzKpm+7iv7AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -108,7 +108,8 @@ jobs:
                   key=db.execute("select salt from config where k=1").fetchone()[0]
                   profiles=[[hmac.new(key,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
                   # Run only the deployed group queue, without advancing intake cursors.
-                  runner=__import__('textwrap').dedent("""from pathlib import Path
+                  runner=__import__('textwrap').dedent("""
+                  from pathlib import Path
                   import hashlib,sys
                   p=Path('/opt/bh26-collector/read3.py')
                   s=p.read_text()
