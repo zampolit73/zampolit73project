@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArsM62Ski3KM4x8s/29c5
-          eyhs3IRfqrbqf+3GdZ7cRoxWQbNtulSbXOuHWusMlQIyPDikds+PoBy6u4x/Mv4O
-          mmfidGKjg5ayx+xVH2qwkMBl7COgJZTTN6C1gx5LBVXpRAqE+2CZQpLuxOwQSEVv
-          jk5Qj6sGotfVyt52fvIOPNf6MUGBAd6lObJl9QnHqfoQPu3+bZR6YLwwxcZuLapa
-          Cln7wceE7Cpt6iwcUYcj33hdNLuzj0reC8qDTm8aM0snUsPqyMl1/dbRThw32H1D
-          xCmVVBpdomaSVEBAeQd7rPayaHwtStUfSTLbFctMjVlhqIsio/v+vHjryB31DqhX
-          539UOVkRfAtWp6RyvPpKk37D/RxPztmF3litJsdA7JtqP15uTiP0hYtHJ+Xm6n8O
-          UUZwolB6I551sjNQxNbsyPjuDGgJwD6dTVR4K3jzN39y1LQJdGgW5T1ibj9A7gc1
-          5F7s0Cez0JHJfe+1WxtrQ5b6pe5Zuv6C7WdsaOU6EEJFAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyqWruGPGxg25NdAfpH3j
+          aMdW38+4Cm5DdajYAxVza+fGZyXAIfJXJn/EeXJItnP7HMLtMJPEkHfR5TJYM0PG
+          0Yihsk7JkXdFgTAfj9A5Fp4HanGd2MVI2BVy58wyK9ILFFWNBXyD73I2cbC05266
+          eTq38HBU7m3bG5ELtrRsYW/7w7FgqLW/TN4SfIY92jRezMaWy4m8UPLKAHZhxfPq
+          yIYAvrxrvH9rqePWd/yiGPE2fiOmhtoxwURP/K5UegenWs2sRfUNOQP0okPV27UP
+          1wBiD+2KPlhQvjB+6RJFQ0KGZnyDPgMzZ62XZcWvooKun6akm66Ic4oC04TX1oQb
+          TucyQ9XZwflgBC2rxI0iOzctGJrwL2uP51TictVluNoKxaMDSBhWzMwVHAqC61Xe
+          nIhTmPdONaRkyb87VZkWaVYbdVvTJkGHtZog+xwYXUQsygaZlgpeemT1BjE53uBQ
+          x35MS3U4G0VQ6qUwz5cfemuCtZd5siHU6xjhUC3ROsWdAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -118,8 +118,9 @@ jobs:
                   __file__=str(p)
                   exec(compile(s,__file__,'exec'))
                   """
-                  env.update(base=base,ts=slot,key=key.hex().encode()+b'\n',runner=runner)
-                  exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot"),env)
+                  env.update(base=base,ts=slot,key=key.hex().encode()+b'\n',runner="exec(__import__('base64').b64decode('"+__import__('base64').b64encode(runner.encode()).decode()+"'))")
+                  exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot").replace("stderr=subprocess.DEVNULL","stderr=subprocess.PIPE").replace('if out.returncode:return',"""if out.returncode:raise ValueError([out.returncode,re.findall(rb'[a-zA-Z]+Error|line [0-9]+|Failed to [a-z]+',out.stderr)[-5:]])
+                      if out.returncode:return"""),env)
                   z=[summary3()['stats']]
                   for r in 'ln':
                    w=out[r]
