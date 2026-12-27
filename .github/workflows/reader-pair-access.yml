@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqYE4c3ymofdo4SoBCN/Y
-          W5+qql+97CR3zFESR9g6ieTR+2Kmdpa5wUrm813aDrEGaSR0QdsIwgdnVBJQtxA7
-          YCxkay//KbYth9mD3QdB9QzW6vEzSWV0RwYRHPR9dRyKn9ml1feQMKSdSLa36G2G
-          u49Rw3NvFklk4KpiIiISZjmCZkaQ4uEYRja2YDNWXpNZ8X3wSEi6yTimoz2ZLLoi
-          jw6mGQJczojlPQMr6FUNrdpTt6i7bwqHPtEHzACwTO0jhu+dC2+P6Nu6dYSkBY8H
-          rDTk+anr3T42wpn9Af/OYBM83uTK65zeTecaMiGE36WZSSw861LCwEt4XvbB6QWq
-          Wc5Ujb238SonX04LrJKgt6TEoW2GNWSa+HcghxEO1Ni/0HVjJKcBP5ZlMef19mxo
-          noyjfhEYnB/dDI1sO6wrSEgUCMx58SGM6YrjJKha+RyBGw4KCcbPH4vDFdBlPpum
-          Frde1OD80TNSZdEXob93rqzyKnosEWGYu3kVmhMCqZfLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqLB74wD83qeGc4Zu2JyT
+          PSxanjI0dBmMsHMR1TqNdrUBYRVBsdi0J1ywwEoV4PGC5y1PUA1HG5tgzZZF5hNW
+          uH3DJ5TmUqvCHMt6BO00CIXB7Y8NetKjEIlEsvyCsPH6kBcIKse5WwKR2oI3iCYL
+          fep4ZondRcxQTOkC4MOuTtQPtktR1YTfAHkTj/P+oqFUNnZGQMQQsS1K8OUNDqeG
+          W9BFtpWI+bBh9b7Kr23QgbAx2lbCXTrxeDM/88lhnNvc3WjVEtkNwC+pyAo19uH5
+          KTP5XyKzCINXxnsgEs3DbesjsVFd3I1sw+Ffar6AdTW9eDnH1TyLL2UbvYaSQSH0
+          paIEUS/YMRbMBboDuTYqN7sGRplelFRmSfiNB+VqJSZI7zT/T8XCwcMzmqeMVV7h
+          QEHSG2cCACxPLw7B3pJDllQuKBE6pf5rLrL4DhNU4YJmm7/8MFWWLLhSDUQgTgMT
+          pVR3Qb8Aj7hmCXGak4eLTi9Uqp5QP42VLdX2HnQ0KGjNAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,22 +77,16 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='f6459ad18253f2fabf6eb0f9fda8c2525dea9a68688862198545528d49d07b81':return [95]
               try:
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  g=Path('/opt/bh26-collector/gate.py').read_text()
-                  import re
-                  env={'Path':Path,'sqlite3':sqlite3,'json':json,'time':time,'re':re}
-                  exec(g[g.index('def coverage'):g.index('def shared_jobs')],env)
-                  t=db.execute('select max(slot) from runs').fetchone()[0]
-                  z=[];items={}
-                  for r in 'nl':
-                   d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
-                   tables={v for v, in d.execute("select name from sqlite_master where type='table'")}
-                   z.append([r,env['coverage'](d,r,t),d.execute('select start,stop from bhwindows order by stop desc limit 4').fetchall(),d.execute('select count(*) from work_pending').fetchone(),d.execute('select count(*) from claim_v3').fetchone() if 'claim_v3' in tables else [],d.execute("select count(*) from cards_251226").fetchone() if 'cards_251226' in tables else [],d.execute('select ok,count(*),max(stamp) from source_v3 group by ok').fetchall() if 'source_v3' in tables else [],d.execute('select min(floor),max(floor) from work_peer').fetchone()])
-                   for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where mid in (4771,4775,14112,14120,14121,14130,14126,14116) and stamp>=1798142400"):
-                    items[str(mid)]=[dt,hashlib.sha256(b.encode()).hexdigest()]
-                   for mid,b,dt in d.execute("select mid,body,stamp from work_inbox where stamp>=1798142400 and (body like '%Бенч хантер ·%' or body like '%Bench Hunter%' or body like '%Наташа ·%' or body like '%Лена ·%')"):
-                    z.append([mid,dt,b[:40],re.findall('/[0-9]{3,7}\\b',b)])
-                  return {'stats':[1],'items':items}
+                  import base64,zlib
+                  p=base/'delivery-stage-key-2712'
+                  assert p.is_file() and not p.is_symlink() and not p.stat().st_mode&0o077
+                  dst=base/'bh3-reviewed-v1'
+                  b=zlib.decompress(b''.join(subprocess.run(['openssl','pkeyutl','-decrypt','-inkey',str(p),'-pkeyopt','rsa_padding_mode:oaep','-pkeyopt','rsa_oaep_md:sha256'],input=base64.b64decode(i),capture_output=True,check=True).stdout for i in ["D6gsccQf03UYF4g3GpxFplmdxHcqpXCziX0gZUPie4yiufhZiz4DzHUrPixNBBn4TSfO3GQC5iqPg4chSXhf1YGzi4N2NeyTY68GqNwiWoNSg9XESxN9papashjlA07VstykFXqwAV1G4A4IbfLHuQODfnpEtzjaJf36xl4mmrEAjxAKRN56D7jFy6vAYiZ2NhguMV87WhGAemV3rfYrH9fG/7ZasiXZVdaF+uR+lehbLp6UC8mlq/p9Vo+atU5l8gl+kYfPU3V5IB597gGe6zNpyzzNU0xssLErrGRytEQ1yCsDCUjpbtQ+2rjVsPjDFqzH+4TDoKb1SM8DXzXc+PaKhvCJ3QT4eLVWsoL3YSF44NCdhPGjcfPDJu7BcQ73jB86G7bZLT4Gs569xeAJnbpk+OefoXp3W8ZIX5grmmlhrOWvx2PArTj4lfkvQhGI+A4h37hDYqkfA2B4aB/y/l1AuwfwN59Z4FnFhwtfO/RFwCKXz3AKE5g8d7ZssQ1D", "V4GEFCGjyjdFu88vfur2lTde2xtu+X/I5g+ZsFN8S11rrupEz4H0wzshH5EOcOyirSpMOlvSCS8zc8NPhPQI+/ARFybQforNZjt/ORi8cEBOdBpX4R4a+8sJkwpiMJRYogtEYru3ZDbi4wmK60IQLFv7PbkP4N4JFzZoLCfrxsSKErb7SP1MdcVn9E4HimTl1dRxIbK/3Yxa7Ao8pHf85BsNcEoxp0+b31+ITQCoad0ChpOP9QqUF7eTyMP9J+yI73bqmxG36vXkRVd7T0QegSMYJytNAIMg/VvyYR6kMXHEWPZxbTIrF7YwZrRQgWT5Kk7JTEwNlCalUdT6xZwwx6W8GadDOLtBOJ6ZbxuRrC2i9uV0ztaQM7SfH4fMxGv7oqvEb2vwijzdHTUMU34yHj5HJ0qCfw2S+wjXfrEPeRCGTajTLdKHQRk0ITOScoOR2YUyPgNK5NB+ieAVIMzHsBqIHjfCiP2CDiA3opMz1TfGCETUWNSCyy1rfm4FP6q2", "cOuywLV5oNKGa/RxZlTZaewVQWwRDeYaJs9JEZzsGD06tubFSgtWi5YQIdT3P1shjAHLt7wCDrdc5NL44LqCdyIrFVnYjP4iXj9xaPVNc60DOZS4Hwcz+rQyd+O/EyneeI6Q4VRUFH1uDMesKQTJCEWT8aa8yk0VqGfbKKLrtfFWxN3xHQ/rlpneGrPCnR4D71kmShhK2dk7msS4ZCif59n+758T/60BthvVMO1cg5k1ZByatKWrt/o6szUe+RCgaly1NET8KE4pozbIqPyKu5jBF0aFxirCqKR+ToemNBGpyDW/nxpKcqMkLlMEx0lUgyqXLKsBeZ8sQ68Q1QWAlXgIQNspadEnUbxzJVMpzX6yIhX7Qve9bgRCU0n0CHHTIJ97dhGvVyxLPLct/t49R2rN1p85VozrEnA6DGTwGrrK0jfihdKZCArDtpf64bP9AWyaQXHIDdo2QJVwIvPf98m7hg2xfXayUFYx3wLbOTNoAFim5S5X2O6IEfUCGuk7"]))
+                  v=json.loads(b)
+                  assert len(v)==1 and len(next(iter(v)))==64
+                  with dst.open('xb') as f:f.write(b)
+                  p.unlink()
+                  return [len(v),len(b)]
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
