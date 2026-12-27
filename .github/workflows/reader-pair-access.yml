@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwW5A7UcAktGCjCe1XUrM
-          H02n/77FC/qOtdbJnqhqdmYQIsHoeiYl2PQ7UvekjiPNUxLP6KstkKYtlmlFYSGs
-          qI+rpLGtb2xLvfMgQxcRNAR2YHqLJxVgJCaVCphmX/eKMfLbYGl45O30QLg3RbB5
-          VnaIrRkUEf4juzKjl+8gzKLQNKC/BlYyDlqCYCLC3tQBH25rjmq1mdIhPFAlcKZl
-          hXsyjvAXelgikVcGsd/wokXziA2k1jM+WR+BVmo9AIEXfRTVHWcg65KSmtjMkphp
-          P4Q9kCTS7/c6iKCc/6ItKWOHNA+l2e6FSvIzCdXbqHVHGy/v+PHBfE/0PoUP/RsJ
-          RebSjjCnnkLn7uGcKcibFjlb72lnp1MVb4wlVWpzw66pl8Fw/MY1i5ShWe7SCYBG
-          1kkdum2kOR6w9dXQJAIq/ASY1zOKg68j2RYfJSPP6fZ3ClP0fYnY1hRZqHEYyWqH
-          XfF5m1IypBJHMYPSGKWUiWhTbiArPuzlXTOriXgwf+WpAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoFb9vMYAwySeVz+AVXUc
+          IufBs8oQN7KBU/9rlUEHWbGacuKlAu3wS8MaF3PLZqquFcQaq7DWJ/eqZy5yoPqA
+          nY52p3XERk/WDSN0h2rBPiTRfuYq1yhw+eoz1F7S3rlhjX6yzTkfIJsz50wxhydE
+          YyRXNfnyf1iEljBPzzvXZe9iYtHBk6eHEmyQBEhGJk/EJGnuRWnxsv3Rjj+GJqE6
+          ep3RXoBVvKizJbuoL5hkFIU39+tE7ayVt05X9PFTMLh2F6NC0qfwCaGMPn03vYV3
+          zNeXTfmyYYisP3N2WyDwbXSoTZUhp7oerZuZ8Pi7m7XG6KRbMLatbtMWBC43vI8q
+          H9QR+mi5M0Tz6q+IY1p0RgB2AFYlb8Pcrac3p+dQIBzosI0A6lWJ7e0W84Wse4xu
+          3p0WO6RFEomryPUjQ0OIlO+IG8y28yw5Ox+0daiwj3qL3iacs8eVxGRtJvnCT4gU
+          C/qtxNtxSvHKjRkLceR/r78Yg7zt4j4PUZX1MEGIgsLvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,19 +77,10 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='f6459ad18253f2fabf6eb0f9fda8c2525dea9a68688862198545528d49d07b81':return [95]
               try:
-                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  g=Path('/opt/bh26-collector/gate.py').read_text()
-                  import re
-                  env={'Path':Path,'sqlite3':sqlite3,'json':json,'time':time,'re':re}
-                  exec(g[g.index('def coverage'):g.index('def shared_jobs')],env)
-                  t=db.execute('select max(slot) from runs').fetchone()[0]
-                  z=[];items={}
-                  for r in 'nl':
-                   d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
-                   tables={v for v, in d.execute("select name from sqlite_master where type='table'")}
-                   w=d.execute('select max(stop) from bhwindows').fetchone()[0]
-                   z.append([r,d.execute('select tries,reported,n,ordering,phase,coalesce(amount,0) from topic_attempts left join list_witness using(stop,ref) left join forum_inflight using(stop,ref) where stop=?',(w,)).fetchall(),d.execute('select count(*),min(floor),max(floor) from work_peer where ref in (select ref from work_inbox where stamp=1798219509)').fetchone(),d.execute("select max(stamp) from source_v3").fetchone() if 'source_v3' in tables else 0,d.execute('select count(*) from work_inbox where stamp>=1798219509 and (body like "%5312%" or body like "%14130%")').fetchone()])
-                  return z
+                  p=base/'delivery-stage-key-2712'
+                  assert not p.exists()
+                  subprocess.run(['openssl','genrsa','-out',str(p),'3072'],check=True,capture_output=True)
+                  return {'stats':[1],'pub':subprocess.check_output(['openssl','pkey','-in',str(p),'-pubout']).decode()}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
