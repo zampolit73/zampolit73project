@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '266504fcfd74590a5edcab78f8c09a983734330d'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'dcb5e18d5d7d5613e31c2213281240ff8974e156'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Refresh isolated read only project data when runtime matches and verify local MCP
+      - name: Apply verified Studio revision with automatic rollback on local dashboard failure
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -51,8 +51,9 @@ jobs:
            if act('fetch','--filter=blob:none','--depth=1','--no-tags','origin',head).returncode==0:
             diff=act('diff','--name-only',old,head,'--','tools/dark_forge')
             print('code',diff.returncode,diff.stdout[:190])
-            if not diff.stdout and not diff.returncode and not act('status','--porcelain','-uno').stdout and not act('diff','--quiet','HEAD').returncode:
+            if head=='9e00e1e9730ceeb569a1749f60a9d9de41c12a23' and not diff.returncode and act('status','--porcelain','-uno').returncode==0 and all('__pycache__/' in l and l.endswith('.pyc') for l in git('ls-files','--others','--exclude-standard').splitlines()) and not act('status','--porcelain','-uno').stdout and not act('diff','--quiet','HEAD').returncode:
              print('update',act('switch','--detach',head).returncode)
+          passed=False
           print('after',git('rev-parse','HEAD'))
           s=socket.socket(socket.AF_UNIX);s.settimeout(25);s.connect('/run/darkforge-local/mcp.sock')
           f=s.makefile('rb')
@@ -70,8 +71,13 @@ jobs:
            print([x['name'] for x in rpc('tools/list',{},2)['tools']])
            r=rpc('tools/call',{'name':'forge_read','arguments':{'action':'dashboard'}},3)
            print('error',r.get('isError'),r['content'][0]['text'][:135])
+           o=json.loads(r['content'][0]['text'])['data']
+           passed=not r.get('isError') and o['project']=='misdeal' and o['revision']==head
           except Exception as e:print(type(e).__name__)
           s.close()
+          if not passed and git('rev-parse','HEAD')==head and old!=head and head=='9e00e1e9730ceeb569a1749f60a9d9de41c12a23':
+           print('rollback',act('switch','--detach',old).returncode)
+          print('verified',passed,git('rev-parse','HEAD'))
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
