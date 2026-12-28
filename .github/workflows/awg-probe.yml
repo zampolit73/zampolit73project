@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '4f522f034c310ce415aeb90d5c59f3cad5db1bd6'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'a16d4a97ae61f6b6e4688d9cba843c24f64221e0'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Complete remaining pilot records after retry delay and verify results without group sends
+      - name: Verify active cases and finish eligible shadow queue only
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
