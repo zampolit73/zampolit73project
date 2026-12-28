@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '0681f89c465109390faf930b4a738ad94598bcae'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '310c72a5da79aa94df2f33ea50aa9224e269d82a'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Verify that scheduled intake uses validated results and group delivery remains disabled
+      - name: Process fresh anonymized analysis queue sequentially within pilot controls and verify results
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -48,58 +48,104 @@ jobs:
           
           os.umask(0o077)
           import ast,urllib.request,urllib.error,urllib.parse,json
+          def attempt():
+           p=Path('/opt/bh26-collector/selection3.py')
+           code=p.read_bytes()
+           ck(digest(code)=='c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789' and p.stat().st_uid==0 and not p.is_symlink() and not p.stat().st_mode&0o022)
+           ck(active('awg-select') and active('bh26-intake.timer'))
+           ck("work['cards']=[]  # No queued or live publications" in Path('/opt/bh26-collector/gate.py').read_text())
+           parsed=ast.parse(code)
+           clean=[]
+           for node in parsed.body:
+            if node.lineno>=169:break
+            if isinstance(node,(ast.Import,ast.ImportFrom,ast.FunctionDef,ast.ClassDef,ast.Assign,ast.AnnAssign)):clean.append(node)
+            else:print('skip',node.lineno,type(node).__name__)
+           proxy='http://127.0.0.1:29462'
+           for name in ('https_proxy','HTTPS_PROXY'):os.environ[name]=proxy
+           for name in ('no_proxy','NO_PROXY'):os.environ[name]=''
+           env={'__name__':'pilot_diagnostic','__file__':str(p)}
+           exec(compile(ast.Module(body=clean,type_ignores=[]),'client','exec'),env)
+           origin=urllib.parse.urlsplit(env['PILOT'])
+           u='https://'+origin.netloc
+           ck(origin.scheme=='https')
+           print('analyze endpoint',origin.path=='/v1/analyze')
+           ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
+           ck(origin.path=='/v1/analyze' and not origin.query)
           
-          import sqlite3
-          base=Path('/opt/bh26-collector')
-          root=Path('/var/lib/bh26-collector')
-          def state():
-           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
-           print('time',run('date','-u'),run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
-           print('ai',d.execute("select status,count(*),max(stamp),sum(stamp>unixepoch()-86400),max(updated),max(attempts) from bh3_ai group by status").fetchall())
-           print('pause',d.execute("select count(*),sum(reason='provider_denied') from bh3_api_gate").fetchall())
-           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 3').fetchall())
-           for n in ('gate.py','read3.py','selection3.py','dispatch.py'):
-            p=base/n
-            print(n,digest(p.read_bytes()))
-           d.close()
-          
-          state()
-          for name in []:
-           for i,l in enumerate((base/name).read_text().splitlines(),1):
-            if ('save_shadow(' in l or 'queue_technical' in l or 'def shared_jobs' in l or 'shared_jobs(' in l or (name=='gate.py' and 770<=i<=782) or 'bh3_ai' in l and name=='dispatch.py') and not re.search('(?i)secret|password|api_key|[a-z0-9]{35}',l):print(i,l[:170])
-          d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-          for t,r in d.execute('select slot,counts from union_stats order by slot desc limit 4'):
-           a=json.loads(r)
-           if type(a)==dict:print(t,{k:v for k,v in a.items() if 'technical' in k and type(v)==int})
-          print('age',d.execute("select count(*),sum(stamp>unixepoch()-86400),sum(stamp>unixepoch()-86400+6*3600),sum(stamp>unixepoch()-86400+3*3600) from bh3_ai where status='new'").fetchone())
-          print('bot receipt', (root/'owner-api-activation-20261229.receipt').is_file())
-          print('system',run('systemctl','is-active','bh26-intake.timer','bh26-collector','awg-select','bh-route-telegram','ssh','nginx').split())
+           import sqlite3,collections
+           env['sqlite3']=sqlite3
+           root=Path('/var/lib/bh26-collector')
+           db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=rw',uri=True,timeout=4)
+           db.execute('pragma trusted_schema=off')
+           db.execute('pragma synchronous=full')
+           ck(not db.execute("select 1 from sqlite_schema where type='trigger' and tbl_name in ('bh3_ai','bh3_api_gate')").fetchone())
+           ck(db.execute("select complete,n,l from delivery_gate order by slot desc limit 1").fetchone()==(0,0,0))
+           def checkdata():
+            counts=collections.Counter()
+            for job,body,status,result in db.execute("select id,body,status,result from bh3_ai where stamp>unixepoch()-86400"):
+             a=json.loads(body)
+             env['validate_input'](a)
+             ck(digest(json.dumps(a,sort_keys=True,separators=(',',':')).encode())==job)
+             missing=sorted(set(a['required'])-set(a['evidence']))
+             ask=sorted([k for k in ['role','format','grade'] if a[k]=='unknown']+([] if a['rate'] else ['rate']))
+             if status=='ok':
+              r=json.loads(result)
+              ck(r['missing']==missing and r['clarify']==ask)
+              counts['verified']+=1
+              counts['with_gaps']+=bool(missing)
+              counts['need_terms']+=bool(ask)
+             if status=='review':
+              print('local review',len(a['required']),len(missing),ask)
+             counts[status]+=1
+            print('total',dict(counts))
+            print('roles',db.execute("select role,status,count(distinct id) from bh3_ai_refs r join bh3_ai a using(id) where r.stamp>unixepoch()-86400 and a.stamp>unixepoch()-86400 group by role,status").fetchall())
+           checkdata()
+           started=time.monotonic()
+           print('start',run('date','-u'))
+           for i in range(18):
+            if time.monotonic()-started>107 or (time.time()-180)%900>840:break
+            if db.execute('select 1 from bh3_api_gate').fetchone() or db.execute("select 1 from bh3_ai where status in ('http401','http403','http503','transient','working')").fetchone():break
+            if not db.execute("select 1 from bh3_ai where status='new' and attempts=0 and stamp>unixepoch()-86400").fetchone():break
+            if active('bh26-intake') and (time.time()-180)%900>195:break
+            rc=env['review_next'](db)
+            if rc!='ok':
+             print('stopped',rc if re.fullmatch('[a-z0-9]{1,16}',rc) else 'err')
+             break
+            time.sleep(1.05)
+           checkdata()
+           print('group',db.execute("select slot,complete,n,l from delivery_gate order by slot desc limit 2").fetchall())
+           print('gate',db.execute("select count(*) from bh3_api_gate").fetchone())
+           print('late',db.execute("select count(*) from bh3_ai where status='new' and stamp<=unixepoch()-86400").fetchone())
+           db.close()
+          try:attempt()
+          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')])
+          print(run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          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
+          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
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
