@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'ce2522c6a1a5ecf59d639c0b94fd9ce8f479401a'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '831199aed59b37ab410041edd1d46a6ea79ffabf'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,22 +37,25 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import hashlib,ast,glob
-          for path in ['/opt/bh26-collector/read3.py','/opt/bh26-collector/dispatch.py','/var/www/zampolit73project/current/telegram_reader/reader.py']:
-           s=open(path).read()
-           print(path,hashlib.sha256(s.encode()).hexdigest(),oct(os.stat(path).st_mode&511),os.stat(path).st_uid,os.stat(path).st_gid)
-           if path.endswith('reader.py'):continue
-           lines=s.splitlines()
-           for i,l in enumerate(lines,1):
-            if path.endswith('read3.py'):
-             ok=(30<=i<=214 or 328<=i<=348 or 1500<=i<=1540 or 1775<=i<=1890 or 'direct_state' in l or 'use_direct' in l or 'pending_kind' in l)
-            else:ok=any(x in l for x in ['read3','sha256','timeout=','flock','lockf','verify','check_hash','fingerprint'])
-            if ok and l.strip() and not re.search('TOKEN|API_HASH|api_id=\\d|\\d{8,}:[A-Za-z]|[a-zA-Z0-9+/]{35,}',l):
-             print(i,l[:225])
-          print(run('systemctl','show','bh26-intake.service','zampolit73project-telegram-reader.service','-p','ActiveState,SubState,User,Group,WorkingDirectory,ExecMainStartTimestamp,FragmentPath,DropInPaths,ReadWritePaths,ProtectSystem,Restart,TimeoutStartUSec'))
-          print(run('id','zampolit-reader'))
-          print(run('date','-u'))
-          
+          import ast,glob,hashlib
+          from pathlib import Path
+          base=Path('/opt/bh26-collector')
+          fs=sorted(base.glob('*.py'))
+          hashes={hashlib.sha256(x.read_bytes()).hexdigest():x.name for x in fs}
+          for f in fs:
+           if not re.fullmatch(r'[a-zA-Z0-9_]+\.py',f.name):continue
+           s=f.read_text()
+           print('FILE',f.name,hashlib.sha256(f.read_bytes()).hexdigest(),[hashes.get(h,'other') for h in re.findall('[0-9a-f]{64}',s)])
+           if f.name in ['gate.py','dispatch.py','selection3.py','read3.py']:
+            for i,l in enumerate(s.splitlines(),1):
+             if (f.name=='read3.py' and (i<=15 or 1501<=i<=1519 or 'direct_state[' in l or 'await history(' in l) or f.name!='read3.py' and ('sha256(' in l or 'digest' in l or 'read3' in l or 'DynamicUser' in l or 'systemd-run' in l or 'Slice=' in l or 'User=' in l or 'group=' in l or 'dispatch.py' in l or '.py' in l and 'exec' in l or 'checksum' in l or ('dispatch' in f.name and 129<=i<=154))) and not re.search('token|password|secret|api_id|auth_key',l,re.I):
+              print(i,re.sub(r'[a-f0-9]{64}',lambda m:hashes.get(m[0],'other'),l[:340])[:215])
+          print('units',run('systemctl','show','bh26-collector','-p','Slice,Delegate,User,Group,ControlGroup,MainPID,EnvironmentFiles'))
+          print('roots',run('ls','-1','/sys/fs/cgroup/system.slice').split('bh26-collector.service')[-1][:80])
+          print('dirs',[(p,os.stat(p).st_uid,os.stat(p).st_gid) for p in glob.glob('/var/lib/bh26-reader-*')])
+          print('env', [l.split('=')[0] for l in open('/etc/zampolit73-telegram-reader.env') if re.match('^TELEGRAM_READER_SOCKET=',l)])
+          print('sock',glob.glob('/run/*reader*/*.sock'))
+          print('clock',run('date','-u'))
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
