@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'd3a4d1ff25ae5fbe4da329d475ff7cc8733c6c4a'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '62b9543a70bdbec10213cb1b130ea045285df81c'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check pilot with a validated synthetic record using the installed intake client
+      - name: Check model metadata through authenticated Worker without inference
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -69,58 +69,43 @@ jobs:
            u='https://'+origin.netloc
            ck(origin.scheme=='https')
            print('analyze endpoint',origin.path=='/v1/analyze')
-           for i,l in enumerate(code.decode().splitlines(),1):
-            if 126<=i<=128 and len(l)<270 and not re.search('(?i)secret|password|api_key|[a-zA-Z0-9_]{35}',l):print(i,l[:220])
            ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
            ck(origin.path=='/v1/analyze' and not origin.query)
-           for role,skills in [('python',['python','sql']),('java',['java','spring']),('devops',['docker','linux','terraform']),('qa',['playwright','testing'])]:
-            data=dict(role=role,grade='middle',format='remote',rate=False,required=skills,optional=[],evidence=[skills[0]])
-            try:env['validate_input'](data)
-            except ValueError:continue
-            break
-           else:print('schema_mismatch');return
-           print('schema_ok')
-           job=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':')).encode()).hexdigest()
-           print('using proxy',urllib.request.getproxies().get('https')==proxy,not urllib.request.proxy_bypass(origin.hostname))
+           req=urllib.request.Request(env['PILOT'],data=b'{}',headers={'Authorization':'Bearer '+env['bearer'](),'User-Agent':env['UA'],'Content-Type':'application/json','X-BH3-Preflight':'model'})
            try:
-            result=env['analyze'](data,job)
-            print('review_ok',bool(result))
-           except urllib.error.HTTPError as ex:
-            print('service',('worker' if urllib.parse.urlsplit(ex.url).hostname==origin.hostname else 'identity'),'HTTP',ex.code)
-            with ex:info=json.loads(ex.read(6000))
-            tag=info.get('code',info.get('state'))
-            print('result',tag if tag in ('ok','denied','quota','identity','mode','safe_stop','no_key','configuration','disabled','route','budget','invalid_input','invalid','duplicate','test_required','timeout','upstream','rate_limit','expired','pending') else 'other')
-           print('UTC',run('date','-u'))
+            with urllib.request.build_opener(env['Direct']).open(req,timeout=23) as resp:
+             obj=json.loads(resp.read(1024))
+             print('Worker',resp.status,'OpenAI',int(obj['status']),'kind',int(obj['kind']),'model',obj['model'] is True,'scope',obj['scope'] is True)
+           except urllib.error.HTTPError as e:print('worker error',e.code)
+           print(run('date','-u'))
           try:attempt()
-          except BaseException as e:
-           print('error',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')],getattr(e,'code',0))
-           if isinstance(e,NameError):print('missing',e.name)
+          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')])
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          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
+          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
+          AdAW6ssHplGSXauJuHo5NDdM1JIfpgXm52/nzmg=
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
