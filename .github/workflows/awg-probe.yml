@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '7bd88b95ae1dfa4b6128a339942265056cacf871'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '7b2b966202f94bd9afdfbc2503d53ea2725803f8'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check analysis queue and owner delivery verification without sending
+      - name: Run one authorized synthetic API test and check owner route without Telegram sends
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -48,29 +48,61 @@ jobs:
           
           os.umask(0o077)
           import ast,urllib.request,urllib.error,urllib.parse,json
+          def attempt():
+           p=Path('/opt/bh26-collector/selection3.py')
+           code=p.read_bytes()
+           ck(digest(code)=='c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789' and p.stat().st_uid==0 and not p.is_symlink() and not p.stat().st_mode&0o022)
+           ck(active('awg-select') and active('bh26-intake.timer'))
+           ck("work['cards']=[]  # No queued or live publications" in Path('/opt/bh26-collector/gate.py').read_text())
+           parsed=ast.parse(code)
+           clean=[]
+           for node in parsed.body:
+            if node.lineno>=141:break
+            if isinstance(node,(ast.Import,ast.ImportFrom,ast.FunctionDef,ast.ClassDef,ast.Assign,ast.AnnAssign)):clean.append(node)
+            else:print('skip',node.lineno,type(node).__name__)
+           proxy='http://127.0.0.1:29462'
+           for name in ('https_proxy','HTTPS_PROXY'):os.environ[name]=proxy
+           for name in ('no_proxy','NO_PROXY'):os.environ[name]=''
+           env={'__name__':'pilot_diagnostic','__file__':str(p)}
+           exec(compile(ast.Module(body=clean,type_ignores=[]),'client','exec'),env)
+           origin=urllib.parse.urlsplit(env['PILOT'])
+           u='https://'+origin.netloc
+           ck(origin.scheme=='https')
+           print('analyze endpoint',origin.path=='/v1/analyze')
+           ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
+           ck(origin.path=='/v1/analyze' and not origin.query)
+           data=dict(role='devops',grade='senior',format='hybrid',rate=False,required=['docker','linux','terraform'],optional=['ansible'],evidence=['docker','terraform'])
+           env['validate_input'](data)
+           job=digest(json.dumps(data,sort_keys=True,separators=(',',':')).encode())
+           ck(job=='5b3f95886f8bc1daa2db2f357f0e221d0eb31e0e8ecd34132ba0316c3f131214' and digest(json.dumps(data,separators=(',',':')).encode())=='c0578412c8a51cdf05ce63be22bd0b180ce03d95e5677ed7ff2fd84919e54d4b')
+           try:
+            result=json.loads(env['analyze'](data,job))
+            print('test',result==dict(missing=['linux'],clarify=['rate']))
+           except urllib.error.HTTPError as ex:
+            print('http',ex.code)
+            with ex:info=json.loads(ex.read(6000))
+            print('code',info.get('code') if info.get('code') in ['identity','denied','invalid','check_pending','fixture_mismatch','safe_stop','quota','duplicate','budget','invalid_input','upstream','no_key','timeout','review','not_reserved'] else 'other',[info.get(k) for k in ('provider','kind') if type(info.get(k))==int])
+          try:attempt()
+          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')])
           
           import sqlite3
-          base=Path('/opt/bh26-collector')
           root=Path('/var/lib/bh26-collector')
-          def state():
-           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
-           print('time',run('date','-u'),run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
-           print('ai',d.execute("select status,count(*),max(stamp),sum(stamp>unixepoch()-86400),max(updated),max(attempts) from bh3_ai group by status").fetchall())
-           print('pause',d.execute("select count(*),sum(reason='provider_denied') from bh3_api_gate").fetchall())
-           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 3').fetchall())
-           for n in ('gate.py','read3.py','selection3.py','dispatch.py'):
-            p=base/n
-            print(n,digest(p.read_bytes()))
-           d.close()
-          
-          state()
-          for n in ('selection3.py','gate.py','read3.py','dispatch.py'):
-           print(n)
+          base=Path('/opt/bh26-collector')
+          a=json.loads((root/'verified-sources-v1').read_bytes())[2]
+          print('owner agreement',a['n'][1]==a['l'][1],all(a[k][1]>0 and a[k][1] in a[k][2] for k in 'nl'))
+          d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+          print('queue',d.execute("select role,status,count(distinct id),sum(r.stamp>unixepoch()-86400) from bh3_ai_refs r join bh3_ai using(id) group by role,status").fetchall())
+          print('old',d.execute("select count(*),sum(attempts=1 and updated=1798207697 and status='http503') from bh3_ai where status in ('http401','http403','http503')").fetchone())
+          for k in 'nl':
+           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
+           print(k,db.execute("select count(*) from work_peer").fetchone(),[x[1] for x in db.execute("pragma table_info(audience_audit)")])
+           print([x[1] for x in db.execute("pragma table_info(delivery_log_v1)")])
+           db.close()
+          for n in ('gate.py','read3.py'):
            for i,l in enumerate((base/n).read_text().splitlines(),1):
-            if (re.search(r'\bowner\b|bh3_ai|bh3_api_gate|user_id|private_chat|destination.{0,6}owner|private_route|--shadow|selection3.py',l,re.I) or (n=='selection3.py' and 42<=i<=75)) and not re.search(r'(?i)secret|password|token|api_key|private_key|[a-zA-Z0-9]{40}|https?://|[0-9]{7,}',l):
+            if (n=='gate.py' and (743<=i<=769 or 449<=i<=460) or n=='read3.py' and (1155<=i<=1177 or 1362<=i<=1430)) and not re.search(r'(?i)secret|password|api_key|private_key|[a-zA-Z0-9]{40}|https?://|[0-9]{7,}',l):
              print(i,l.strip()[:210])
-          print('candidates',[p.name for p in base.iterdir() if re.fullmatch(r'[a-zA-Z0-9._-]{1,40}',p.name) and re.search('send|deliver|route|owner|notify|private',p.name)])
-          print('bot',run('systemctl','show','zampolit73project-telegram-bot','-p','User,WorkingDirectory,EnvironmentFiles'))
+          print('date',run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
