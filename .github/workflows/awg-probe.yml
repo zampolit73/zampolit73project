@@ -1,15 +1,15 @@
-name: Intake maintenance
+name: Integration check
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '9f3c83352eee7c93f2af38a8d699d8e28917648a'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'cda3ab6c48a748004da75b01c96e9c9980b2fabc'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check intake coverage and schedule without starting clients
+      - name: Verify existing VPN and integration connectivity without credentials or service changes
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -45,137 +45,61 @@ jobs:
            if not x:raise ValueError()
           def active(s):return run('systemctl','is-active',s)=='active'
           def digest(b):return hashlib.sha256(b).hexdigest()
-          def put(p,b,mode):
-           f,t=tempfile.mkstemp(dir=p.parent)
-           with os.fdopen(f,'wb') as w:
-            w.write(b)
-            w.flush()
-            os.fchmod(f,mode)
-            os.fsync(f)
-           os.replace(t,p)
-          def unique(s,a,b):
-           ck(s.count(a)==1)
-           return s.replace(a,b)
-          def safe(p,h):
-           ck(not p.is_symlink() and p.stat().st_uid==0 and p.stat().st_nlink==1 and not p.stat().st_mode&0o022)
-           b=p.read_bytes()
-           ck(digest(b)==h)
-           return b.decode()
-          def err(e):
-           print('STOP',stage,type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__) if x.filename=='<stdin>'])
           
-          import sqlite3,datetime,json
+          import http.client,json
+          print(run('date','-u'))
+          print('vpn',run('systemctl','show','awg-select','-p','ActiveState,SubState,ExecMainStartTimestamp,NRestarts'))
+          print('units',run('systemctl','is-active','ssh','nginx','bh-route-telegram','awg-select-telegram','bh26-intake.timer','zampolit73project-telegram-reader').split())
+          print('route',run('ip','route','show','default').partition('dev ')[2].split()[:1])
           base=Path('/opt/bh26-collector')
-          root=Path('/var/lib/bh26-collector')
-          def query(db,q):
-           try:return db.execute(q).fetchall()
-           except sqlite3.Error:return None
-          def reader(k):
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-           db.execute('PRAGMA trusted_schema=OFF')
-           return db
-          def lines(name,sections):
-           b=(base/(name+'.py')).read_bytes()
-           print(name,digest(b))
-           for i,l in enumerate(b.decode().splitlines(),1):
-            if any(lo<=i<=hi for lo,hi in sections) and not re.search(r'(?i)secret|password|api_id|api_hash|access_hash|token|[A-Za-z0-9_]{40}|https?://|(?<!\d)-?\d{11,}',l):print(i,l[:280])
-          
-          print('clock',run('date','-u'),run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
-          for k in 'nl':
-           db=reader(k)
-           print(k,'now',query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 3'))
-           print('range',query(db,'select count(*),min(floor),max(floor),sum(off>0),sum(floor>=(select max(slot) from cycle_v2)),sum(floor>=(select max(slot)-3600 from cycle_v2)) from work_peer'))
-           print('topics',query(db,'select stop,count(*),sum(done) from topic_probe group by stop order by stop desc limit 3'))
-           print('pending',query(db,'select tries,seen,off>0,tid=1,count(*) from topic_probe where done=0 and stop=(select max(stop) from topic_probe) group by 1,2,3,4'))
-           print('other',query(db,'select count(*) from work_pending'),query(db,'select count(*) from delivery_log_v1'),query(db,'select count(*) from work_pause where resume>unixepoch()'))
-           print('history',query(db,'select ts,count(*),sum(done) from progress group by ts order by ts desc limit 2'))
-           db.close()
-          print('pause','authorization=[]  # Group publication paused by owner' in (base/'gate.py').read_text())
-          
-          for name in ('bh26-intake','bh26-collector','bh26-reader-n','bh26-reader-l'):
-           print(name,run('systemctl','show',name,'-p','SubState,Result,ExecMainStartTimestamp,ExecMainExitTimestamp,ExecMainStatus').replace('\n',' '))
-          print('services',run('systemctl','is-active','bh-route-telegram','awg-select','zampolit73project-telegram-reader','ssh','nginx','bh26-intake.timer').split())
-          db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
-          print('send',query(db,'select slot,complete,n,l from delivery_gate order by slot desc limit 3'))
-          for t,r in query(db,'select slot,result from runs order by slot desc limit 3'):
-           obj=json.loads(r or '{}')
-           print(t,[(role,[obj[role][i] for i in [0,1,2,3,4,5,6,11,12,13,15,16,19,20,21,25,27]]) for role in 'nl' if role in obj])
-          db.close()
-          for k,stop in [('n',1798444800),('l',1798182900)]:
-           db=reader(k)
-           print(k,query(db,"select slot,stage,requests,pages,errors,ms,added from work_log where stage in ('heads','sync') order by slot desc limit 6"))
-           print('old',query(db,'select count(*),sum(done),sum(tries>0),sum(done=0 and tries=0) from topic_probe where stop='+str(stop)))
-           print('forums',query(db,'select complete,count(*),sum(total) from topics where stop='+str(stop)+' group by complete'))
-           print('conflict',query(db,'select count(*) from topic_conflict where stop='+str(stop)))
-           print('witness',query(db,'select reported,n,ordering,phase,count(*) from list_witness where stop='+str(stop)+' group by 1,2,3,4'))
-           print('tail',query(db,'select cnt,reported,received,ordering from tail_diagnostic where stop='+str(stop)+' limit 8'))
-           print('gaps',query(db,'select floor,ceiling,off>0,last,count(*) from work_peer where floor<(select max(slot) from work_log) group by 1,2,3,4 order by floor limit 7'))
-           print('pending',query(db,'select tries,count(*) from work_pending group by tries'))
-           print('coverage',query(db,"select count(*),sum(floor>=(select max(slot) from work_log)),sum(floor>=(select max(slot)-900 from work_log)),sum(floor>=(select max(slot)-1800 from work_log)) from work_peer"))
-           print('freshness',query(db,'select floor,count(*) from work_peer group by floor order by floor desc limit 3'))
-           db.close()
-          print('end',run('date','-u'))
-          
-          for k,cut in [('n',1798444800),('l',1798182900)]:
-           db=reader(k)
-           print('audit',k)
-           q="""select t.complete,t.total,t.dated,coalesce(w.reported,-1),coalesce(w.phase,-1),coalesce(tail.cnt,-1),
-           (select count(*) from topic_probe p where p.stop=t.stop and p.ref=t.ref and p.done=0),
-           (select count(*) from topic_probe p where p.stop=t.stop and p.ref=t.ref and p.tid=1),
-           (select count(*) from topic_probe p left join topic_history h using(stop,ref,topic) where p.stop=t.stop and p.ref=t.ref and p.seen>0 and h.topic is null),
-           (select count(*) from topic_history h left join topic_index i using(stop,ref,topic) where h.stop=t.stop and h.ref=t.ref and i.topic is null)
-           from topics t left join list_witness w using(stop,ref) left join tail_diagnostic tail using(stop,ref) where t.stop="""+str(cut)
-           print(query(db,q))
-           print('missing',query(db,'select count(*) from topic_attempts a left join topics t using(stop,ref) where a.stop='+str(cut)+' and t.ref is null'))
-           print('proof',query(db,'select result,count(*) from forum_audit_v1 group by result'))
-           db.close()
-          
-          for k in 'nl':
-           db=reader(k)
-           print(k,query(db,'select result,reported,actual,extra,checked from forum_audit_v1 order by checked desc limit 4'))
-           db.close()
-          
-          import ast
-          code=(base/'read3.py').read_text()
-          tree=ast.parse(code)
-          ev={}
-          exec(compile(ast.Module([node for node in tree.body if getattr(node,'name','')=='covered'],[]),'coverage','exec'),ev)
-          for k,cut in [('n',1798444800),('l',1798182900)]:
-           db=reader(k)
-           print('covered',k,ev['covered'](db,cut))
-           print('live',query(db,'select count(*),sum(floor=(select max(slot) from work_log)),sum(floor=ceiling and off=0),count(distinct ref) from work_peer'))
-           print('guard',query(db,'select count(*) from work_inbox where ref not in (select ref from work_peer)'))
-           db.close()
-          print('pinned',all(digest((base/n).read_bytes()) in (base/'dispatch.py').read_text() for n in ['gate.py','read3.py','selection3.py']))
-          print('firewall',re.findall(r'counter packets (\d+)',run('nft','list','table','ip','bh_via_awg')))
-          print('pause active',"work['cards']=[]  # No queued or live publications" in (base/'gate.py').read_text())
-          print('timers',run('systemctl','is-active','bh26-intake.timer','bh-intake-revert-v2.timer','bh-intake-fresh-rollback.timer').split())
+          print('pause',"work['cards']=[]  # No queued or live publications" in (base/'gate.py').read_text())
+          s=(base/'selection3.py').read_text()
+          print('integration',[(v,s.count(v)) for v in ['api.openai.com','/v1/analyze','/health','API_PAUSED','shadow','X-BH3-Preflight']])
+          print('managed',[(p.name,oct(p.stat().st_mode&0o777)) for p in Path('/opt/awg-select').iterdir() if re.fullmatch(r'[A-Za-z0-9._-]{1,30}',p.name)])
+          hosts=set(re.findall(r'\bbh26-pilot\.[a-z0-9-]+\.workers\.dev\b',s))
+          print('worker match',len(hosts))
+          def check(host,path,label):
+           c=http.client.HTTPSConnection('127.0.0.1',29462,timeout=10,context=ssl.create_default_context())
+           try:
+            c.set_tunnel(host,443)
+            c.request("GET",path,headers={"Host":host,"Accept":"application/json","Connection":"close"})
+            r=c.getresponse()
+            resp=r.read(4096)
+            print(label,'https',r.status,'region',b'unsupported_country_region_territory' in resp,'missingauth',b'Missing bearer' in resp)
+           except Exception as e:
+            print(label,type(e).__name__,re.findall('Tunnel connection failed: [0-9]{3}',str(e))[:1])
+           finally:c.close()
+          if active('awg-select'):
+           print('health',Path('/run/awg-select/status').read_text().strip()[:60])
+           if len(hosts)==1:check(hosts.pop(),'/health','worker')
+           check('api.openai.com','/v1/models','openai')
+           print('checked UTC',run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIECTCCAnGgAwIBAgIUVv7Io0ZLi3cGQUfzPfUuuw68opAwDQYJKoZIhvcNAQEL
-          BQAwFDESMBAGA1UEAwwJYmgtc3RhdHVzMB4XDTI2MTIyODE1MTIwM1oXDTI2MTIz
-          MDE1MTIwM1owFDESMBAGA1UEAwwJYmgtc3RhdHVzMIIBojANBgkqhkiG9w0BAQEF
-          AAOCAY8AMIIBigKCAYEA4kuVITXuGZfkCVq0s67xqhPBDelWbWWSpeKyrX/efTrK
-          2MusYAZN99XYX+Ywj2vTqwePLifW0hLJ+hurIkA4YVmqc0QrwaEoq64BhY2Lt1Yb
-          Cf148khZcC18zFTw+imV4Smnsfb5bYSn31guuCKeaBKMc3vlmbSf+IE4GgjUYiH7
-          i1qok9j+qqh/Kq+oZvhR/Ujj+sJ5XbYKuSHvaa0CfJ6xLWTPHZ6e6pD+aHRbnlAO
-          tdYOh7MkEb2sWn/IWYJuzqpy/qbf4ij4FRdued87Gj/8npMX/DsCtrud8aE5skqj
-          eNVZWYjV81nX4qPg8TJEtmNQ7cVW7Yu2Y8uVpyLqe+DwK6Ewuhs3A/MDLdzq3lY1
-          W+2b9mhmjqQynz08FcervAEcR48e21v49kYoPJZf5aI4dm/mYtrN2hoB+OvdhxQP
-          l8QYVnYx7J9rvCx7QkI69EwDqz/MdX4u694gx8n92MeuamjjH/zjskqcRKH537Rl
-          Ndd6Br3x9mYa+oShDZMbAgMBAAGjUzBRMB0GA1UdDgQWBBQrkBkmRG7CaiB9D0sj
-          23p7iqiOITAfBgNVHSMEGDAWgBQrkBkmRG7CaiB9D0sj23p7iqiOITAPBgNVHRMB
-          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAd2vNgzsw8R+KOr6CYBeewpJ5T
-          frvhkq/KF9gtXOoTW92RqaRsag31bN+iPiNweKSxZ55XBhcX3XyTPNgCAFuosooN
-          Gev+Muy2e2khsj5xxL/jc4ZkoMZTd//aDcN4GDPTW5rbvvo8HqaQeQylTDBYplq/
-          3s8FV+ISE24sziCHnifIWHnixzj33MyjbQG35pxX3BEHz8lWr2YU1rldD6R3khKf
-          gDkpGYVSXX5vU71ul/Ln6vK7ICo7zimLiqpdBKmEr/872uVyYvbf+xQ3jd8/q8hS
-          Odhcb6RzAK8TYbF+WiC//R8VvvR61Jk7jEIZhodMf52mEwC10PBKoLvHw+dfJGuP
-          7AsT7CnJ3TEPRnUVQ9TEMpAaWKB+RNcZQS39kAr9OlQmj8JPQz+ArWEEwi05XZKp
-          Im2v27LpueaTmu2BjsD2riNCJ4tSjBkPXX1IzFUniVeGPWG3OkDcMAUtGHsrtY6z
-          o7kPBmOHFAEdRuwwTlqaUqQZN97v9/t2QG1kfBs=
+          MIIEDTCCAnWgAwIBAgIUBAatDJGTBfwgEwkOzg4p5pi8GMIwDQYJKoZIhvcNAQEL
+          BQAwFjEUMBIGA1UEAwwLcm91dGUtY2hlY2swHhcNMjYxMjI4MTgxNDE0WhcNMjYx
+          MjI5MTgxNDE0WjAWMRQwEgYDVQQDDAtyb3V0ZS1jaGVjazCCAaIwDQYJKoZIhvcN
+          AQEBBQADggGPADCCAYoCggGBALWLWOnD3UzvJ1YxyzXpXtk5fIdvHcCA+d15MKz1
+          NZFO2xfg6eOadSLRJr19ZNFdF2ENDZgwSIkq/UTI6l9FN2Dc+aObTP0VHFHXrEoi
+          XqstmIgyqITQCh/xhQ2IG9X3pU5dACWxtJcIg6Nxpq+t6UfOcA175Pw1ygsgOHg2
+          Y4dv+qMVJDm132nAaGjxcZJKEvyxpLma9OMAnlyzskYT4sZkc6294ssDNgMOWZld
+          jjOIHtd2Hry8yGuHFK06miDZHmCpqG3cFg5mxVtje83VFdaGLyhC+ElmjFbdRsvJ
+          bR/O6NyjhI5pFMLK8K250hQ1O8QzBMbXBuRpCYFjP6fDFovEuBj2VMlwxSFV+gPn
+          R10PEKjwSC7NnGp9kdCMEwumH8fC/0YLjxl66nWawI6Jc6+As1cC1KseR+2n1tbl
+          mMFAcj39EVt/kXEtvtTM2cmpd10B3IGP+07xB/eSIkuqKsgCbTg2bjsREvbnh+33
+          NI9Vx/zdyNPPQZuMbMXCp/nKvQIDAQABo1MwUTAdBgNVHQ4EFgQUW+aVizWOk1s4
+          0wl97Z9mEhjQeKMwHwYDVR0jBBgwFoAUW+aVizWOk1s40wl97Z9mEhjQeKMwDwYD
+          VR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAs1/bU0+5jrnvhUk2Fbbk
+          SqFWeWnoBx3z1jPJbJWnFvGvoKr8nV/YZLuVK2+Sx7qFlN8VQap0MA1vAdBPkn45
+          jd4rX1rRkHyxMmlojMP2qinB2SuNDodTIsso9vyw/wNJDkoPTzts79AoIFHrccW6
+          XbzNgEdxvjfD/YXpCNKeeo+OyDQg5zNHn0gN1uRWLFUofvEc8Zc4ValBvHIsjyMZ
+          Fe7yYiiyoPHV1utXuy6RwJUB0PfDrMbPPNaEZtTKsX3FxrUcKVsotSbyNAhPOoQg
+          mV6nMG2+eIQK0x+CyfLAwfc94+QKG1tWkreww2Y+ffu4sR0OonJofvNVutUx+wRC
+          nQ4DWABgYOAT02ZQ/rbpj+Zja0SyFEAPkGrUCnSQYqB7lW4vDuTu9VqWn13HnN4K
+          CjFWMZOvx6TfOMycaa+zJYwapc1uBHRXVXcPThWZyOGX0IN/RTbixdCSzmuJndXL
+          aMZ0dpKRZ4Iv3gwc7SQVbG1fz/h/jBzccc1L4SHJQ3EK
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
