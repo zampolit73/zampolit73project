@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   build:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'def66f8b62fca3ddecf9a99b9654488aead1e118'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '658b2bc9851eddb0fa835a055e11287808e4a02d'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -36,6 +36,7 @@ jobs:
            "github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
           )
           func main(){
+           os.Stdout.WriteString("START\n")
            var p struct{ Address string; Config string }
            if json.NewDecoder(os.Stdin).Decode(&p)!=nil { os.Exit(21) }
            addr,err:=netip.ParseAddr(p.Address); if err!=nil {os.Exit(22)}
@@ -43,16 +44,18 @@ jobs:
            d:=device.NewDevice(tun,conn.NewDefaultBind(),device.NewLogger(device.LogLevelSilent,""))
            if d.IpcSet(p.Config)!=nil {os.Exit(24)}
            if d.Up()!=nil {os.Exit(25)}
+           os.Stdout.WriteString("UP\n")
            tr:=&http.Transport{DialContext:n.DialContext, TLSClientConfig:&tls.Config{MinVersion:tls.VersionTLS12}, DisableKeepAlives:true}
            ctx,cancel:=context.WithTimeout(context.Background(),18*time.Second);defer cancel()
            req,_:=http.NewRequestWithContext(ctx,"GET","https://1.1.1.1/cdn-cgi/trace",nil)
            res,e:=tr.RoundTrip(req)
            status,_:=d.IpcGet()
            if !regexp.MustCompile("last_handshake_time_sec=[1-9][0-9]*").MatchString(status){os.Exit(26)}
+           os.Stdout.WriteString("HANDSHAKE\n")
            if e!=nil || res==nil || res.TLS==nil {os.Exit(27)}
            res.Body.Close()
            if res.StatusCode!=200 {os.Exit(28)}
-           d.Close()
+           os.Stdout.WriteString("HTTPS\n")
           }
           GO
           CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o probe ./cmd/singlecheck
@@ -66,7 +69,7 @@ jobs:
       digest: ${{ steps.compile.outputs.digest }}
   test:
     needs: build
-    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == 'def66f8b62fca3ddecf9a99b9654488aead1e118'
+    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == '658b2bc9851eddb0fa835a055e11287808e4a02d'
     environment: vpn-setup
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -194,15 +197,32 @@ jobs:
           blob=base64.b64decode(sys.stdin.buffer.readline(),validate=False)
           cfg=sys.stdin.buffer.read(32768)
           if hashlib.sha256(blob).hexdigest()!=sys.argv[1] or not cfg:sys.exit(8)
-          with tempfile.TemporaryDirectory(prefix='awg-check-',dir='/run') as folder:
+          with tempfile.TemporaryDirectory(prefix='awg-check-',dir='/opt') as folder:
            path=folder+'/probe'
            with open(path,'xb') as file:file.write(blob)
            os.chmod(path,0o755)
-           os.chmod(folder,0o711)
+           os.chmod(folder,0o755)
            cmd=['systemd-run','--quiet','--wait','--pipe','--collect','--service-type=exec','--setenv=GOMAXPROCS=1','--setenv=GOMEMLIMIT=64MiB']
            for rule in ['DynamicUser=yes','NoNewPrivileges=yes','ProtectSystem=strict','ProtectHome=yes','PrivateTmp=yes','PrivateDevices=yes','CapabilityBoundingSet=','RestrictNamespaces=yes','ProtectKernelTunables=yes','ProtectControlGroups=yes','RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX','MemoryMax=150M','CPUQuota=25%','TasksMax=24','RuntimeMaxSec=30','LimitCORE=0','Nice=15','UMask=0077']:
             cmd+=['-p',rule]
-           try:rc=sp.run(cmd+[path],input=cfg,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=38).returncode
+           try:
+            def invoke(command):
+             p=sp.run(command+[path],input=cfg,stdout=sp.PIPE,stderr=sp.PIPE,timeout=38,cwd='/')
+             out=p.stdout.splitlines()
+             code=p.returncode
+             if b'HTTPS' in out and code==0:return 0
+             if b'START' in out:
+              if 21<=code<=28:return code
+              if b'HANDSHAKE' in out:return 67
+              if b'UP' in out:return 66
+              return 65
+             for j,s in enumerate([b'Permission denied',b'Failed to set',b'Failed to start',b'Failed to find',b'Unknown assignment',b'not found',b'Invalid argument',b'Failed to connect',b'Unknown option',b'unrecognized option',b'Failed to fork']):
+              if s.lower() in p.stderr.lower():return 100+j
+             return 120+abs(code)
+            rc=invoke(cmd)
+            if rc>=100:
+             print("SANDBOX",rc)
+             rc=invoke(['setpriv','--reuid=nobody','--regid=nogroup','--clear-groups','--no-new-privs','--bounding-set=-all','--inh-caps=-all','--ambient-caps=-all','--reset-env','env','GOMEMLIMIT=64MiB','GOMAXPROCS=1','timeout','28','nice','-n','18','prlimit','--cpu=6','--core=0','--as=1500000000','--'])
            except Exception:rc=99
           print('CLEAN',not os.path.exists(folder))
           b=state()
@@ -211,7 +231,7 @@ jobs:
           PY
           program=$(base64 -w0 "$work/check")
           { base64 -w0 probe; echo; python3 -I -B "$work/parse" 2>/dev/null; } | timeout 70 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -c \"import base64;exec(base64.b64decode('$program'))\" '$DIGEST'" >"$work/out" 2>"$work/err" || result=$?
-          grep -Ex 'CLEAN (True|False)|ROUTES (True|False) SERVICES (True|False) TEST [0-9]+' "$work/out" || true
+          grep -Ex 'SANDBOX [0-9]+|CLEAN (True|False)|ROUTES (True|False) SERVICES (True|False) TEST [0-9]+' "$work/out" || true
           test "${result:-0}" = 0
           grep -qx 'CLEAN True' "$work/out"
           grep -qx 'ROUTES True SERVICES True TEST 0' "$work/out"
