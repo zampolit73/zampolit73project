@@ -1,131 +1,20 @@
-name: Selective AmneziaWG routing
+name: Private routing verification
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
-  build:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'cc79e62623bad9498f7c7842fd337a0d47048b5a'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version: '1.25.x'
-          cache: false
-      - name: Build pinned upstream userspace network stack
-        id: compile
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fLsS --retry 2 https://codeload.github.com/amnezia-vpn/amneziawg-go/tar.gz/1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11 | tar xz --strip-components=1
-          mkdir -p cmd/singlecheck
-          cat >cmd/singlecheck/main.go <<'GO'
-          package main
-          import(
-           "bufio"; "context"; "crypto/tls"; "encoding/json"; "fmt"; "io"; "net"; "net/http"; "net/netip"; "os"; "strings"; "sync/atomic"; "time"; "syscall"; "unsafe"
-           "github.com/amnezia-vpn/amneziawg-go/v3/conn"
-           "github.com/amnezia-vpn/amneziawg-go/v3/device"
-           "github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
-          )
-          var stack *netstack.Net
-          var allowed=map[string]bool{}
-          var ranges []netip.Prefix
-          var jobs=make(chan struct{},80)
-          var tg,api atomic.Uint64
-          func original(c *net.TCPConn)string{
-           f,e:=c.SyscallConn(); if e!=nil{return ""}
-           var raw [16]byte; size:=uint32(16)
-           var errno syscall.Errno
-           err:=f.Control(func(fd uintptr){_,_,errno=syscall.Syscall6(syscall.SYS_GETSOCKOPT,fd,syscall.IPPROTO_IP,80,uintptr(unsafe.Pointer(&raw[0])),uintptr(unsafe.Pointer(&size)),0)})
-           if err!=nil||errno!=0||size!=16{return ""}
-           a:=netip.AddrFrom4([4]byte{raw[4],raw[5],raw[6],raw[7]})
-           port:=uint16(raw[2])<<8|uint16(raw[3])
-           if port!=443&&port!=80&&port!=5222{return ""}
-           for _,r:=range ranges{if r.Contains(a){return netip.AddrPortFrom(a,port).String()}}
-           return ""
-          }
-          func dial(dst string)(net.Conn,error){
-           ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
-           return stack.DialContext(ctx,"tcp4",dst)
-          }
-          func relay(c *net.TCPConn,proxy bool){
-           defer func(){c.Close();<-jobs}()
-           c.SetDeadline(time.Now().Add(18*time.Second))
-           var src io.Reader=c
-           var dst string
-           if proxy{
-            b:=bufio.NewReader(io.LimitReader(c,8192))
-            r,e:=http.ReadRequest(b)
-            if e!=nil||r.Method!="CONNECT"||!allowed[strings.ToLower(r.Host)]||b.Buffered()>0{return}
-            dst=strings.ToLower(r.Host)
-           }else{dst=original(c);if dst==""{return}}
-           v,e:=dial(dst);if e!=nil{return};defer v.Close()
-           if proxy{fmt.Fprint(c,"HTTP/1.1 200 Connection Established\r\n\r\n");api.Add(1)}else{tg.Add(1)}
-           c.SetDeadline(time.Time{})
-           done:=make(chan struct{},2)
-           go func(){io.Copy(v,src);done<-struct{}{}}()
-           go func(){io.Copy(c,v);done<-struct{}{}}()
-           <-done
-          }
-          func listen(addr string,proxy bool){
-           l,e:=net.Listen("tcp4",addr);if e!=nil{os.Exit(31)}
-           go func(){for{c,e:=l.Accept();if e!=nil{os.Exit(32)}
-           select{case jobs<-struct{}{}:go relay(c.(*net.TCPConn),proxy);default:c.Close()}
-           }}()
-          }
-          func healthy(host string)bool{
-           c,e:=dial(host+":443");if e!=nil{return false};defer c.Close()
-           c.SetDeadline(time.Now().Add(10*time.Second))
-           return tls.Client(c,&tls.Config{ServerName:host,MinVersion:tls.VersionTLS12}).Handshake()==nil
-          }
-          func main(){
-           var p struct{Address,Config,Worker string}
-           b,e:=os.ReadFile(os.Getenv("CREDENTIALS_DIRECTORY")+"/profile");if e!=nil||json.Unmarshal(b,&p)!=nil{os.Exit(21)}
-           addr,e:=netip.ParseAddr(p.Address);if e!=nil{os.Exit(22)}
-           for _,s:=range strings.Fields("91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24"){ranges=append(ranges,netip.MustParsePrefix(s))}
-           for _,s:=range []string{"oauth2.googleapis.com","sheets.googleapis.com","www.googleapis.com","docs.google.com","api.telegram.org","t.me",p.Worker}{if s!=""{allowed[s+":443"]=true}}
-           t,n,e:=netstack.CreateNetTUN([]netip.Addr{addr},[]netip.Addr{netip.MustParseAddr("1.1.1.1"),netip.MustParseAddr("1.0.0.1")},1280);if e!=nil{os.Exit(23)}
-           stack=n
-           d:=device.NewDevice(t,conn.NewDefaultBind(),device.NewLogger(device.LogLevelSilent,""))
-           if d.IpcSet(p.Config)!=nil||d.Up()!=nil{os.Exit(24)}
-           listen("127.0.0.1:29461",false);listen("127.0.0.1:29462",true)
-           failures:=0
-           for{
-            if healthy("1.1.1.1")||healthy("api.telegram.org"){failures=0}else{failures++}
-            if failures>=3{os.Exit(33)}
-            os.WriteFile("/run/awg-select/status",[]byte(fmt.Sprintf("%d %d %d\n",failures,tg.Load(),api.Load())),0600)
-            time.Sleep(90*time.Second)
-           }
-          }
-          GO
-          CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o probe ./cmd/singlecheck
-          echo "digest=$(sha256sum probe | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: public-probe
-          path: probe
-          retention-days: 1
-    outputs:
-      digest: ${{ steps.compile.outputs.digest }}
-  test:
-    needs: build
-    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == 'cc79e62623bad9498f7c7842fd337a0d47048b5a'
-    environment: vpn-setup
+  observe:
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'c948295e07c599beceff05dbab7687e292d6c2ed'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: public-probe
-      - name: Enable only approved destinations after preflight with rollback
+      - name: Read selected service and routing metadata
         shell: bash
         env:
-          PROFILE: ${{ secrets.AMNEZIA_CONFIG }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PWD: ${{ secrets.VPS_PWD }}
-          DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
           umask 077
@@ -143,234 +32,65 @@ jobs:
           key=$(ssh-keygen -E sha256 -lf "$work/host" | awk 'NR==1 {print $2}')
           [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
           echo 'PASS known host identity'
-          echo "$DIGEST  probe" | sha256sum -c -
-          cat >"$work/parse" <<'PY'
-          import configparser,base64,re,ipaddress
-          names={v.replace('_',''):v for v in 'header_protection_key content_padding_addition rekey_after_time rekey_timeout reject_after_time keepalive_timeout max_handshake_attempts random_trailers disable_cookies'.split()}
-          stage=40
-          def validate(raw):
-           global stage
-           raw=raw.strip().lstrip('\ufeff').strip()
-           if not raw:sys.exit(41)
-           if raw.startswith('vpn://'):sys.exit(42)
-           if raw.startswith('{'):sys.exit(43)
-           if not '[Interface]' in raw:sys.exit(44)
-           stage=45
-           raw='\n'.join(l.strip() for l in raw.splitlines() if not re.match(r'(?i)^\s*(dns|mtu|listenport|persistentkeepalive)\s*=',l) and not re.fullmatch(r'(?i)\s*i[1-5]\s*=\s*',l))
-           if len(raw)>16000 or '\0' in raw:raise ValueError()
-           p=configparser.ConfigParser(interpolation=None,delimiters=('=',),empty_lines_in_values=False,default_section='DISABLED')
-           p.read_string(raw.lstrip('\ufeff'))
-           if p.defaults() or p.sections()!=['Interface','Peer']:raise ValueError()
-           for s,required,allowed in [('Interface','privatekey address','address privatekey mtu dns jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5 headerprotectionkey contentpaddingaddition rekeyaftertime rekeytimeout rejectaftertime keepalivetimeout maxhandshakeattempts randomtrailers disablecookies'),('Peer','publickey endpoint allowedips','publickey endpoint allowedips presharedkey persistentkeepalive advancedsecurity')]:
-            if not set(required.split())<=set(p[s]):sys.exit(46)
-            extra=set(p[s])-set(allowed.split())
-            if extra & {'preup','postup','predown','postdown'}:sys.exit(47)
-            if extra & {'hpk','cpa','headerprotectionkey','randomtrailers','relaykey','relaypath'}:sys.exit(48)
-            if extra:sys.exit(49)
-            for k,val in p[s].items():
-             stage=50
-             if not val or not val.isascii() or not val.isprintable():raise ValueError()
-             stage=51
-             if k.endswith('key') and len(base64.b64decode(val,validate=True))!=32:raise ValueError()
-             stage=52
-             if k in ('address','allowedips','dns'):
-              for x in val.split(','): {'address':ipaddress.ip_interface,'allowedips':ipaddress.ip_network,'dns':ipaddress.ip_address}[k](x.strip())
-             stage=53
-             if k=='endpoint':
-              h,port=val.rsplit(':',1)
-              try:ipaddress.ip_address(h.strip('[]'))
-              except ValueError:
-               if not re.fullmatch(r'[a-zA-Z0-9.-]{3,253}',h):sys.exit(53)
-               import socket
-               h=socket.gethostbyname(h)
-               p[s][k]=h+':'+port
-              if not ipaddress.ip_address(h.strip('[]')).is_global or not 0<int(port)<65536:raise ValueError()
-             stage=54
-             if k in 'jc jmin jmax mtu s1 s2 s3 s4 persistentkeepalive'.split() and not val.isdecimal():raise ValueError()
-             stage=55
-             if k in 'h1 h2 h3 h4'.split() and not re.fullmatch(r'\d{1,10}(-\d{1,10})?',val):raise ValueError()
-             stage=56
-             if k in 'i1 i2 i3 i4 i5'.split() and not re.fullmatch(r'[a-zA-Z0-9<>: ._/-]+',val):raise ValueError()
-           return p
-          import os,json,sys
+          timeout 85 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
+          import subprocess as sp,os,re,socket,ssl
+          def run(*a):
+           return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
+          for u in ['awg-select','awg-select-telegram','bh26-intake','bh26-intake.timer','ssh','nginx','php8.3-fpm','darkforge-studio','zampolit73project-telegram-bot','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge','zampolit73project-vacancy-source-worker']:
+           print(u,run('systemctl','show',u,'-p','ActiveState,UnitFileState,Result,ExecMainExitTimestamp,NRestarts,MemoryCurrent,ActiveEnterTimestamp','--value').replace('\n',' '))
+          print('direct',len(run('ip','route','show','default').splitlines()),run('ip','rule').count('lookup'))
+          print('nft',re.findall(r'counter packets [0-9]+',run('nft','list','table','ip','awg_select')))
+          print('stats',open('/run/awg-select/status').read().strip() if os.path.exists('/run/awg-select/status') else 'absent')
+          print('profile access',oct(os.stat('/opt/awg-select/profile').st_mode & 511) if os.path.exists('/opt/awg-select/profile') else 'absent')
+          print('tg connections via redirect',sum('29461' in l for l in run('ss','-Hnt','state','established').splitlines()))
+          print('direct .ru excluded',b'.ru' in sp.check_output(['systemctl','show','bh26-intake.service','-p','Environment']))
+          print('site',run('curl','--max-time','8','-so','/dev/null','-w','%{http_code}','--resolve','zampolit73.duckdns.org:443:127.0.0.1','https://zampolit73.duckdns.org/up'))
+          print('api',run('curl','--max-time','8','-so','/dev/null','-w','%{http_code}','https://api.telegram.org/'))
+          print('timer',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          import glob
+          for path in glob.glob('/opt/bh26-collector/*.py'):
+           if os.path.basename(path) not in ('dispatch.py','read3.py','selection3.py'):continue
+           src=open(path).read()
+           print(os.path.basename(path),[(p,src.count(p)) for p in ['env=', 'env =','os.environ.copy','os.environ.clear','ProxyHandler','build_opener','urlopen(','socks','MTProxy','subprocess.run','os.exec','setuid','sudo','runuser'] if p in src])
+           print('proxy mode',sorted(set(re.findall(r'\b(?:[A-Z_]*PROXY[A-Z_]*|[A-Z_]*DELIVERY[A-Z_]*|[A-Z_]*PAUSE[A-Z_]*)\b',src)))[:22])
+          print('bridges',[(l.split()[3],l.split()[4].split(',')[0]) for l in run('ss','-Hntp','state','established').splitlines() if len(l.split())>4 and any(y in l for y in ['tg-ws','python','php','connector'])][:18])
+          print('service access',run('systemctl','show','awg-select.service','-p','User,DynamicUser,NoNewPrivileges'))
+          print('timer guard',run('systemctl','is-active','awg-select-rollback-83fa97.timer'))
+          print('tg endpoint handshake')
           try:
-           p=validate(os.environ['PROFILE'])
-           i,q=p['Interface'],p['Peer']
-           stage=57
-           addr=next(ipaddress.ip_interface(x.strip()).ip for x in i['address'].split(',') if ':' not in x)
-           stage=58
-           if '0.0.0.0/0' not in q['allowedips'].replace(' ','').split(','):raise ValueError()
-           stage=59
-           def key(v):return base64.b64decode(v,validate=True).hex()
-           c=['private_key='+key(i['privatekey'])]
-           for k,v in i.items():
-            if k not in ('privatekey','address','dns','mtu'):
-             if k=='jc' and int(v)>100:raise ValueError()
-             if k in ('s1','s2','s3','s4','jmin','jmax') and int(v)>1600:raise ValueError()
-             if k in names:
-              stage=60
-              if k=='headerprotectionkey':v=key(v)
-              elif k in ('randomtrailers','disablecookies'):
-               if v.lower() not in ('true','false','0','1','yes','no','on','off'):raise ValueError()
-               v='true' if v.lower() in ('true','1','yes','on') else 'false'
-              elif not re.fullmatch(r'[0-9]{1,5}(-[0-9]{1,5})?',v):raise ValueError()
-              k=names[k]
-             c.append(k+'='+v)
-           c.append('public_key='+key(q['publickey']))
-           if 'presharedkey' in q:c.append('preshared_key='+key(q['presharedkey']))
-           c+=['endpoint='+q['endpoint'],'allowed_ip=0.0.0.0/0']
-           print(json.dumps({'Address':str(addr),'Config':'\n'.join(c)+'\n'}))
-          except Exception:sys.exit(stage)
-          PY
-          python3 -I -B "$work/parse" >/dev/null 2>/dev/null || { rc=$?; echo Profile rejected code $rc; exit 42; }
-          echo 'Profile validated'
-          cat >"$work/check" <<'PY'
-          import os,sys,subprocess as sp,tempfile,hashlib,base64,resource
-          resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-          def read(*args):
-           return sp.check_output(args,stderr=sp.DEVNULL,timeout=4)
-          def state():
-           units=read("systemctl","list-units","--no-legend","--plain","--type=service","--state=running").decode().splitlines()
-           names=[l.split()[0] for l in units if l and l.split()[0].startswith(('nginx','php','ssh.','zampolit','darkforge'))]
-           return (read("ip","-4","route","show","default"),read("ip","-6","route","show","default"),read("ip","rule"),read("systemctl","show","-p","Id,ActiveState,MainPID",*sorted(names)),read("systemctl","is-active","bh26-intake.timer","ssh.service","nginx","php8.3-fpm"))
-          a=state()
-          if not a[0] or os.getuid()!=0:sys.exit(7)
-          blob=base64.b64decode(sys.stdin.buffer.readline(),validate=False)
-          cfg=sys.stdin.buffer.read(32768)
-          if hashlib.sha256(blob).hexdigest()!=sys.argv[1] or not cfg:sys.exit(8)
+           with socket.create_connection(('149.154.167.220',443),timeout=6) as s:
+            with ssl.create_default_context().wrap_socket(s,server_hostname='api.telegram.org') as t:print(t.version())
+          except Exception as e:print(type(e).__name__)
+          print('stats2',open('/run/awg-select/status').read().strip() if os.path.exists('/run/awg-select/status') else 'absent')
           
-          import time, json, re, socket,ssl, signal, pathlib,concurrent.futures
-          from pathlib import Path
-          os.umask(0o077)
-          root=Path('/opt/awg-select')
-          sd=Path('/etc/systemd/system')
-          svc=sd/'awg-select.service'
-          net=sd/'awg-select-telegram.service'
-          drop=sd/'bh26-intake.service.d/85-awg-select.conf'
-          undo=root/'rollback'
-          status=Path('/run/awg-select/status')
-          guard='awg-select-rollback-83fa97'
-          def cmd(*args,timeout=18):
-           return sp.run(args,check=True,timeout=timeout,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
-          def setfile(path,data,mode):
-           with path.open('xb') as h:
-            h.write(data if type(data)==bytes else data.encode())
-           os.chmod(path,mode)
-          def check(x):
-           if not x:raise RuntimeError()
-          def verify(host,addr=None,proxy=True):
-           with socket.create_connection(('127.0.0.1',29462) if proxy else (addr or host,443),timeout=15) as c:
-            if proxy:
-             c.sendall(('CONNECT '+host+':443 HTTP/1.1\r\nHost: '+host+':443\r\n\r\n').encode())
-             check(b' 200 ' in c.recv(1024))
-            with ssl.create_default_context().wrap_socket(c,server_hostname=host) as t:
-             check(t.version())
-          def emit(x):print('STEP',x,flush=True)
-          def stable():
-           b=state()
-           check(a[:3]==b[:3] and a[3:]==b[3:])
-          def checkprofile():
-           obj=json.loads(cfg)
-           src=Path('/opt/bh26-collector/selection3.py').read_text()
-           domains=set(re.findall(r'https://([a-zA-Z0-9.-]+\.workers\.dev)',src))
-           check(len(domains)==1)
-           worker=domains.pop()
-           obj['Worker']=worker
-           return worker,json.dumps(obj)
-          def handler(*args):raise RuntimeError()
-          def counter():
-           return int(re.search(rb'counter packets (\d+)',read('nft','list','table','ip','awg_select'))[1])
-          def localweb():
-           with socket.create_connection(('127.0.0.1',443),timeout=5) as c:
-            with ssl.create_default_context().wrap_socket(c,server_hostname='zampolit73.duckdns.org') as t:
-             t.sendall(b'GET /up HTTP/1.1\r\nHost: zampolit73.duckdns.org\r\nConnection: close\r\n\r\n')
-             check(b' 200 ' in t.recv(256))
-          emit(0)
-          worker,profile=checkprofile()
-          emit(1)
-          for p in [root,svc,net,drop,status,sd/(guard+'.timer')]:check(not os.path.lexists(p))
-          check(not drop.parent.is_symlink())
-          check(not read('ip','-6','route','show','default'))
-          check(b'awg_select' not in read('nft','list','tables'))
-          check(b'29461' not in read('ss','-Hltn') and b'29462' not in read('ss','-Hltn'))
-          for _ in range(38):
-           if read('systemctl','show','bh26-intake.service','-p','SubState','--value').strip()==b'dead':break
-           time.sleep(1)
-          else:raise RuntimeError()
-          check(read('id','-u','zampolit-reader').strip()==b'999')
-          check(read('id','-u','www-data').strip()==b'33')
-          check(int(re.search(r'MemAvailable:\s+(\d+)',Path('/proc/meminfo').read_text())[1])>350000)
-          localweb()
-          emit(2)
-          signal.signal(signal.SIGHUP,handler)
-          signal.signal(signal.SIGTERM,handler)
-          root.mkdir()
-          root.chmod(0o755)
-          try:
-           setfile(undo,"#!/bin/sh\nset -eu\ncd /\nsystemctl disable --now awg-select-telegram.service >/dev/null 2>&1 || true\nnft delete table ip awg_select 2>/dev/null || true\nrm -f /etc/systemd/system/bh26-intake.service.d/85-awg-select.conf\nrmdir /etc/systemd/system/bh26-intake.service.d 2>/dev/null || true\nsystemctl disable --now awg-select.service >/dev/null 2>&1 || true\nrm -f /etc/systemd/system/awg-select.service /etc/systemd/system/awg-select-telegram.service\nsystemctl daemon-reload\ncd /opt/awg-select\nrm -f connector telegram.nft profile rollback\ncd /\nrmdir /opt/awg-select\n",0o700)
-           cmd('systemd-run','--unit='+guard,'--on-active=240s','--timer-property=AccuracySec=1s','/bin/sh',str(undo))
-           emit(3)
-           setfile(root/'profile',profile,0o600)
-           setfile(root/'connector',blob,0o755)
-           setfile(root/'telegram.nft',"table ip awg_select {\n chain outgoing {\n  type nat hook output priority -105; policy accept;\n  ip daddr { 91.108.56.0/22, 91.108.4.0/22, 91.108.8.0/22, 91.108.16.0/22, 91.108.12.0/22, 149.154.160.0/20, 91.105.192.0/23, 91.108.20.0/22, 185.76.151.0/24 } tcp dport { 80, 443, 5222 } meta skuid { 0, 33, 999 } counter redirect to :29461\n }\n}\n",0o600)
-           emit(31)
-           cmd('nft','--check','-f',str(root/'telegram.nft'))
-           setfile(svc,"[Unit]\nDescription=Selective AmneziaWG userspace connector\nAfter=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n[Service]\nType=exec\nDynamicUser=yes\nLoadCredential=profile:/opt/awg-select/profile\nExecStart=/opt/awg-select/connector\nEnvironment=GOMAXPROCS=1 GOMEMLIMIT=72MiB\nNoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\nPrivateDevices=yes\nCapabilityBoundingSet=\nRestrictNamespaces=yes\nProtectKernelTunables=yes\nProtectControlGroups=yes\nRestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX\nMemoryMax=160M\nCPUQuota=35%\nTasksMax=32\nLimitCORE=0\nNice=10\nUMask=0077\nRuntimeDirectory=awg-select\nRuntimeDirectoryMode=0700\nRestart=always\nRestartSec=6\nStandardOutput=null\nStandardError=null\n[Install]\nWantedBy=multi-user.target\n",0o644)
-           setfile(net,"[Unit]\nDescription=Telegram IPv4 outbound routing only\nAfter=awg-select.service nftables.service\nWants=awg-select.service\nBefore=bh26-intake.service zampolit73project-telegram-ws-bridge.service zampolit73project-telegram-bot.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/nft -f /opt/awg-select/telegram.nft\nExecStop=-/usr/sbin/nft delete table ip awg_select\n[Install]\nWantedBy=multi-user.target\n",0o644)
-           cmd('systemctl','daemon-reload')
-           cmd('systemctl','start',svc.name)
-           emit(4)
-           for _ in range(55):
-            if status.exists() and status.read_text().startswith('0 '):break
-            time.sleep(1)
-           else:raise RuntimeError()
-           emit(5)
-           def test(pair):
-            idx,host=pair
-            for _ in range(2):
-             try:verify(host);emit(idx);return True
-             except Exception:pass
-            return False
-           with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-            check(all(list(pool.map(test,enumerate(['api.telegram.org','oauth2.googleapis.com','sheets.googleapis.com','www.googleapis.com',worker],11)))))
-           stable()
-           emit(6)
-           cmd('systemctl','start',net.name)
-           check(counter()>=0)
-           emit(61)
-           verify('api.telegram.org',proxy=False)
-           check(counter()>0)
-           emit(7)
-           with socket.create_connection(('149.154.167.220',443),timeout=9) as s:pass
-           check(counter()>=2)
-           localweb()
-           check(read('systemctl','show','bh26-intake.service','-p','SubState','--value').strip()==b'dead')
-           if not drop.parent.exists():drop.parent.mkdir(mode=0o755);drop.parent.chmod(0o755)
-           setfile(drop,"[Unit]\nAfter=awg-select.service\nWants=awg-select.service\n[Service]\nEnvironment=\"https_proxy=http://127.0.0.1:29462\" \"HTTPS_PROXY=http://127.0.0.1:29462\" \"NO_PROXY=127.0.0.1,localhost,::1,hireseeker.ru,.ru\" \"no_proxy=127.0.0.1,localhost,::1,hireseeker.ru,.ru\"\n",0o644)
-           cmd('systemctl','daemon-reload')
-           check(b'https_proxy=http://127.0.0.1:29462' in read('systemctl','show','bh26-intake.service','-p','Environment'))
-           emit(8)
-           cmd('systemctl','enable',svc.name,net.name)
-           cmd('systemctl','is-active',svc.name,net.name,'ssh','nginx','bh26-intake.timer')
-           stable()
-           localweb()
-           check(read('systemctl','show',svc.name,'-p','NRestarts','--value').strip()==b'0')
-           cmd('systemctl','stop',guard+'.timer')
-           emit(9)
-          except BaseException:
-           signal.signal(signal.SIGHUP,signal.SIG_IGN)
-           signal.signal(signal.SIGTERM,signal.SIG_IGN)
-           if undo.exists():
-            cmd('/bin/sh',str(undo),timeout=35)
-            sp.run(['systemctl','stop',guard+'.timer'],stderr=sp.DEVNULL)
-            stable()
-            check(not root.exists() and b'awg_select' not in read('nft','list','tables'))
-            emit(90)
-           sys.exit(1)
-          
-          PY
-          program=$(base64 -w0 "$work/check")
-          { base64 -w0 probe; echo; python3 -I -B "$work/parse" 2>/dev/null; } | timeout 225 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -c \"import base64;exec(base64.b64decode('$program'))\" '$DIGEST'" >"$work/out" 2>"$work/err" || result=$?
-          grep -Ex 'STEP [0-9]{1,2}' "$work/out" || true
-          test "${result:-0}" = 0
-          grep -qx 'STEP 9' "$work/out"
+          DIAGNOSTIC
+          cat >"$work/cert" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIID/zCCAmegAwIBAgIUQh5/Xs/dUWmw2ZcJgIUxxP60msUwDQYJKoZIhvcNAQEL
+          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxMzQ5MzZaFw0yNjEyMzAxMzQ5
+          MzZaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
+          AoIBgQDgDgq4qOPQT3ORReJGLLFueznemko54esWJN4UyKA8L3z2iD4Gi30WvEX1
+          bd26ofEN9BxLpz2IselTKYVu2dbOMNpEkUtKIJNoGljBgab1rMMbY0OYHEGrg1aD
+          Gymev0P1cOieXWt1LMl3czjyNu+nYQNTnADQJWFgPqDL0h/jeH/zQZbHP5O9892t
+          zazdYtX0hXP+6rGcHhX0hcRfPrEcbqLZvFKbX8BUtAGBWLUcVzb8UaKpEWFXIrzZ
+          mX/QeT46ZclwjeQVQRN5c60zfS026J0rIJtwq1PMUs+lhJnI5kZaFJ5vNHk3TxEt
+          WCuJMCDOVXhz4eoIrkhAJjQUdZAmEDSQVPVXyq8HqXO6s+B7fpxzna0sdpFY08xl
+          b9bcpnZq+lPz+38f/Z0GnBrWlrXu05oNNYCxtuuQ1b6rZbeHNCHaOCfP19XcBUjq
+          inOLuzdz/f+FzuUVYtgkZABgnlgkgI7B2EFEjcs1I09a9yL0pqyxexMB+WvTuE6P
+          qh4V8c8CAwEAAaNTMFEwHQYDVR0OBBYEFJ4OfI/Bw7S0mz+LFtfIzVqUngbZMB8G
+          A1UdIwQYMBaAFJ4OfI/Bw7S0mz+LFtfIzVqUngbZMA8GA1UdEwEB/wQFMAMBAf8w
+          DQYJKoZIhvcNAQELBQADggGBAFSyXf6s+ZSDkUJHwbC7sGrwsO8EIXlcOG9vNVDi
+          n9z562FGO7gNhv/LvTsXFFL3rKD0F7om7VfUGcM96okwOkgKbUnev739zbhewm57
+          3SU2zc+g7hbUQyp+pVnuWHQ38FwlsU3RRuYPfcJR1dvFMLOTKPSqTic9fRPRSGkK
+          jWK56lP3sw0DBFs3N2PlFRWOovbrzd8qMh8oSl7gr80OfnIBst3/tBf/Rzu0vGMP
+          mNPw1UnaTpv1DdFvMOWIM30+9w+Po54MN6MkbPWc+Wz8sHTHRumehmBatU3wq/kW
+          qBY3w41IJcMEmg/MrVpAaS55Aq8kFds7E1PGb6v+oCm+c+a+w8i9Cq9fB/HgWO9y
+          JLy6TW19mjvPJfx1EK4RDLGsAhu84v0UrslrjtPQKJ1kyRBbLws0nv7UmAxeX+J0
+          U/hWhqhgnx5cq2iU+g0H/CNY7NSoOK1Zc/uGZ6j94i4Z7oEeEPvI7LiGRlpimLRd
+          jplLAqHcz6Xi+AKmJFtWkxjp1w==
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -binary -aes256 -outform DER -in "$work/result" -out "$work/sealed" "$work/cert"
+          echo BEGINSEALED
+          base64 "$work/sealed"
+          echo ENDSEALED
