@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '8684c0142c0849b15afb28c7b042a97d21bb89fe'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'ee63ddc13160f58490a9f60a34580cc4bd32a7e9'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Retry a synthetic BH analysis through the configured VPN with existing budget controls
+      - name: Verify authenticated synthetic request to the pilot endpoint over Amnezia
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -46,6 +46,7 @@ jobs:
           def active(s):return run('systemctl','is-active',s)=='active'
           def digest(b):return hashlib.sha256(b).hexdigest()
           
+          os.umask(0o077)
           import ast,urllib.request,urllib.error,urllib.parse,json
           def attempt():
            p=Path('/opt/bh26-collector/selection3.py')
@@ -64,7 +65,12 @@ jobs:
            for name in ('no_proxy','NO_PROXY'):os.environ[name]=''
            env={'__name__':'pilot_diagnostic','__file__':str(p)}
            exec(compile(ast.Module(body=clean,type_ignores=[]),'client','exec'),env)
-           u=env['PILOT']
+           origin=urllib.parse.urlsplit(env['PILOT'])
+           u='https://'+origin.netloc
+           ck(origin.scheme=='https')
+           print('analyze endpoint',origin.path=='/v1/analyze')
+           for i,l in enumerate(code.decode().splitlines(),1):
+            if 129<=i<=140 and len(l)<270 and not re.search('(?i)secret|password|api_key|[a-zA-Z0-9_]{35}',l):print(i,l[:220])
            ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
            data=dict(role='python',grade='middle',format='hybrid',rate=False,required=['fastapi','python'],optional=['redis'],evidence=['python','redis'])
            env['validate_input'](data)
