@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'dfff50120a0f458eb09a4073619172a900f16b3e'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'f404921007be52188c7a2ebfdc89dfb34e517244'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,55 +37,31 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import sqlite3,datetime
-          try:
-           db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
-           db.execute('pragma query_only=1')
-           for t in ['intake_receipts','intake_stats','runs']:
-            cols=[r[1] for r in db.execute('pragma table_info('+t+')')]
-            print(t,cols[:36])
-            good=[s for s in ['slot','role','ok','success','errors','scanned','n','l','unique_count','joint','blocked','sent','started','finished','coverage','read_ok','source_count','chat_count','chats_ok','delivery_enabled','delivered','status','mode','paused','delivery','matched'] if s in cols]
-            if 'slot' in good:
-             for row in db.execute("select "+','.join(good)+" from "+t+" order by slot desc limit 5"):
-              print(t,[v if (isinstance(v,int) and (0<=v<1000000 or k=='slot')) or v in ['N','L','n','l','ok','success','fail','failed','paused','disabled','blocked','error','ready'] else '-' for k,v in zip(good,row)])
+          import json,sqlite3
+          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
+          def safe(data,prefix=''):
+           if isinstance(data,dict):
+            print('keys',prefix,[k for k in data.keys() if re.fullmatch('[a-zA-Z_]{1,38}',k)][:50])
+            for k,v in data.items():
+             if re.fullmatch('[a-zA-Z_]{1,38}',k) and not re.search('body|address|login|name|key|phone|person|text|token|finger|secret|user|email|hash|title|_id|link|url|chat_ids|password',k,re.I):
+              if isinstance(v,dict) and len(prefix)<24:safe(v,prefix+k+'.')
+              elif isinstance(v,(int,float)) and 0<=v<100000 or isinstance(v,str) and v.lower() in ('ok','success','error','paused','true','false','disabled','enabled','failed','partial','blocked','done','n','l','read_only','pass'):print(prefix+k,v)
+          for slot,v in db.execute("select slot,result from runs order by slot desc limit 1"):
+           print('slot',slot,type(v).__name__)
+           try:safe(json.loads(v))
+           except Exception as e:print(type(e).__name__)
+          db.close()
+          for n in ('N','L','n','l'):
+           p='/var/lib/bh26-reader-'+n+'/bh26-window-v1.sqlite'
+           if not os.path.exists(p):continue
+           print(n)
+           db=sqlite3.connect('file:'+p+'?mode=ro',uri=True,timeout=1)
+           print([x[0] for x in db.execute("select name from sqlite_master where type='table'") if re.fullmatch('[a-zA-Z_0-9]{1,40}',x[0])][:20])
            db.close()
-          except Exception as e:print(type(e).__name__)
-          for n in ['read3','selection3','dispatch']:
-           s=open('/opt/bh26-collector/'+n+'.py').read()
-           print(n,[l.strip()[:140] for l in s.splitlines() if re.match('^(?:pause_path|work_pause|paused|PAUSE|WORK_PAUSE|def paused|def work_pause)',l.strip()) and not re.search('secret|token|password|session|@',l,re.I)][:6])
-          for u in ['zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge','bh26-intake','awg-select']:
-           print(u)
-           for start,end in [('13:50:00','13:54:25'),('13:54:35','13:57:00'),('13:57:00','14:20:00')]:
-            s=run('journalctl','--no-pager','--since','2026-12-28 '+start+' UTC','--until','2026-12-28 '+end+' UTC','-u',u,'-o','cat','-n','350','-q')
-            print(start,len(s.splitlines()),[(k,s.lower().count(k)) for k in ['tcp_reset','error','timeout','flood','failed','traceback','proxyerror','finished','paused','not connected','connection refused','429','bad message','disconnect','retrying','exception','forbidden'] if k in s.lower()])
-          print('server UTC',run('date','-u'))
-          import subprocess as sp,os,re,socket,ssl
-          def run(*a):
-           return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
-          for u in ['awg-select','awg-select-telegram','bh26-intake','bh26-intake.timer','ssh','nginx','php8.3-fpm','darkforge-studio','zampolit73project-telegram-bot','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge','zampolit73project-vacancy-source-worker']:
-           print(u,run('systemctl','show',u,'-p','ActiveState,UnitFileState,Result,ExecMainExitTimestamp,NRestarts,MemoryCurrent,ActiveEnterTimestamp','--value').replace('\n',' '))
-          print('direct',len(run('ip','route','show','default').splitlines()),run('ip','rule').count('lookup'))
-          print('nft',re.findall(r'counter packets [0-9]+',run('nft','list','table','ip','awg_select')))
-          print('stats',open('/run/awg-select/status').read().strip() if os.path.exists('/run/awg-select/status') else 'absent')
-          print('profile access',oct(os.stat('/opt/awg-select/profile').st_mode & 511) if os.path.exists('/opt/awg-select/profile') else 'absent')
-          print('tg connections via redirect',sum('29461' in l for l in run('ss','-Hnt','state','established').splitlines()))
-          print('direct .ru excluded',b'.ru' in sp.check_output(['systemctl','show','bh26-intake.service','-p','Environment']))
-          print('site',run('curl','--max-time','8','-so','/dev/null','-w','%{http_code}','--resolve','zampolit73.duckdns.org:443:127.0.0.1','https://zampolit73.duckdns.org/up'))
-          print('api',run('curl','--max-time','8','-so','/dev/null','-w','%{http_code}','https://api.telegram.org/'))
-          print('timer',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
-          from collections import Counter
-          print('UTC',run('date','-u'))
-          for u in ['bh26-intake.service','zampolit73project-telegram-bot.service','zampolit73project-telegram-ws-bridge.service','zampolit73project-telegram-reader.service','awg-select.service']:
-           s=run('journalctl','--no-pager','--since','2026-12-28 13:54:35 UTC','-u',u,'-o','cat','-n','350','-q')
-           print(u,len(s.splitlines()),{k:s.lower().count(k) for k in ['timed out','connection refused','error','fail','traceback','proxyerror','success','connected','finished','timeout','floodwait','paused','disabled','delivery_enabled','forbidden','unreachable','warning'] if k in s.lower()})
-           if u.startswith('bh26'):
-            print('fields',sorted(set(re.findall(r'[\x22 ]([a-zA-Z_]{2,32})[\x22]?\s*[:=]',s)))[:100])
-            print('booleans',re.findall(r'(?i)\b(delivery_enabled|paused|success|ok|group_enabled|send_enabled|groups_paused|group_delivery|delivery_paused|live_delivery|send_disabled|group_delivery_enabled|dry_run|owner_enabled|read_ok|status|role)\b[":= ]+(true|false|paused|disabled|ok|success|N|L|error|blocked)\b',s)[-25:])
-          print('TCP counters',run('nft','list','table','ip','awg_select').split('counter packets')[-1].split('redirect')[0].strip())
-          print('tg via local',sum('29461' in l for l in run('ss','-Hnt','state','established').splitlines()))
-          print('rollback guard',run('systemctl','is-active','awg-select-rollback-83fa97.timer'))
-          print('direct route',run('ip','-4','route','get','1.1.1.1').split(' dev ')[-1].split()[0])
-          print('proxy access',run('systemctl','show','awg-select.service','-p','User,DynamicUser,NoNewPrivileges'))
+          s=run('journalctl','--no-pager','--since','2026-12-28 13:54:35 UTC','-u','zampolit73project-telegram-reader','-o','cat','-n','300','-q')
+          for l in s.splitlines():
+           if 'error' in l.lower():print('reason',re.findall(r'(?i)\b(?:telegram|server|client|error|failed|socket|connection|network|disconnect|reset|timeout|timed|out|while|reading|read|data|send|receive|transport|closed|broken|pipe|peer|unexpected|bytes|[a-z_]*exception|retry|wait|rpc|database|locked|security|auth|flood|code|[1-5]\d\d|EOF|HTTP|SSL|request|wrong|session|expired|duplicate|invalid|reconnecting|update|message|handle|loop|interrupted|bad|no|connect|unavailable)\b',l)[:20])
+          print('stats',open('/run/awg-select/status').read().strip())
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
