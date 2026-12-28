@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '1fa6f34650114d918d6d314a49f870c6a395a7e8'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '8684c0142c0849b15afb28c7b042a97d21bb89fe'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check integration client entry points and proxy settings
+      - name: Retry a synthetic BH analysis through the configured VPN with existing budget controls
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -46,15 +46,47 @@ jobs:
           def active(s):return run('systemctl','is-active',s)=='active'
           def digest(b):return hashlib.sha256(b).hexdigest()
           
-          p=Path('/opt/bh26-collector/selection3.py')
-          print('pin',digest(p.read_bytes()))
-          ls=p.read_text().splitlines()
-          for i,l in enumerate(ls):
-           if l.startswith('def ') or l.startswith('class ') or any(abs(i-j)<18 for j,a in enumerate(ls) if '/v1/analyze' in a) or i>=len(ls)-17:
-            if re.search(r'(?i)password|private_key|secret|[a-zA-Z0-9_]{40}|bearer |BEGIN |api_key',l):continue
-            print(i+1,re.sub(r'https?://[^ "]+','<uri>',l[:178]))
-          print('proxy names', [k for k in re.findall(r'(?i)([a-z0-9_]*proxy)=',Path('/etc/systemd/system/bh26-intake.service.d/85-awg-select.conf').read_text())])
-          print('rules',run('systemctl','show','bh26-intake.service','-p','User,Group,SubState,WorkingDirectory'))
+          import ast,urllib.request,urllib.error,urllib.parse,json
+          def attempt():
+           p=Path('/opt/bh26-collector/selection3.py')
+           code=p.read_bytes()
+           ck(digest(code)=='c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789' and p.stat().st_uid==0 and not p.is_symlink() and not p.stat().st_mode&0o022)
+           ck(active('awg-select') and active('bh26-intake.timer'))
+           ck("work['cards']=[]  # No queued or live publications" in Path('/opt/bh26-collector/gate.py').read_text())
+           parsed=ast.parse(code)
+           clean=[]
+           for node in parsed.body:
+            if node.lineno>=129:break
+            if isinstance(node,(ast.Import,ast.ImportFrom,ast.FunctionDef,ast.ClassDef,ast.Assign,ast.AnnAssign)):clean.append(node)
+            else:print('skip',node.lineno,type(node).__name__)
+           proxy='http://127.0.0.1:29462'
+           for name in ('https_proxy','HTTPS_PROXY'):os.environ[name]=proxy
+           for name in ('no_proxy','NO_PROXY'):os.environ[name]=''
+           env={'__name__':'pilot_diagnostic','__file__':str(p)}
+           exec(compile(ast.Module(body=clean,type_ignores=[]),'client','exec'),env)
+           u=env['PILOT']
+           ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
+           data=dict(role='python',grade='middle',format='hybrid',rate=False,required=['fastapi','python'],optional=['redis'],evidence=['python','redis'])
+           env['validate_input'](data)
+           print('schema_ok')
+           identity=env['bearer']()
+           ck(isinstance(identity,str) and len(identity)>80)
+           print('identity_ok')
+           request=urllib.request.Request(u.rstrip('/')+'/v1/analyze',data=json.dumps({'data':data,'id':hashlib.sha256(b'bh26-synthetic-route-probe-v1').hexdigest()}).encode('utf-8'),headers={'User-Agent':env['UA'],'Authorization':'Bearer '+identity,'Content-Type':'application/json'})
+           opener=urllib.request.build_opener(urllib.request.ProxyHandler({'https':proxy}),env['Direct'])
+           try:r=opener.open(request,timeout=27)
+           except urllib.error.HTTPError as e:r=e
+           with r:
+            status=r.status
+            print('worker_HTTP',status)
+            info=json.loads(r.read(6000))
+            tag=info.get('code',info.get('state'))
+            print('result',tag if tag in ('ok','denied','quota','identity','mode','safe_stop','no_key','configuration','disabled','route','budget','invalid_input','invalid','duplicate','test_required','timeout','upstream','rate_limit','expired','pending') else 'other','cached',info.get('cached') is True)
+           print('UTC',run('date','-u'))
+          try:attempt()
+          except BaseException as e:
+           print('error',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')],getattr(e,'code',0))
+           if isinstance(e,NameError):print('missing',e.name)
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
