@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '3be861219911c68e52c48698fb6907e25cdc883b'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'aa34616c6a872ab26002a50ef962482bf4e49bcc'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -41,7 +41,7 @@ jobs:
           def stamp(s):return datetime.datetime.fromtimestamp(s,datetime.timezone.utc).strftime('%d %H:%M')
           for k in ['n','l']:
            db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True)
-           rows=db.execute('select slot from cycle_v2 order by slot desc limit 5').fetchall()
+           rows=db.execute('select distinct ts from progress order by ts desc limit 7').fetchall()
            last=None
            for (slot,) in rows:
             r=db.execute('select ref,done,off,cnt,attempts from progress where ts=?',(slot,)).fetchall()
@@ -51,7 +51,7 @@ jobs:
            db.close()
           s=open('/opt/bh26-collector/read3.py').read().splitlines()
           for i,l in enumerate(s,1):
-           if i==50 or (i in range(47,51) and 'environ' in l) or ('progress' in l and ('attempts' in l or 'done=0' in l) and not re.search('secret|token|password|key|session',l,re.I)):
+           if (330<=i<=351 and not re.search("token|secret|password|key",l)) or (i in range(47,51) and 'environ' in l) or ('progress' in l and ('attempts' in l or 'done=0' in l) and not re.search('secret|token|password|key|session',l,re.I)):
             print(i,l.strip()[:190])
           print('clock',run('date','-u'))
           print('vpn',run('systemctl','show','awg-select.service','-p','ActiveState,NRestarts'))
