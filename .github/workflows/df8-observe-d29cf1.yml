@@ -1,0 +1,85 @@
+name: Studio read-only diagnostics
+on:
+  push:
+    branches: ['ops/df8-observe-d29cf1']
+permissions: {}
+jobs:
+  observe:
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Read only Studio health and filtered service indicators
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PWD: ${{ secrets.VPS_PWD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${VPS_HOST:?}" "${VPS_USER:?}" "${VPS_PWD:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          export SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force DISPLAY=:0
+          cat >"$SSH_ASKPASS" <<'PROMPT'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PWD"
+          PROMPT
+          chmod 700 "$SSH_ASKPASS"
+          ssh-keyscan -T 8 -t ed25519 -H "$VPS_HOST" >"$work/host" 2>/dev/null
+          key=$(ssh-keygen -E sha256 -lf "$work/host" | awk 'NR==1 {print $2}')
+          [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
+          echo 'PASS known host identity'
+          timeout 85 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC'
+          import re,json,socket,http.client,subprocess,time
+          def run(*args):
+              return subprocess.run(args,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=10).stdout
+          def service():
+              return run('systemctl','show','darkforge-studio.service','-p','ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic')
+          start=service()
+          print('active', 'ActiveState=active' in start, 'running','SubState=running' in start)
+          labels='unauthorized|forbidden|timeout|permission denied|invalid api key|unreachable|no such file|no such host|credential|unrecognized|not_ready|not_connected|rate limit|certificate|not found|quota|unsupported_country|country|region|expired|connection refused|access denied|no successful poll|insufficient permissions|poll failed|poll error|error polling|connection reset|tls handshake|dns|bad gateway|invalid_request|authentication|permission_denied|rate_limit|authentication_error|blocked|invalid tunnel|wrong project|invalid_api_key|missing scopes|not authorized|not_allowed|not supported|unsupported|client version|failed to fetch|context deadline|no route to host|unexpected eof|too many requests|backoff|cloudflare|usage limit|billing'
+          def classify(data):
+              data=data.lower()
+              return [l for l in labels.split('|') if l in data]+sorted(set(re.findall(r'(?<![\w.])(400|401|402|403|404|407|409|422|429|500|502|503|504)(?![\w.])',data)))
+          states='ok ready healthy connected disconnected success failed unhealthy error starting pending unavailable degraded disabled unknown active idle running backoff retrying paused waiting polling not_observed initialized discovered not_ready not_connected not_advertised stdio warning failing status_error empty none http_error upstream_error unauthorized forbidden rate_limited unreachable timeout not_found server_error rejected'.split()
+          def show(x):
+              if isinstance(x,list):
+                  for e in x[:10]:show(e)
+              if not isinstance(x,dict):return
+              out={}
+              for k,v in x.items():
+                  if isinstance(v,(dict,list)):show(v);continue
+                  if not re.fullmatch('[a-zA-Z_][-a-zA-Z_]{0,50}',k) or re.search('token|secret|key|name|id$|address|endpoint|url|host|header|body|time|path',k,re.I):continue
+                  if str(v).lower() in states or type(v)==bool or (type(v)==int and 0<=v<1000000 and re.search('poll|attempt|status|code|success|count|total|request|fail|retr|error|deliver|enqueue|dequeue|tools|commands',k,re.I)):out[k]=v
+              if out:print(out)
+          def visit(path):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                  s.settimeout(4)
+                  s.connect('/run/darkforge-studio/health.sock')
+                  s.sendall(('GET '+path+' HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n').encode())
+                  r=http.client.HTTPResponse(s)
+                  r.begin()
+                  print(path,r.status)
+                  v=r.read(262144).decode(errors='replace')
+                  if path=='/metrics':
+                      for line in v.splitlines():
+                          if not re.match(r'^[a-z_]*(poll|command_end_to_end)[a-z_]*(count|total)(\{| )',line):continue
+                          print(line.split('{')[0].split()[0],re.findall(r'(?:status|code)="([0-9]{3})"',line),re.findall(r' (\d{1,6})$',line))
+                      return
+                  print('Indicators',classify(v))
+                  try:show(json.loads(v))
+                  except ValueError:pass
+          for path in ['/readyz','/health/control-plane','/health/mcp','/health?details=true','/metrics']:
+              try:visit(path)
+              except Exception as e:print(path,type(e).__name__)
+          logs=run('journalctl','-u','darkforge-studio.service','--no-pager','-n','250','-o','cat')
+          print('Journal categories',classify(logs))
+          print('recent',classify('\n'.join(logs.splitlines()[-12:])))
+          time.sleep(6)
+          try:visit('/health/control-plane')
+          except Exception as e:print(type(e).__name__)
+          print('unchanged service state and process',service()==start)
+          DIAGNOSTIC
