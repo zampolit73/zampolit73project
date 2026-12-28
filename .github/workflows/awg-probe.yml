@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '9f6ed0ccf1407f14d5e36a8da86b8352c1608558'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'a0ccee5153f5e6a45ff67b4bd290e1fdbc3ec4d2'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -53,28 +53,20 @@ jobs:
            def cnt():return int(re.search(r'counter packets (\d+)',run('nft','list','table','ip','awg_select'))[1])
            t0=cnt()
            try:
-            p=sp.run(['setpriv','--reuid=zampolit-reader','--regid=www-data','--clear-groups','--no-new-privs','--reset-env','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\nproxy=('127.0.0.1',1443,sys.stdin.readline().strip())\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=connection.ConnectionTcpFull if mode=='direct' else connection.ConnectionTcpMTProxyRandomizedIntermediate\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  step='protocol'\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-t)*1000),flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\nasync def main():\n for x in range(5):\n  await asyncio.gather(*(check(m,x) for m in (['direct','bridge'] if x%2==0 else ['bridge','direct'])))\n  await asyncio.sleep(2)\nasyncio.run(main())"],input=env['SECRET']+'\n',text=True,cwd='/',timeout=68,stdout=sp.PIPE,stderr=sp.DEVNULL)
+            p=sp.run(['setpriv','--reuid=zampolit-reader','--regid=www-data','--clear-groups','--no-new-privs','--reset-env','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\nproxy=('127.0.0.1',1443,sys.stdin.readline().strip())\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=connection.ConnectionTcpFull if mode=='direct' else connection.ConnectionTcpMTProxyRandomizedIntermediate\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  connect=round((time.monotonic()-t)*1000)\n  step='protocol'\n  await asyncio.sleep([0,6,15,0][idx])\n  start=time.monotonic()\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-start)*1000),flush=True)\n  print(mode,idx,'connectMS',connect,flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\nasync def main():\n for x in range(4):\n  await asyncio.gather(*(check(m,x) for m in (['direct','bridge'] if x%2==0 else ['bridge','direct'])))\n  await asyncio.sleep(1)\nasyncio.run(main())"],input=env['SECRET']+'\n',text=True,cwd='/',timeout=80,stdout=sp.PIPE,stderr=sp.DEVNULL)
             print('check',p.returncode,'NAT delta',cnt()-t0)
             for l in p.stdout.splitlines():
              if re.fullmatch(r'(direct|bridge) [0-4] (?:init |connect |protocol )?[A-Za-z0-9_]+ [0-9]+',l):print(l)
            except Exception as e:print(type(e).__name__)
           ab()
           
-          import json,sqlite3,datetime
-          for k in ['n','l']:
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-           print(k,db.execute('select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 6').fetchall())
-           db.close()
-          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
-          for slot,r in db.execute('select slot,result from runs order by slot desc limit 5'):
-           vals=json.loads(r)
-           print('slot',datetime.datetime.fromtimestamp(slot,datetime.timezone.utc).strftime('%H:%M'),[[vals[k][i] if type(vals[k][i])==int and abs(vals[k][i])<=100000 else None for i in [0,1,5,6,11,12,13,27]] for k in 'nl'])
-          db.close()
-          src=open('/opt/bh26-collector/read3.py').read().splitlines()
-          for i,l in enumerate(src):
-           if 'ConnectionTcp' in l or 'status[6]+=' in l or 'status[5]+=' in l or 'status[5:7]' in l or 'status[5],' in l or 'cycle_v2 VALUES' in l or 'status[6] =' in l or 'status[5] =' in l:
-            print(i+1,re.sub(r"['\x22].*?['\x22]","...",l.strip())[:185])
-          print('end',run('date','-u'),run('systemctl','is-active','ssh','nginx','bh26-intake.timer','awg-select','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge').split())
+          
+          for file in ['/opt/bh26-collector/read3.py','/var/www/zampolit73project/current/telegram_reader/reader.py']:
+           lines=open(file).read().splitlines()
+           for i,l in enumerate(lines):
+            if ('status[' in l and re.search(r'\[(?:5|6|[0-9]+:[0-9]+)\]',l) or 'ObservedFull' in l or 'ConnectionTcpMTProxy' in l or 'MTProxy' in l or 'proxy=' in l or 'opts=' in l or 'via_proxy' in l or 'proxy_mode' in l or 'direct=' in l or 'status,' in l and 'plan' in l or re.search(r'(?:for|if) .*(?:direct|proxy|route)\b',l)) and not re.search(r'password|TELEGRAM_READER_PROXY_SECRET|https|token|phone',l,re.I):
+             print(i+1,re.sub(r"['\x22].*?['\x22]","...",l.strip())[:160])
+          print('UTC',run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
