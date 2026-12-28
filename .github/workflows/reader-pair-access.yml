@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyxDRxTdHB7uhmM2syyAD
-          ot3biKZ3B8S/4v9Mc53jO/17QhMrNu6utO59jBXijGxVtH3CSB6Xex14HEyAIjiG
-          KrdkvZrzCndiI9xDL459uEijp4JBytNQRMtG8mb2VzpIYflhGFzcEgW91nSy6Egq
-          Tul1KNFCO/IowJzhcCzlwajbeVThjEhacpj0oaSjnEdx5s6dDZKcVhtUInvI4WJv
-          kki1vEq4zTjCdNqkUdJPwETU87zt/lytnXGEgDzJI3+rqagGRyh6wwxdP53t21wR
-          /ie16gDU5uIL4rzzM0P5jM0TE/h7WMbKnmaG0/N6SFLaHOyMKoVPc8UPqYz/iW/e
-          qEdjfklGatrQV+g5x+6LZzzR0MBptXBo0AkIMMueQVqWaiLBYF72wtmPUAdAM9AZ
-          pUu9DNvtZ+RplR8067tyME8xwG6vrEAmhypAiWmo32ZiKyiLRoengU1cXjeYLKUK
-          Yrk5q7Ki93i9F4lHHRIQHS7V+ggekMRfmuWNYa/njwM5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAptGi8MnmEhOPXURyrlrf
+          by3tLyDLROvJ8H0h+R+9a4mE4MkNF8gblSztgk9L/wd9Uj8NgrLfhwoTvQak+LxO
+          klxvwVyTFjAbdhUxJb+3B1RfLM301MpqUEoE5rX+S2RquzHNODxeTvbUnuFkrtzH
+          +7NzDA6Kp/AQTC2w8eo5VTZHO1TCS7yoMiJE6LAcc4Hk0gKOIrlMmvtvdJ2LKXgp
+          Lr87M6HwGWtC0wzXiWRIGYE5iQkuhpCfkRbKuKpTNyRC1ga2km3nok0uLwzmPKLl
+          Ny8kZaQ+laIMm/gz8c0aJAWjv7ZkMaBVnwqhqMET0IvlKb5p89XDAiBuEBdH2gIQ
+          TaTOXUyxhy8oVvauDTKHRQ1RvFm8Eb9I7iKABcn1Ln3J1cDAEhe2DWBnJ5DHaR3y
+          R8M3nj5TV4531rZu7JTLJM8RHxcSqJhF+5mI66r1v78yssN+qF/TVQXmTTWBdEsn
+          udnWrR7XExwHELyvfrdDuAwV7xYFHQmN3iQFbxVudrYDAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -84,7 +84,7 @@ jobs:
                    f=open(base/name,'a')
                    fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
                    locks.append(f)
-                  assert 300<time.time()-slot<780 and not permit.exists() and not active('bh26-intake.service')
+                  assert (0<time.time()-slot<64 or 300<time.time()-slot<780) and not permit.exists() and not active('bh26-intake.service')
                   assert not any(active('bh26-reader-'+r+'.service') for r in 'nl')
                   import hmac,re,fcntl
                   db=sqlite3.connect(':memory:')
@@ -102,7 +102,7 @@ jobs:
                   auth=env['authorize'](ts,db,True)[0]
                   assert 'authorization=[]  # Group publication paused by owner' in g and 'No queued or live publications' in g
                   assert len(aud)==2 and aud['n'][0]!=aud['l'][0]
-                  assert ts==slot+900 and db.execute("select resume from config where k=1").fetchone()[0]<time.time()
+                  assert ts in (slot,slot+900) and db.execute("select resume from config where k=1").fetchone()[0]<time.time()
                   key=db.execute("select salt from config where k=1").fetchone()[0]
                   profiles=[[hmac.new(key,json.dumps(row[:3]).encode(),hashlib.sha256).hexdigest(),row[1],row[2]] for row in rows]
                   # Run only the deployed group queue, without advancing intake cursors.
@@ -118,6 +118,7 @@ jobs:
                   lo=s.index('    if not ledger_init',s.index('async def deliver('))
                   hi=s.index('    group,owner,expected=audience',lo)
                   s=s[:lo]+"    if not ledger_init(db) or not audience or not 0<=time.time()-target<760:return"+chr(10)+"    ensure(jobs['notice']=='Коллеги, привет! Мы с '+('Леной' if slot=='n' else 'Наташей')+' уходим на доработку. На это время приостанавливаем рассылку заявок в обе рабочие группы. Когда вернёмся, сообщим отдельно.')"+chr(10)+s[hi:]
+                  s=s.replace("if assess_group(snapshot,group,expected,owner,client_id[0])!=1:return","status[24]=assess_group(snapshot,group,expected,owner,client_id[0])"+chr(10)+"                if status[24]!=1:return")
                   s=s.replace('return await read(client,root)','return')
                   s=s[:s.index('network_ms=int(1000*(time.monotonic()-started))')]+'print(json.dumps([status,[]]))'
                   __file__=str(p)
@@ -127,7 +128,7 @@ jobs:
                   exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot").replace("stderr=subprocess.DEVNULL","stderr=subprocess.PIPE").replace('if out.returncode:return',"""if out.returncode:raise ValueError([out.returncode,re.findall(rb'[a-zA-Z]+Error|line [0-9]+|Failed to [a-z]+',out.stderr)[-5:]])\n    if out.returncode:return"""),env)
                   z=[len(auth)]
                   for r in 'ln':
-                   if time.time()-slot>=770:break
+                   if 85<time.time()-slot<300 or time.time()-slot>=760:break
                    other='Леной' if r=='n' else 'Наташей'
                    note='Коллеги, привет! Мы с '+other+' уходим на доработку. На это время приостанавливаем рассылку заявок в обе рабочие группы. Когда вернёмся, сообщим отдельно.'
                    cid=hmac.new(key,('group-pause-20261228/'+r).encode(),hashlib.sha256).hexdigest()
@@ -140,7 +141,7 @@ jobs:
                    w=dict(role=r,live3=True,notice=note,relay=[cid],cards=[] if prior else [[cid,note,None,[cid]]],verify=[])
                    env['payload']=json.dumps([slot,profiles,[],aud[r],auth[:1] if r=='n' else auth,w,[]]).encode()+b'\n'
                    st,_=env['once'](r)
-                   z.append([r,st[0],st[12:17],checklog()])
+                   z.append([r,st[0],st[12:17],st[24],checklog()])
                   return z
               except Exception as e:
                   import traceback
