@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '5ef0dadc50e2d09a20d972e9e35d7183b545d6f5'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '460536365a239a5041b26ceba563022395979afe'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Resume anonymized shadow analysis after verified test and validate both roles with delivery paused
+      - name: Verify private owner chat type and check model validation state without sending
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -48,85 +48,40 @@ jobs:
           
           os.umask(0o077)
           import ast,urllib.request,urllib.error,urllib.parse,json
-          def attempt():
-           p=Path('/opt/bh26-collector/selection3.py')
-           code=p.read_bytes()
-           ck(digest(code)=='c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789' and p.stat().st_uid==0 and not p.is_symlink() and not p.stat().st_mode&0o022)
-           ck(active('awg-select') and active('bh26-intake.timer'))
-           ck("work['cards']=[]  # No queued or live publications" in Path('/opt/bh26-collector/gate.py').read_text())
-           parsed=ast.parse(code)
-           clean=[]
-           for node in parsed.body:
-            if node.lineno>=169:break
-            if isinstance(node,(ast.Import,ast.ImportFrom,ast.FunctionDef,ast.ClassDef,ast.Assign,ast.AnnAssign)):clean.append(node)
-            else:print('skip',node.lineno,type(node).__name__)
-           proxy='http://127.0.0.1:29462'
-           for name in ('https_proxy','HTTPS_PROXY'):os.environ[name]=proxy
-           for name in ('no_proxy','NO_PROXY'):os.environ[name]=''
-           env={'__name__':'pilot_diagnostic','__file__':str(p)}
-           exec(compile(ast.Module(body=clean,type_ignores=[]),'client','exec'),env)
-           origin=urllib.parse.urlsplit(env['PILOT'])
-           u='https://'+origin.netloc
-           ck(origin.scheme=='https')
-           print('analyze endpoint',origin.path=='/v1/analyze')
-           ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
-           ck(origin.path=='/v1/analyze' and not origin.query)
-          
-           import sqlite3
-           env['sqlite3']=sqlite3
-           root=Path('/var/lib/bh26-collector')
-           with open(root/'dispatch.lock','r') as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-            ck(not active('bh26-intake') and 105<(time.time()-180)%900<806)
-            db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=rw',uri=True,timeout=2)
-            db.execute('pragma trusted_schema=off')
-            db.execute('pragma synchronous=full')
-            db.execute('begin immediate')
-            ck(not db.execute("select 1 from sqlite_schema where type='trigger' and tbl_name in ('bh3_ai','bh3_api_gate')").fetchone())
-            ck(db.execute('select k,reason from bh3_api_gate').fetchall()==[(1,'provider_denied')])
-            ck(db.execute("select status,attempts,updated,result is null from bh3_ai where status in ('http503','http401','http403')").fetchall()==[('http503',1,1798207697,1)])
-            ck(db.execute("select complete,n,l from delivery_gate order by slot desc limit 1").fetchone()==(0,0,0))
-            ck(digest((p.parent/'dispatch.py').read_bytes())=='dbaa1021726b964576aaf7ba671b580e337694f11addc08dfe7cd53f3bde3b4e')
-            for job,body in db.execute("select id,body from bh3_ai where status='new' and stamp>unixepoch()-86400"):
-             a=json.loads(body)
-             env['validate_input'](a)
-             ck(digest(json.dumps(a,sort_keys=True,separators=(',',':')).encode())==job)
-            db.execute("create table if not exists bh3_resume_audit (id text primary key,old_status text,old_reason text,resumed integer)")
-            ck(db.execute("insert into bh3_resume_audit select id,status,'provider_denied',unixepoch() from bh3_ai where status='http503' and updated=1798207697").rowcount==1)
-            ck(db.execute("update bh3_ai set status='archived_denied' where status='http503' and updated=1798207697").rowcount==1)
-            ck(db.execute("delete from bh3_api_gate where k=1 and reason='provider_denied'").rowcount==1)
-            db.commit()
-            print('resumed')
-            class Role:
-             def execute(self,sql,args=()):
-              if sql.startswith('SELECT id,body FROM bh3_ai WHERE stamp>?'):
-               sql=sql.replace('WHERE stamp>?',"WHERE id IN (SELECT id FROM bh3_ai_refs WHERE role=? AND stamp>unixepoch()-86400) AND status='new' AND attempts=0 AND stamp>?")
-               args=(role,)+tuple(args)
-              return db.execute(sql,args)
-             def commit(self):db.commit()
-             def rollback(self):db.rollback()
-            for role in ['n','l']:
-             outcome=env['review_next'](Role())
-             print(role,outcome if outcome in ('ok','transient','review','paused','http503','http403','http401','idle','http400','http409') else 'other')
-             if outcome!='ok':break
-            print('ok by role',db.execute("select role,count(distinct id) from bh3_ai_refs join bh3_ai using(id) where status='ok' and result is not null group by role").fetchall())
-            print('sends',db.execute('select complete,n,l from delivery_gate order by slot desc limit 1').fetchone())
-            db.close()
-          try:attempt()
-          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')])
-          print(run('date','-u'))
           
           import sqlite3
+          base=Path('/opt/bh26-collector')
           root=Path('/var/lib/bh26-collector')
-          aud=json.loads((root/'verified-sources-v1').read_bytes())[2]
-          for k in 'nl':
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-           print(k,db.execute("select slot,result from audience_audit order by slot desc limit 3").fetchall(),db.execute('select count(*) from work_peer where did=?',(aud[k][0],)).fetchone(),db.execute('select state,count(*) from delivery_log_v1 group by state').fetchall())
-           db.close()
+          def state():
+           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
+           print('time',run('date','-u'),run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
+           print('ai',d.execute("select status,count(*),max(stamp),sum(stamp>unixepoch()-86400),max(updated),max(attempts) from bh3_ai group by status").fetchall())
+           print('pause',d.execute("select count(*),sum(reason='provider_denied') from bh3_api_gate").fetchall())
+           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 3').fetchall())
+           for n in ('gate.py','read3.py','selection3.py','dispatch.py'):
+            p=base/n
+            print(n,digest(p.read_bytes()))
+           d.close()
+          
+          state()
+          for i,l in enumerate((base/'selection3.py').read_text().splitlines(),1):
+           if 152<=i<=168:print(i,l[:320])
+          a=json.loads((root/'verified-sources-v1').read_bytes())[2]
           f=Path('/var/www/zampolit73project/current/.env')
-          if f.is_file():
-           print('names',[l.partition('=')[0] for l in f.read_text().splitlines() if re.match('^(TELEGRAM|BOT_)[A-Z0-9_]+=',l)])
-          print('bot files', [p.name for p in Path('/var/www/zampolit73project/current').iterdir() if 'telegram' in p.name.lower()])
+          env={l.partition('=')[0]:l.partition('=')[2].strip().strip("'\"") for l in f.read_text().splitlines() if l.startswith('TELEGRAM_BOT_')}
+          def bot(method,owner):
+           req=urllib.request.Request("https://api.telegram.org/bot"+env["TELEGRAM_BOT_TOKEN"]+"/"+method,data=urllib.parse.urlencode({'chat_id':owner}).encode())
+           try:
+            with urllib.request.urlopen(req,timeout=9) as r:
+             data=json.loads(r.read(20000))
+             print('private',data.get('ok') and data['result']['type']=='private' and data['result']['id']==owner)
+           except urllib.error.HTTPError as e:print('private error',e.code)
+           except Exception as e:print('private',type(e).__name__)
+          if a['n'][1]==a['l'][1] and a['l'][1]>0 and env.get('TELEGRAM_BOT_TOKEN'):bot('getChat',a['l'][1])
+          db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+          print('stalled',db.execute("select status,attempts,updated from bh3_ai where status<>'new' limit 6").fetchall())
+          for row in db.execute("select body from bh3_ai where status='working' limit 1"):
+           d=json.loads(row[0]);print('shape',len(d['required']),len(d['evidence']),d['rate'],[k for k in ['role','grade','format'] if d[k]=='unknown'])
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
