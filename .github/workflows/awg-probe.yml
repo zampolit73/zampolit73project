@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '5f1898ddb099c61e6574339484d0a741662591d0'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '623e4d6ca6e1936a532b4e789dfdc0b4668a3695'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -80,41 +80,23 @@ jobs:
            for i,l in enumerate(b.decode().splitlines(),1):
             if any(lo<=i<=hi for lo,hi in sections) and not re.search(r'(?i)secret|password|api_id|api_hash|access_hash|token|[A-Za-z0-9_]{40}|https?://|(?<!\d)-?\d{11,}',l):print(i,l[:280])
           
-          print('clock',run('date','-u'),run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
-          for k in 'nl':
+          for k,cut in [('n',1798444800),('l',1798182900)]:
            db=reader(k)
-           print(k,'now',query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 3'))
-           print('range',query(db,'select count(*),min(floor),max(floor),sum(off>0),sum(floor>=(select max(slot) from cycle_v2)),sum(floor>=(select max(slot)-3600 from cycle_v2)) from work_peer'))
-           print('topics',query(db,'select stop,count(*),sum(done) from topic_probe group by stop order by stop desc limit 3'))
-           print('pending',query(db,'select tries,seen,off>0,tid=1,count(*) from topic_probe where done=0 and stop=(select max(stop) from topic_probe) group by 1,2,3,4'))
-           print('other',query(db,'select count(*) from work_pending'),query(db,'select count(*) from delivery_log_v1'),query(db,'select count(*) from work_pause where resume>unixepoch()'))
-           print('history',query(db,'select ts,count(*),sum(done) from progress group by ts order by ts desc limit 2'))
+           print('audit',k)
+           q="""select t.complete,t.total,t.dated,coalesce(w.reported,-1),coalesce(w.phase,-1),coalesce(tail.cnt,-1),
+           (select count(*) from topic_probe p where p.stop=t.stop and p.ref=t.ref and p.done=0),
+           (select count(*) from topic_probe p where p.stop=t.stop and p.ref=t.ref and p.tid=1),
+           (select count(*) from topic_probe p left join topic_history h using(stop,ref,topic) where p.stop=t.stop and p.ref=t.ref and p.seen>0 and h.topic is null),
+           (select count(*) from topic_history h left join topic_index i using(stop,ref,topic) where h.stop=t.stop and h.ref=t.ref and i.topic is null)
+           from topics t left join list_witness w using(stop,ref) left join tail_diagnostic tail using(stop,ref) where t.stop="""+str(cut)
+           print(query(db,q))
+           print('missing',query(db,'select count(*) from topic_attempts a left join topics t using(stop,ref) where a.stop='+str(cut)+' and t.ref is null'))
+           print('proof',query(db,'select result,count(*) from forum_audit_v1 group by result'))
            db.close()
-          print('pause','authorization=[]  # Group publication paused by owner' in (base/'gate.py').read_text())
           
-          for name in ('bh26-intake','bh26-collector','bh26-reader-n','bh26-reader-l'):
-           print(name,run('systemctl','show',name,'-p','SubState,Result,ExecMainStartTimestamp,ExecMainExitTimestamp,ExecMainStatus').replace('\n',' '))
-          print('services',run('systemctl','is-active','bh-route-telegram','awg-select','zampolit73project-telegram-reader','ssh','nginx','bh26-intake.timer').split())
-          db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
-          print('send',query(db,'select slot,complete,n,l from delivery_gate order by slot desc limit 3'))
-          for t,r in query(db,'select slot,result from runs order by slot desc limit 3'):
-           obj=json.loads(r or '{}')
-           print(t,[(role,[obj[role][i] for i in [0,1,2,3,4,5,6,11,12,13,15,16,19,20,21,25,27]]) for role in 'nl' if role in obj])
-          db.close()
-          for k,stop in [('n',1798444800),('l',1798182900)]:
-           db=reader(k)
-           print(k,query(db,"select slot,stage,requests,pages,errors,ms,added from work_log where stage in ('heads','sync') order by slot desc limit 6"))
-           print('old',query(db,'select count(*),sum(done),sum(tries>0),sum(done=0 and tries=0) from topic_probe where stop='+str(stop)))
-           print('forums',query(db,'select complete,count(*),sum(total) from topics where stop='+str(stop)+' group by complete'))
-           print('conflict',query(db,'select count(*) from topic_conflict where stop='+str(stop)))
-           print('witness',query(db,'select reported,n,ordering,phase,count(*) from list_witness where stop='+str(stop)+' group by 1,2,3,4'))
-           print('tail',query(db,'select cnt,reported,received,ordering from tail_diagnostic where stop='+str(stop)+' limit 8'))
-           print('gaps',query(db,'select floor,ceiling,off>0,last,count(*) from work_peer where floor<(select max(slot) from work_log) group by 1,2,3,4 order by floor limit 7'))
-           print('pending',query(db,'select tries,count(*) from work_pending group by tries'))
-           print('coverage',query(db,"select count(*),sum(floor>=(select max(slot) from work_log)),sum(floor>=(select max(slot)-900 from work_log)),sum(floor>=(select max(slot)-1800 from work_log)) from work_peer"))
-           print('freshness',query(db,'select floor,count(*) from work_peer group by floor order by floor desc limit 3'))
-           db.close()
-          print('end',run('date','-u'))
+          lines('read3',[(218,249),(462,465),(1686,1725)])
+          for i,l in enumerate((base/'read3.py').read_text().splitlines(),1):
+           if re.search('def forum_limit|def (stats|evidence|covered|inventory)|status\[3\][^+]|def topic_key',l):print(i,l[:155])
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
