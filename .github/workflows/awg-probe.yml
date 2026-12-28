@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '34ea31cd7c4b344985d92912f30bec9e112b1506'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '682061f677ced38e827aea39cf1007bb010282f3'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -92,11 +92,22 @@ jobs:
            db.close()
           print('pause','authorization=[]  # Group publication paused by owner' in (base/'gate.py').read_text())
           
-          lines('read3',[(395,475),(550,696),(743,847),(1440,1458),(1505,1565),(1721,1748)])
-          lines('dispatch',[(1,27),(127,181)])
-          lines('gate',[(10,26),(31,42),(785,833)])
-          db=reader('n')
-          print([r[0] for r in db.execute("select name from sqlite_schema where type='table'") if re.fullmatch('[a-z0-9_]{1,26}',r[0])])
+          lines('read3',[(250,315),(465,550),(1458,1474),(1567,1678),(1770,1795),(1830,1858)])
+          lines('dispatch',[(151,201)])
+          lines('gate',[(11,26)])
+          for u in ['bh26-intake','bh26-collector']:
+           print(u,run('systemctl','show',u,'-p','TimeoutStartUSec,TimeoutStopUSec,RuntimeMaxUSec,DropInPaths'))
+          for k in 'nl':
+           db=reader(k)
+           print(k,query(db,"select count(*),sum(forum),sum(ceiling<floor),sum(floor=ceiling),sum(floor<ceiling and off=0) from work_peer"))
+           print('forums',query(db,'select complete,count(*),sum(total) from topics where stop=(select max(ts) from progress) group by complete'))
+           print('tail',query(db,'select cnt,reported,received,ordering from tail_diagnostic where stop=(select max(ts) from progress) limit 5'))
+           print('witness',query(db,'select reported,n,ordering,phase,count(*) from list_witness where stop=(select max(ts) from progress) group by 1,2,3,4'))
+           print('gap',query(db,'select count(*) from topic_index i left join topic_probe p using(stop,ref,topic) where i.stop=(select max(ts) from progress) and p.topic is null'))
+           print('hist',query(db,"select slot,stage,requests,pages,added,errors,ms from work_log where stage in ('heads','sync') order by slot desc limit 4"))
+           db.close()
+          for i,l in enumerate((base/'read3.py').read_text().splitlines(),1):
+           if re.search('page_rpc|time.monotonic\(\)-started|signal.alarm|1799798400|stop_at|run_until|wait_for\(client\(',l) and len(l)<240:print(i,l)
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
