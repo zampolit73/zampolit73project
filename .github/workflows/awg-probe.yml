@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'dcb5e18d5d7d5613e31c2213281240ff8974e156'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '182b9c2575cb155da5a02b0ca417eaebf32369db'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Apply verified Studio revision with automatic rollback on local dashboard failure
+      - name: Audit isolated Studio units dependencies and ownership before removal
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -33,76 +33,67 @@ jobs:
           [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
           echo 'PASS known host identity'
           timeout 165 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
-          from pathlib import Path
-          import subprocess,re,json,os
-          def run(*a):
-           return subprocess.run(a,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20).stdout.strip()
-          def safe(t):
-           return re.sub(r'(?:[A-Za-z0-9_=-]{23,}|[a-zA-Z0-9_-]*sk-[^ ]+|tunnel_\S+)','[id]',t)
-          repo='/srv/darkforge/Misdeal'
-          def git(*a):return run('runuser','-u','darkforge','--','git','-C',repo,*a)
-          import socket
-          old=git('rev-parse','HEAD')
-          head=git('ls-remote','origin','refs/heads/main').split()[0]
-          print('before',old,head)
-          if old=='569f3bcbeabc640c0a83541d7e67df0e13c2fec8' and re.fullmatch('[0-9a-f]{40}',head) and git('remote','get-url','origin')=='https://github.com/zampolit73/Misdeal.git':
-           def act(*a):
-            return subprocess.run(['runuser','-u','darkforge','--','git','-C',repo,*a],capture_output=True,timeout=95,text=True)
-           if act('fetch','--filter=blob:none','--depth=1','--no-tags','origin',head).returncode==0:
-            diff=act('diff','--name-only',old,head,'--','tools/dark_forge')
-            print('code',diff.returncode,diff.stdout[:190])
-            if head=='9e00e1e9730ceeb569a1749f60a9d9de41c12a23' and not diff.returncode and act('status','--porcelain','-uno').returncode==0 and all('__pycache__/' in l and l.endswith('.pyc') for l in git('ls-files','--others','--exclude-standard').splitlines()) and not act('status','--porcelain','-uno').stdout and not act('diff','--quiet','HEAD').returncode:
-             print('update',act('switch','--detach',head).returncode)
-          passed=False
-          print('after',git('rev-parse','HEAD'))
-          s=socket.socket(socket.AF_UNIX);s.settimeout(25);s.connect('/run/darkforge-local/mcp.sock')
-          f=s.makefile('rb')
-          def rpc(method,params,i=None):
-           a={'jsonrpc':'2.0','method':method,'params':params}
-           if i:a['id']=i
-           s.sendall((json.dumps(a)+'\n').encode())
-           if i:
-            while True:
-             msg=json.loads(f.readline(2000000))
-             if msg.get('id')==i:return msg['result']
-          try:
-           print(rpc('initialize',{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'check','version':'1'}},1)['serverInfo'])
-           rpc('notifications/initialized',{})
-           print([x['name'] for x in rpc('tools/list',{},2)['tools']])
-           r=rpc('tools/call',{'name':'forge_read','arguments':{'action':'dashboard'}},3)
-           print('error',r.get('isError'),r['content'][0]['text'][:135])
-           o=json.loads(r['content'][0]['text'])['data']
-           passed=not r.get('isError') and o['project']=='misdeal' and o['revision']==head
-          except Exception as e:print(type(e).__name__)
-          s.close()
-          if not passed and git('rev-parse','HEAD')==head and old!=head and head=='9e00e1e9730ceeb569a1749f60a9d9de41c12a23':
-           print('rollback',act('switch','--detach',old).returncode)
-          print('verified',passed,git('rev-parse','HEAD'))
+          import os,re,pwd,grp,shutil,subprocess as sp,hashlib,stat,traceback
+          from pathlib import Path as P
+          def call(*args,timeout=25):
+           return sp.run(args,stdout=sp.PIPE,stderr=sp.DEVNULL,text=True,timeout=timeout)
+          def run(*args):
+           return call(*args).stdout.strip()
+          def ctl(*args):return run('systemctl',*args)
+          def check(ok):
+           if not ok:raise ValueError()
+          def sha(f):return hashlib.sha256(f.read_bytes()).hexdigest()
+          u='darkforge'
+          units=['darkforge-studio.service','darkforge-local.socket','darkforge-local@.service']
+          etc=P('/etc/systemd/system')
+          home=P('/srv/darkforge')
+          def refs():
+           r=call('grep','-rilE','dark[-_ ]?forge|/srv/darkforge|/run/darkforge-local','/etc/systemd','/etc/cron.d','/etc/nginx','/usr/local/bin','/var/spool/cron','/etc/logrotate.d','/etc/tmpfiles.d','/etc/sudoers.d','/etc/ssh','/etc/nftables.conf')
+           return r.stdout.splitlines()
+          def live():
+           return {l.split()[0] for l in ctl('list-units','--state=active','--no-legend','--plain','--type=service,socket,timer').splitlines() if l.split()}
+          def files():
+           return run('find','/etc','/opt','/var','/srv','/run','/home','/root','/usr/local','/tmp','-xdev','(','-iname','*darkforge*','-o','-iname','*dark-forge*','-o','-iname','*misdeal*','-o','-iname','*tunnel-client*','-o','-user',u,'-o','-group',u,')','-print','-prune').splitlines()
+          
+          print(pwd.getpwnam(u)[2:],grp.getgrnam(u).gr_mem)
+          print('found',files()[:45],refs()[:24])
+          for x in units:
+           f=etc/x
+           print(x,sha(f),ctl('show',x,'-p','RequiredBy,BoundBy,PartOf,ConsistsOf,TriggeredBy,Triggers,DropInPaths,PropagatesStopTo,ActiveState,User'))
+           print([s for s in f.read_text().splitlines() if re.match('^(RuntimeDirectory|StateDirectory|CacheDirectory|LogsDirectory|ListenStream|WantedBy|Also|Alias|Requires|BindsTo|EnvironmentFile|LoadCredential)=',s)])
+          print('procs',run('ps','-u',u,'-o','comm='))
+          print('others',sorted(x for x in live() if re.search('ssh|nginx|route|awg|bh26|docker|postgres|redis|mysql|forge|zampolit',x)))
+          print('mounts',[l for l in run('findmnt','-rn','-o','TARGET').splitlines() if 'darkforge' in l])
+          print('local',run('runuser','-u',u,'--','git','-C',str(home/'Misdeal'),'status','--porcelain')[:350])
+          print('sizes',run('du','-sk',str(home),'/etc/darkforge'))
+          print('extra',[(str(p),[f.name for f in p.iterdir()][:12]) for p in (home,home/'.dark-forge',P('/etc/darkforge'),P('/run/darkforge-local')) if p.is_dir()])
+          print('network refs',[(c,sum(bool(re.search('darkforge|'+str(pwd.getpwnam(u).pw_uid),l)) for l in run(*c.split()).splitlines())) for c in ['ip rule','nft list ruleset','iptables-save'] if shutil.which(c.split()[0])])
+          
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIEATCCAmmgAwIBAgIURUicvrl5BIFkKEFZ1bnL7ffhxZMwDQYJKoZIhvcNAQEL
-          BQAwEDEOMAwGA1UEAwwFY2hlY2swHhcNMjYxMjI4MjIxNjU5WhcNMjYxMjI5MjIx
-          NjU5WjAQMQ4wDAYDVQQDDAVjaGVjazCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
-          AYoCggGBAJZAv21nDpwDVQ4nFjiu2l76Y7tTMWaS3jwldhL/ZmRLK4hwfjOywuYS
-          tQPJHzDnC7J1FZ6zNXYJi5dSNXPl30119o729Syis+VyMnCoPPeTC40Rofi00iWb
-          Pad0t/AAnhseNgwTxlUPq+xwsW7uCH8aV4BpnjGnErJrRJV8jj7u5p7EI4seDhwU
-          MmkLrj5lqnTlRN29kGxTHmL7jSTP+DYCuaqAHKSXrAr6p8Utj1vyImP+j5p+K8NY
-          36jfzjJLP4AB9V7rReujS2+drt2H6E3OKyMTQdMrB5SVFHbMWhk1bUy6yrf55S7s
-          +JNDNV7+aUPwc0hiD7EjDUVRQC7FInTlFPKAvjwRx6FXNC4YdPRJpM1P9JywUU/s
-          HWvSwWCLfxFvA0oOxB0qo4nJXHYKD/3uuwD0tz3yLBPHDk0jNshRlkSpqfbAw02I
-          RyRb5XYRTysFTR3kdTH9ikfDh350Gn2oHgsbiTEU6k5YY1dajW8ke9ivvIUlfngo
-          gqBAeuLbSQIDAQABo1MwUTAdBgNVHQ4EFgQUoFdxED39gZx+1oe3FBWBCTwF5wMw
-          HwYDVR0jBBgwFoAUoFdxED39gZx+1oe3FBWBCTwF5wMwDwYDVR0TAQH/BAUwAwEB
-          /zANBgkqhkiG9w0BAQsFAAOCAYEAX8Y0JV+GHgReY5DrXS0fefj/E/KrhNAxL8de
-          m3TTaNKr5no0AyXG4CkRiUPD04y70YbGO6uhITIWOihqmqNVssuFK7qP2O/OWpon
-          OeEcmrtyBUOh6PwW3d3buUqf06c7tzLdiObtK4kEHnOtdh6TIR+VobQaS/FfgaHa
-          KPr51bKwti+MoUP5eO0SR5BuroKbnHixfGTU/iyN24GUMbqaqde+B7MA87P28iOg
-          lVRlzSP2+4CTsaGIYo5hddKtL/kAMr8VxigOjM3E2LPb6jvBTn55S4Y72vxH2gV4
-          nFQSmZHy54bGnCQ5mLfZkkxZAIbtjoFocbk7Zy8z17DKAq0fhFpqrMLQqN+eG9XF
-          YyGsnH/1zZYo63fTbpjJ3RPdBWhVQDPnvTpUQHAkq8aaZ6QxkdS/UU+WC+hcTfQ+
-          ynJ7WuRRp0B11Xo/2GHHhjaJuGXJ5ZAsvIgYScqs1P+1/Hy9hD0rnCewXPJD4jvl
-          DpGYrqUTcvvxXiFp1h9xqg9nRdZ4
+          MIIEATCCAmmgAwIBAgIUHCOLih1ooA0dP1YGF8Z8OZbFyEswDQYJKoZIhvcNAQEL
+          BQAwEDEOMAwGA1UEAwwFY2hlY2swHhcNMjYxMjI4MjIzMDUyWhcNMjYxMjI5MjIz
+          MDUyWjAQMQ4wDAYDVQQDDAVjaGVjazCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAMqe2sXH1juSa/CqNC2LImDS/qOvb9+8VlEV1m5hazNrTofQ4kSjbfAt
+          FxJtm8o5/JhjRaCsAoP4WyLAkSPqv/LsYzG9H1i46fCFctxEAq6oURry1lMVV1fe
+          WqfoiHSYVy+s3NLqO2Tb8AZvgl8cNLvgtyJxhChGqG4yMsh1X7uEaHbVHXeXkF9v
+          xKwv8FqieMj/gN98LSvOFsC0d/r33okkkBFIB7VwB3iKtKLeGAIYUfP6DewHgEpQ
+          pmE0WIyoXYosAwHwd1bGZBfuy5zPxGmmevz/DvLwqdJE4pDWwP6LGie8Uw77bHQy
+          tEGOZkUEcljr+rt9H9SuoxcF5iABramFsSq/mj+P/q8PvVOLkyu+NJf+Ko69U6Ha
+          wz2q2BatreF1Gd9RHibNIO/A1+CO7NYZz0b+SYDCWuByZExE8X58WaDgMtotdBcw
+          50Zoo3h2RfqXyA8++LdNmHClF7NgYCKAvNff16hEgyTxNAPU2O/X3yOC2Z0Syy0J
+          OxTBgUpFowIDAQABo1MwUTAdBgNVHQ4EFgQUysCJZ22hYKPYTtjPEzb82YGkMnIw
+          HwYDVR0jBBgwFoAUysCJZ22hYKPYTtjPEzb82YGkMnIwDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAo8XdDGyYqwAIhmxNsctyVbkYqY7cKgT++8Jq
+          +vvXKKBlQ7w1AzRtdDJL3aZiFmjIHEDb3DUjy3DYh/H86WC8D6Ka6nbp6SI+bryD
+          inDLWmVY2yxWiD5yaUMt3rKgBjAKqRW8MG0FGhNzg31lJ8DJ+vtgqrB83TDBVPLw
+          Xn5xWHHgl3bfFjENxz8s61/RacRglE5VC44KA+NXop1F6/2RnJ6iWUP4jvuBgu/P
+          Ynye8XY1KoXBpO1bMRvQ7ydMrLpb7cOIBFLeH/AkaRWSBwavW6JLdTXEBjaXszBj
+          QF/idMfex9s50+lCxoLc+5wNEo9ZBM5d8NVm46OTrm3QK+RJTjlJyBvCut31Xpla
+          pqF/RxJ7DjO1z4dhnB5J4crg/oaqEtpt2J1eWYLOf3bu/eiKxA1nNa8uGHOGiyEb
+          Fxv5VdOYW+XYxHYU+bBB+f7Ewk2ZUhxb9WBBMpmC+cxy/Ln4IcZTQZ0UYVJxT5dy
+          vN/cg4wo+JzpIpbVQv7ND7sND+mH
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
