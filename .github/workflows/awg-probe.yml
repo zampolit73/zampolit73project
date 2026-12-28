@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '46e917dc972bb41eff34d0a8e976c98ac8959dba'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '321d19cdb1ae4662db39e2d9291f25043e43219e'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,18 +37,14 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import ast,json,sqlite3
           for n in ['dispatch','read3','selection3']:
            src=open('/opt/bh26-collector/'+n+'.py').read()
            print(n)
-           for t in ast.walk(ast.parse(src)):
-            if isinstance(t,(ast.Tuple,ast.List)) and 12<=len(t.elts)<=35:print(t.lineno,len(t.elts),[re.sub(r"['\x22].*?['\x22]","...",ast.unparse(e))[:34] if not isinstance(e,ast.Constant) else 'constant' for e in t.elts])
-           print([l.strip()[:135] for l in src.splitlines() if re.search(r"7001|work_pause|pause_path|groups_paused|pause_group|def summary|delivery_enabled|group_pause",l,re.I) and not re.search('https|token|secret|key|@|password',l,re.I)][:12])
-          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True)
-          for s,r in db.execute('select slot,result from runs order by slot desc limit 3'):
-           print(s,[[i if type(i)==int and abs(i)<10000 else '-' for i in a] for a in json.loads(r).values()])
+           for l in src.splitlines():
+            if re.search(r'\b7000|\b7_000|7001|\.extend\(|\b28\b|\[11\]|1000\s*\*|\*\s*1000|\.append\(int\(|\bdiagnostic\b|code\s*=\s*\d{3}',l,re.I) and not re.search(r'https|token|secret|key|password|[0-9]{7}|@|chat_id',l,re.I):print(l.strip()[:155])
           print('stats',open('/run/awg-select/status').read().strip())
-          
+          print(run('systemctl','show','awg-select','-p','NRestarts,ActiveState,MemoryCurrent'))
+          print(run('date','-u'))
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
