@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '831199aed59b37ab410041edd1d46a6ea79ffabf'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '0da1de0f7c63aaee7c9d9892104e5df5398b7e2e'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,25 +37,18 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import ast,glob,hashlib
           from pathlib import Path
-          base=Path('/opt/bh26-collector')
-          fs=sorted(base.glob('*.py'))
-          hashes={hashlib.sha256(x.read_bytes()).hexdigest():x.name for x in fs}
-          for f in fs:
-           if not re.fullmatch(r'[a-zA-Z0-9_]+\.py',f.name):continue
-           s=f.read_text()
-           print('FILE',f.name,hashlib.sha256(f.read_bytes()).hexdigest(),[hashes.get(h,'other') for h in re.findall('[0-9a-f]{64}',s)])
-           if f.name in ['gate.py','dispatch.py','selection3.py','read3.py']:
-            for i,l in enumerate(s.splitlines(),1):
-             if (f.name=='read3.py' and (i<=15 or 1501<=i<=1519 or 'direct_state[' in l or 'await history(' in l) or f.name!='read3.py' and ('sha256(' in l or 'digest' in l or 'read3' in l or 'DynamicUser' in l or 'systemd-run' in l or 'Slice=' in l or 'User=' in l or 'group=' in l or 'dispatch.py' in l or '.py' in l and 'exec' in l or 'checksum' in l or ('dispatch' in f.name and 129<=i<=154))) and not re.search('token|password|secret|api_id|auth_key',l,re.I):
-              print(i,re.sub(r'[a-f0-9]{64}',lambda m:hashes.get(m[0],'other'),l[:340])[:215])
-          print('units',run('systemctl','show','bh26-collector','-p','Slice,Delegate,User,Group,ControlGroup,MainPID,EnvironmentFiles'))
-          print('roots',run('ls','-1','/sys/fs/cgroup/system.slice').split('bh26-collector.service')[-1][:80])
-          print('dirs',[(p,os.stat(p).st_uid,os.stat(p).st_gid) for p in glob.glob('/var/lib/bh26-reader-*')])
-          print('env', [l.split('=')[0] for l in open('/etc/zampolit73-telegram-reader.env') if re.match('^TELEGRAM_READER_SOCKET=',l)])
-          print('sock',glob.glob('/run/*reader*/*.sock'))
-          print('clock',run('date','-u'))
+          for name in ['gate','read3','dispatch']:
+           lines=Path('/opt/bh26-collector/'+name+'.py').read_text().splitlines()
+           print(name)
+           for i,l in enumerate(lines,1):
+            if ((name=='gate' and (i<35 or 151<=i<=180 or 'read3' in l)) or (name=='read3' and (1470<=i<=1504 or 340<=i<=394 or 1760<=i<=1775 or 'attempted_history' in l or 'history(' in l or 'defer_sync' in l or 'allowance=' in l or 'status[11]' in l and i<401)) or (name=='dispatch' and 110<=i<=129)) and not re.search('secret|password|token|api_id|api_hash|private_key|[0-9a-zA-Z]{40}',l,re.I):print(i,l[:202])
+          print('nft')
+          print(run('nft','list','table','ip','awg_select'))
+          print('nft check',sp.run(['nft','-c','-f','-'],input='table ip route_check { chain out { type nat hook output priority -106; policy accept; socket cgroupv2 level 1 "system.slice" ip daddr 149.154.160.0/20 tcp dport 443 counter redirect to :29461\\n }\\n}\\n'.replace('\\n','\n'),capture_output=True,text=True).returncode)
+          print('current',run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
+          print('date',run('date','-u'))
+          
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
