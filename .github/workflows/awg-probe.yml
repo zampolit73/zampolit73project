@@ -1,15 +1,15 @@
-name: Scoped Telegram transport maintenance
+name: Private routing verification
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '56cf547934b67193fb91e370e93e10cf45b08b41'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'a617cf9a0a8cb3a0b7d067765bfd4375f9acbf16'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Validate and apply scoped routing with rollback
+      - name: Read selected service and routing metadata
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -84,75 +84,53 @@ jobs:
              return [d.get('connected') is True,d.get('authorized') is True, bool(d.get('account')),d.get('sync_running') is True,d.get('transport') if d.get('transport') in ('direct_mtproto','local_wss_bridge','offline') else '?',bool(d.get('last_error'))]
            except Exception as exc:return [False,type(exc).__name__]
           
-          back=Path('/var/backups/reader-routing-v1')
-          timer='reader-route-revert-v1'
-          stage='ready'
-          src=Path('/var/www/zampolit73project/current/telegram_reader/reader.py')
-          app=Path('/opt/telegram_reader_transport.py')
-          drop=Path('/etc/systemd/system')/(reader+'.d')/'88-routed-reader.conf'
-          def n():
-           return int(re.search(r'counter packets (\d+)',do('nft','list','table','ip','awg_select'))[1])
-          def go():
-           global stage
-           ck(95<(time.time()-180)%900<710)
-           baseline=critical()
-           ck(all(active(u) for u in ['ssh','nginx',reader,'awg-select','awg-select-telegram','bh-route-telegram','zampolit73project-telegram-ws-bridge']))
-           ck(not any(p.exists() or p.is_symlink() for p in (drop,app,back)))
-           ck('999' in do('nft','list','table','ip','awg_select'))
-           ck(do('systemctl','show',reader,'--value','-p','User')=='zampolit-reader')
-           ck(digest(src.read_bytes())=='f245d5027a074684688a64a5722035ab1276b20154d9ff384d2bfd1146b919a5')
-           state=checkreader()
-           print('before',state)
-           ck(state[:3]==[True]*3 and state[4]=='local_wss_bridge')
-           stage='backup'
-           code="import asyncio,ipaddress,runpy,time\nfrom telethon import TelegramClient,connection\nfrom pathlib import Path\nSOURCE='/var/www/zampolit73project/current/telegram_reader/reader.py'\nNETWORKS=tuple(map(ipaddress.ip_network,'91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24'.split()))\nBRIDGE=connection.ConnectionTcpMTProxyRandomizedIntermediate\nNATIVE=connection.ConnectionTcpFull\ndef transport(reserve):\n    if reserve[0] not in ('localhost','127.0.0.1') or int(reserve[1])!=1443 or not reserve[2]:\n        raise ValueError('Expected local reserve')\n    hold={}\n    class SinglePath(NATIVE):\n        def __init__(self,ip,port,dc_id,*,loggers,proxy=None,local_addr=None):\n            super().__init__(ip,port,dc_id,loggers=loggers,proxy=None,local_addr=local_addr)\n            self.args=(ip,port,dc_id)\n            self.kw=dict(loggers=loggers,local_addr=local_addr)\n            self.link=None\n            self.mode='offline'\n            self.first=True\n            self.direct=port==443 and any(ipaddress.ip_address(ip) in net for net in NETWORKS)\n        def failed(self):\n            if self.mode=='direct_mtproto':\n                hold[self.args]=time.monotonic()+90\n        async def disconnect(self):\n            c,self.link=self.link,None\n            if c is not None:\n                await c.disconnect()\n        async def connect(self,timeout=None,ssl=None):\n            await self.disconnect()\n            use=self.direct and hold.get(self.args,0)<=time.monotonic()\n            for native in ([True,False] if use else [False]):\n                self.mode='direct_mtproto' if native else 'local_wss_bridge'\n                self.first=True\n                instance=(NATIVE if native else BRIDGE)(*self.args,**self.kw,proxy=None if native else reserve)\n                self.link=instance\n                try:\n                    limit=min(timeout or 8,4 if native else 7)\n                    await asyncio.wait_for(instance.connect(timeout=limit,ssl=ssl),limit+0.3)\n                    return\n                except (OSError,EOFError,asyncio.TimeoutError):\n                    self.failed()\n                    await self.disconnect()\n                    if not native:raise\n                except BaseException:\n                    await self.disconnect()\n                    raise\n        async def send(self,data):\n            c=self.link\n            if c is None:raise ConnectionError('transport closed')\n            try:return await c.send(data)\n            except (OSError,EOFError):\n                if self.link is c:self.failed()\n                raise\n        async def recv(self):\n            c=self.link\n            if c is None:raise ConnectionError('transport closed')\n            try:\n                if not self.first:return await c.recv()\n                data=await asyncio.wait_for(c.recv(),4.5 if self.mode=='direct_mtproto' else 8)\n                self.first=False\n                return data\n            except (OSError,EOFError,asyncio.TimeoutError) as exc:\n                if self.link is c:self.failed()\n                raise ConnectionError('transport unavailable') from exc\n    return SinglePath\n\nclass RoutedClient(TelegramClient):\n    def __init__(self,*args,**kwargs):\n        if kwargs.get('connection') is BRIDGE and kwargs.get('proxy'):\n            kwargs['connection']=transport(kwargs.pop('proxy'))\n        super().__init__(*args,**kwargs)\n\ndef prepare():\n    module=runpy.run_path(SOURCE,run_name='reader_service')\n    entry=module['main']\n    daemon=module['ReaderDaemon']\n    scope=entry.__globals__\n    if scope.get('TelegramClient') is TelegramClient:\n        scope['TelegramClient']=RoutedClient\n        previous=daemon.status\n        async def routed_status(self):\n            result=await previous(self)\n            link=getattr(getattr(self.client,'_sender',None),'_connection',None)\n            result['transport']=getattr(link,'mode',result.get('transport'))\n            return result\n        daemon.status=routed_status\n    return entry\n\nif __name__=='__main__':\n    asyncio.run(prepare()())\n"
-           restore="from pathlib import Path\nimport subprocess as sp\nhere=Path(__file__).parent\nif (here/'done').exists():raise SystemExit()\ndrop=Path('/etc/systemd/system/zampolit73project-telegram-reader.service.d/88-routed-reader.conf')\nif drop.exists():\n drop.unlink()\n sp.run(['systemctl','daemon-reload'],check=True)\n if (here/'switch').exists():sp.run(['systemctl','restart','zampolit73project-telegram-reader.service'],check=True)\nPath('/opt/telegram_reader_transport.py').unlink(missing_ok=True)\n(here/'done').touch()\n"
-           compile(code,'reader_transport.py','exec')
-           compile(restore,'restore.py','exec')
-           back.mkdir(mode=0o700)
-           put(back/'restore.py',restore.encode(),0o600)
-           drop.parent.mkdir(mode=0o755,exist_ok=True)
-           ck(drop.parent.stat().st_uid==0 and not drop.parent.is_symlink() and not drop.parent.stat().st_mode&0o022)
-           arm()
-           try:
-            stage='staging'
-            put(app,code.encode(),0o644)
-            do('setpriv','--reuid=zampolit-reader','--regid=www-data','--clear-groups','--no-new-privs','--reset-env','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import runpy; m=runpy.run_path('/opt/telegram_reader_transport.py'); assert 'prepare' in m")
-            put(drop,"[Unit]\nAfter=awg-select-telegram.service\nWants=awg-select-telegram.service\n[Service]\nExecStart=\nExecStart=/opt/zampolit73-telegram-reader-venv/bin/python -I -B /opt/telegram_reader_transport.py\n".encode(),0o644)
-            do('systemctl','daemon-reload')
-            ck(str(app) in do('systemctl','show',reader,'-p','ExecStart'))
-            stage='idle'
-            for _ in range(6):
-             state=checkreader()
-             if len(state)>3 and state[3]==False:break
-             time.sleep(3)
-            ck(state[:4]==[True,True,True,False])
-            stage='handover'
-            start=n()
-            (back/'switch').touch()
-            do('systemctl','restart',reader,timeout=45)
-            stage='verify'
-            for i in range(8):
-             time.sleep(2)
-             state=checkreader()
-             if state[:3]==[True]*3:break
-            print('after',state,'new flows',n()-start)
-            ck(state[:3]==[True]*3 and state[4]=='direct_mtproto' and n()>start)
-            time.sleep(8)
-            ck(active(reader) and do('systemctl','show',reader,'-p','NRestarts','--value')=='0')
-            state=checkreader()
-            print('confirm',state,'preserved',baseline==critical(),run('date','-u'))
-            ck(baseline==critical() and state[:3]==[True]*3 and state[4]=='direct_mtproto')
-            cancel()
-            print('OK')
-           except BaseException:
-            do('/usr/bin/python3','-I','-B',str(back/'restore.py'),timeout=40)
-            time.sleep(5)
-            print('restored',active(reader),checkreader(),baseline==critical())
-            cancel()
-            raise
-          try:go()
-          except Exception as e:err(e)
+          import sqlite3,datetime,collections
+          print('UTC',run('date','-u'),'reader',checkreader())
+          print('restarts',run('systemctl','show',reader,'-p','NRestarts,ExecMainStartTimestamp,Result'))
+          print('services',run('systemctl','is-active','ssh','nginx','awg-select','awg-select-telegram','bh-route-telegram','bhroute.slice','zampolit73project-telegram-ws-bridge','bh26-intake.timer','bh26-collector').split())
+          print('intake',run('systemctl','show','bh26-intake','-p','Result,ActiveState,ExecMainStatus,ExecMainStartTimestamp'))
+          print('next',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          print('route',run('ip','route','show','default').split('dev')[-1].split()[0],run('ip','-4','rule')[:180])
+          for tab in ('bh_via_awg','awg_select'):
+           print(tab,re.findall(r'counter packets (\d+)',run('nft','list','table','ip',tab)))
+          print('awg',Path('/run/awg-select/status').read_text()[:65])
+          for u in [reader,'zampolit73project-telegram-ws-bridge']:
+           for a,b in [('14:19:23','14:39:19'),('14:39:23','now')]:
+            ls=run('journalctl','-q','-u',u,'-o','cat','--since',a,'--until',b,'--no-pager').lower().splitlines()
+            print(u[:32],a,len(ls),{k:sum(k in x for x in ls) for k in ['tcp_reset','wrong session','error','connection closed','flood','failed','exception','timeout','duplica','auth_key','warning','timed out','reconnect','traceback'] if any(k in x for x in ls)})
+          def query(db,q):
+           try:return db.execute(q).fetchall()
+           except sqlite3.Error:return 'none'
+          for k in ['n','l']:
+           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
+           db.execute('PRAGMA trusted_schema=OFF')
+           print(k,query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 6'))
+           print('breaks',query(db,'select slot,attempt,stage,elapsed_ds,kind from work_breaks order by slot desc,attempt limit 5'))
+           print('history',query(db,'select ts,count(*),sum(done),sum(attempts=0 and done=0),sum(attempts) from progress group by ts order by ts desc limit 2'))
+           print('pause',query(db,"select count(*) from work_pause where resume>strftime('%s','now')"),'delivered rows',query(db,'select count(*) from delivery_log_v1'))
+           print('work',query(db,'select slot,count(*),sum(pages) from work_log group by slot order by slot desc limit 4'))
+           print('bridge',query(db,'select slot,count(*) from bridge_state group by slot order by slot desc limit 4'))
+           db.close()
+          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
+          for slot,r in db.execute('select slot,result from runs where result is not null order by slot desc limit 6'):
+           vals=json.loads(r)
+           print('slot',datetime.datetime.fromtimestamp(slot,datetime.timezone.utc).strftime('%H:%M'),[[vals[k][i] if type(vals[k][i])==int and abs(vals[k][i])<=1000000 else None for i in [0,1,3,4,5,6,11,12,13,15,16,27]] for k in 'nl'])
+          db.close()
+          base=Path('/opt/bh26-collector')
+          dispatch=(base/'dispatch.py').read_text()
+          print('pins',all(digest((base/n).read_bytes()) in dispatch for n in ['read3.py','gate.py','selection3.py']))
+          
+          for name in ['gate.py','read3.py','dispatch.py']:
+           lines=(base/name).read_text().splitlines()
+           print(name)
+           for i,l in enumerate(lines,1):
+            if re.search(r'pause|\.hold|delivery_enabled|\.disabled|stop_send|suspend|live3|status\[27\]|def summary|status\[6\] *=|\.off|work_log\(|def eligible',l,re.I) and not re.search('password|secret|token|api_hash|[0-9a-zA-Z]{23}|https:',l,re.I):
+             print(i,l.strip()[:150])
+          print('flags',[p.name for p in Path('/var/lib/bh26-collector').iterdir() if re.fullmatch('[A-Za-z0-9_\\.-]{1,35}',p.name) and re.search('stop|pause|hold|disabled|lock|suspend',p.name)])
+          print('reader_sync')
+          db=sqlite3.connect('file:/var/lib/zampolit73-telegram-reader/corpus.sqlite3?mode=ro',uri=True,timeout=1)
+          print(query(db,'select count(*),sum(last_sync_at is not null),max(last_sync_at) from chats where active=1'))
+          db.close()
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
