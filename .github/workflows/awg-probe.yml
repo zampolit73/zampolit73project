@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'b9004e62cbe6e3a9e51d2f99c9a8fbdb8e37aee3'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '3be861219911c68e52c48698fb6907e25cdc883b'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,21 +37,24 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import ast,glob
-          src=open('/opt/bh26-collector/read3.py').read()
-          for f in ast.walk(ast.parse(src)):
-           if isinstance(f,ast.FunctionDef) and f.name=='use_direct':
-            print(re.sub(r"['\x22].*?['\x22]","...",ast.unparse(f))[:440])
-          for i,l in enumerate(src.splitlines(),1):
-           if (i==316 or i in (314,1745) or (45<=i<=139 and any(w in l for w in ['port','proxy_config','server','start','if direct','connect(','listen','bridge','create_task','is_connected','pool']))) and not re.search('password|secret|token|phone|@|api_id',l,re.I):print(i,l.strip()[:360] if i in (316,314,1745) else re.sub(r"['\x22].*?['\x22]","...",l.strip())[:120])
-          for p in glob.glob('/opt/*venv/lib/python*/site-packages/telethon/network/connection/tcpmtproxy.py'):
-           print([l.strip() for l in open(p) if ('timeout' in l or 'sleep(' in l or 'wait_for(' in l)][:12])
-          for f in ('/var/www/zampolit73project/current/telegram_reader/reader.py',):
-           for i,l in enumerate(open(f),1):
-            if 440<=i<=450 and not re.search('secret|token|api_id|phone|password',l,re.I):print(i,re.sub(r"['\x22].*?['\x22]","...",l.strip())[:150])
-          print(run('systemctl','show','awg-select','-p','ActiveState,NRestarts'))
-          print(run('systemctl','is-active','ssh','nginx','bh26-intake.timer','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge'))
-          print('scheduled',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          import sqlite3,datetime,time,collections
+          def stamp(s):return datetime.datetime.fromtimestamp(s,datetime.timezone.utc).strftime('%d %H:%M')
+          for k in ['n','l']:
+           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True)
+           rows=db.execute('select slot from cycle_v2 order by slot desc limit 5').fetchall()
+           last=None
+           for (slot,) in rows:
+            r=db.execute('select ref,done,off,cnt,attempts from progress where ts=?',(slot,)).fetchall()
+            refs={a for a,b,c,d,e in r if not b}
+            print(k,stamp(slot),len(r),'open',len(refs),'common versus newer',len(refs&last) if last!=None else None,'open data',collections.Counter((bool(c),bool(d),e) for a,b,c,d,e in r if not b).most_common(5))
+            last=refs
+           db.close()
+          s=open('/opt/bh26-collector/read3.py').read().splitlines()
+          for i,l in enumerate(s,1):
+           if i==50 or (i in range(47,51) and 'environ' in l) or ('progress' in l and ('attempts' in l or 'done=0' in l) and not re.search('secret|token|password|key|session',l,re.I)):
+            print(i,l.strip()[:190])
+          print('clock',run('date','-u'))
+          print('vpn',run('systemctl','show','awg-select.service','-p','ActiveState,NRestarts'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
