@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   build:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.created
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '20dd6d0bbc2ad6a8f79cf5a772c266dc79e0bb40'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -66,7 +66,7 @@ jobs:
       digest: ${{ steps.compile.outputs.digest }}
   test:
     needs: build
-    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.created
+    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == '20dd6d0bbc2ad6a8f79cf5a772c266dc79e0bb40'
     environment: vpn-setup
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -102,31 +102,60 @@ jobs:
           echo "$DIGEST  probe" | sha256sum -c -
           cat >"$work/parse" <<'PY'
           import configparser,base64,re,ipaddress
+          stage=40
           def validate(raw):
+           global stage
+           raw=raw.strip().lstrip('\ufeff').strip()
+           if not raw:sys.exit(41)
+           if raw.startswith('vpn://'):sys.exit(42)
+           if raw.startswith('{'):sys.exit(43)
+           if not '[Interface]' in raw:sys.exit(44)
+           stage=45
+           raw='\n'.join(l.strip() for l in raw.splitlines() if not re.match(r'(?i)^\s*(dns|mtu|listenport|persistentkeepalive)\s*=',l) and not re.fullmatch(r'(?i)\s*i[1-5]\s*=\s*',l))
            if len(raw)>16000 or '\0' in raw:raise ValueError()
            p=configparser.ConfigParser(interpolation=None,delimiters=('=',),empty_lines_in_values=False,default_section='DISABLED')
            p.read_string(raw.lstrip('\ufeff'))
            if p.defaults() or p.sections()!=['Interface','Peer']:raise ValueError()
            for s,required,allowed in [('Interface','privatekey address','address privatekey mtu dns jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5'),('Peer','publickey endpoint allowedips','publickey endpoint allowedips presharedkey persistentkeepalive')]:
-            if not set(required.split())<=set(p[s])<=set(allowed.split()):raise ValueError()
+            if not set(required.split())<=set(p[s]):sys.exit(46)
+            extra=set(p[s])-set(allowed.split())
+            if extra & {'preup','postup','predown','postdown'}:sys.exit(47)
+            if extra & {'hpk','cpa','headerprotectionkey','randomtrailers','relaykey','relaypath'}:sys.exit(48)
+            if extra:sys.exit(49)
             for k,val in p[s].items():
+             stage=50
              if not val or not val.isascii() or not val.isprintable():raise ValueError()
+             stage=51
              if k.endswith('key') and len(base64.b64decode(val,validate=True))!=32:raise ValueError()
+             stage=52
              if k in ('address','allowedips','dns'):
               for x in val.split(','): {'address':ipaddress.ip_interface,'allowedips':ipaddress.ip_network,'dns':ipaddress.ip_address}[k](x.strip())
+             stage=53
              if k=='endpoint':
               h,port=val.rsplit(':',1)
+              try:ipaddress.ip_address(h.strip('[]'))
+              except ValueError:
+               if not re.fullmatch(r'[a-zA-Z0-9.-]{3,253}',h):sys.exit(53)
+               import socket
+               h=socket.gethostbyname(h)
+               p[s][k]=h+':'+port
               if not ipaddress.ip_address(h.strip('[]')).is_global or not 0<int(port)<65536:raise ValueError()
+             stage=54
              if k in 'jc jmin jmax mtu s1 s2 s3 s4 persistentkeepalive'.split() and not val.isdecimal():raise ValueError()
+             stage=55
              if k in 'h1 h2 h3 h4'.split() and not re.fullmatch(r'\d{1,10}(-\d{1,10})?',val):raise ValueError()
+             stage=56
              if k in 'i1 i2 i3 i4 i5'.split() and not re.fullmatch(r'[a-zA-Z0-9<>: ._/-]+',val):raise ValueError()
            return p
           import os,json,sys
           try:
            p=validate(os.environ['PROFILE'])
            i,q=p['Interface'],p['Peer']
+           stage=57
            addr=next(ipaddress.ip_interface(x.strip()).ip for x in i['address'].split(',') if ':' not in x)
+           stage=58
            if not any(ipaddress.ip_address('1.1.1.1') in ipaddress.ip_network(x.strip()) for x in q['allowedips'].split(',')):raise ValueError()
+           stage=59
            def key(v):return base64.b64decode(v,validate=True).hex()
            c=['private_key='+key(i['privatekey'])]
            for k,v in i.items():
@@ -138,9 +167,9 @@ jobs:
            if 'presharedkey' in q:c.append('preshared_key='+key(q['presharedkey']))
            c+=['endpoint='+q['endpoint'],'allowed_ip=1.1.1.1/32']
            print(json.dumps({'Address':str(addr),'Config':'\n'.join(c)+'\n'}))
-          except Exception:sys.exit(42)
+          except Exception:sys.exit(stage)
           PY
-          python3 -I -B "$work/parse" >/dev/null 2>/dev/null || { echo 'Profile rejected'; exit 42; }
+          python3 -I -B "$work/parse" >/dev/null 2>/dev/null || { rc=$?; echo Profile rejected code $rc; exit 42; }
           echo 'Profile validated'
           cat >"$work/check" <<'PY'
           import os,sys,subprocess as sp,tempfile,hashlib,base64,resource
