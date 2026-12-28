@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '6a0a52e431101c3e6bf1527cf6b95cb2070e42a8'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '9f3c83352eee7c93f2af38a8d699d8e28917648a'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Validate forum membership across independent pages between scheduled runs
+      - name: Check intake coverage and schedule without starting clients
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -80,88 +80,76 @@ jobs:
            for i,l in enumerate(b.decode().splitlines(),1):
             if any(lo<=i<=hi for lo,hi in sections) and not re.search(r'(?i)secret|password|api_id|api_hash|access_hash|token|[A-Za-z0-9_]{40}|https?://|(?<!\d)-?\d{11,}',l):print(i,l[:280])
           
-          def test_lists(source):
-           import ast,asyncio,types,hmac,datetime
-           ns=types.SimpleNamespace
-           class Topic:
-            def __init__(self,n):self.id=n;self.pinned=False;self.top_message=n+50
-           class Message:
-            def __init__(self,n):self.id=n+50;self.peer_id=-1;self.date=datetime.datetime.now(datetime.timezone.utc);self.reply_to=None
-           async def wait(s):pass
-           async def reply(c,r):
-            ids=response.pop(0)
-            return ns(topics=[Topic(n) for n in ids],messages=[Message(n) for n in ids],count=2,order_by_create_date=False)
-           class Flood(Exception):pass
-           class RPC(Exception):pass
-           env=dict(asyncio=ns(sleep=wait),get_peer_id=lambda x:x,F=ns(messages=ns(GetForumTopicsRequest=lambda **kw:kw)),T=ns(Message=Message,MessageService=Message,ForumTopic=Topic),time=ns(monotonic=lambda:1),started=0,target=100,until=99,ensure=ck,forum_calls=[0],status=[0]*28,datetime=datetime,FloodWaitError=Flood,RPCError=RPC,page_rpc=reply,inventory=lambda d:None,evidence=lambda d:None,hmac=hmac,hashlib=hashlib)
-           nodes=[n for n in ast.parse(source).body if getattr(n,'name','') in ('stage_list','topic_key','snapshot_ok','audit_forums')]
-           ck(len(nodes)==4)
-           exec(compile(ast.Module(body=nodes,type_ignores=[]),'local-tests','exec'),env)
-           for response,expected in [([[1,3,2],[1,3,2],[]],1),([[1,3,2],[1,3,2],[2],[2]],1),([[1,3,2],[1,3,2],[4]],0),([[1,3,2],[1,3,4]],0)]:
-            db=sqlite3.connect(':memory:')
-            db.executescript("""create table topics(stop,ref,total,dated,complete,primary key(stop,ref));
-            create table topic_attempts(stop,ref,tries);insert into topic_attempts values(99,x'01',0);
-            create table topic_index(stop,ref,topic,dated,primary key(stop,ref,topic));
-            create table topic_probe(stop,ref,topic,tid,primary key(stop,ref,topic));
-            create table topic_history(stop,ref,topic);create table topic_conflict(stop,ref);""")
-            asyncio.run(env['audit_forums'](db,None,b'sample',{bytes([1]):(None,-1,True)}))
-            ck(db.execute('select complete from topics').fetchone()==(expected,))
-            db.close()
-           print('forum tests ok')
+          print('clock',run('date','-u'),run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          for k in 'nl':
+           db=reader(k)
+           print(k,'now',query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 3'))
+           print('range',query(db,'select count(*),min(floor),max(floor),sum(off>0),sum(floor>=(select max(slot) from cycle_v2)),sum(floor>=(select max(slot)-3600 from cycle_v2)) from work_peer'))
+           print('topics',query(db,'select stop,count(*),sum(done) from topic_probe group by stop order by stop desc limit 3'))
+           print('pending',query(db,'select tries,seen,off>0,tid=1,count(*) from topic_probe where done=0 and stop=(select max(stop) from topic_probe) group by 1,2,3,4'))
+           print('other',query(db,'select count(*) from work_pending'),query(db,'select count(*) from delivery_log_v1'),query(db,'select count(*) from work_pause where resume>unixepoch()'))
+           print('history',query(db,'select ts,count(*),sum(done) from progress group by ts order by ts desc limit 2'))
+           db.close()
+          print('pause','authorization=[]  # Group publication paused by owner' in (base/'gate.py').read_text())
           
-          audit="async def audit_forums(db,client,salt,plan):\n    # Recheck only unresolved small inventories. No message or topic bodies are exported.\n    with db:\n        db.execute(\"\"\"CREATE TABLE IF NOT EXISTS forum_audit_v1(\n           stop INTEGER,ref BLOB,result INTEGER,reported INTEGER,actual INTEGER,extra INTEGER,\n           checked INTEGER,PRIMARY KEY(stop,ref))\"\"\")\n    pending=list(db.execute(\"\"\"SELECT a.ref FROM topic_attempts a LEFT JOIN topics t USING(stop,ref)\n             WHERE a.stop=? AND coalesce(t.complete,0)=0 AND coalesce(t.total,0)<60\n             ORDER BY a.tries,a.ref LIMIT 3\"\"\",(until,)))\n    async def fetch(peer,limit,pos=(0,0,0)):\n        await asyncio.sleep(1.05)\n        forum_calls[0]+=1\n        return await page_rpc(client,F.messages.GetForumTopicsRequest(peer=peer,\n            offset_date=pos[0],offset_id=pos[1],offset_topic=pos[2],limit=limit))\n    for ref, in pending:\n        if time.monotonic()-started>38 or status[15]:break\n        if ref not in plan or not plan[ref][2]:continue\n        peer,did,_=plan[ref]\n        code=0\n        extra=-1\n        count=n=-1\n        try:\n            prior=None\n            for width in (64,80):\n                page=await fetch(peer,width)\n                topics=page.topics\n                count=page.count\n                n=len(topics)\n                if not 0<n<width or not all(isinstance(t,T.ForumTopic) and t.id>0 and t.top_message>0 for t in topics):\n                    code=2\n                    break\n                tops={t.id:t.top_message for t in topics}\n                byid={m.id:m for m in page.messages if isinstance(m,(T.Message,T.MessageService)) and m.date and get_peer_id(m.peer_id)==did}\n                if len(tops)!=n or not set(tops.values())<=byid.keys():\n                    code=3\n                    break\n                stamps=[]\n                for tid,mid in tops.items():\n                    parent=getattr(byid[mid],'reply_to',None)\n                    rootid=(getattr(parent,'reply_to_top_id',None) or getattr(parent,'reply_to_msg_id',None)) if getattr(parent,'forum_topic',False) else None\n                    stamps.append((until,ref,topic_key(salt,ref,tid),int(rootid==tid or (tid==1 and not rootid))))\n                with db:stage_list(db,until,ref,stamps,tops,salt)\n                if not (count==n or (count==n-1 and 1 in tops)) or not snapshot_ok(db,until,ref,stamps,n):\n                    code=4\n                    break\n                order=bool(page.order_by_create_date)\n                def position(t):\n                    return (int((t if order else byid[t.top_message]).date.timestamp()),t.top_message,t.id)\n                unpinned=[t for t in topics if not getattr(t,'pinned',False)]\n                if not unpinned:\n                    code=5\n                    break\n                state=(count,order,tuple((t.id,t.top_message,bool(t.pinned)) for t in topics))\n                if prior is None:\n                    prior=state\n                    continue\n                if prior!=state:\n                    code=6\n                    break\n                tail=await fetch(peer,16,position(unpinned[-1]))\n                extra=len(tail.topics)\n                if tail.count!=count or bool(tail.order_by_create_date)!=order:\n                    code=7\n                    break\n                def subrow(t):\n                    return isinstance(t,T.ForumTopic) and tops.get(t.id)==t.top_message\n                if not all(subrow(t) for t in tail.topics):\n                    code=8\n                    break\n                if extra:\n                    # Some pages repeat the boundary or pinned items. Cross-check from another offset.\n                    pinned={t.id for t in topics if t.pinned}\n                    if len(unpinned)<2 or not {t.id for t in tail.topics}<=pinned|{unpinned[-1].id,1}:\n                        code=9\n                        break\n                    second=await fetch(peer,24,position(unpinned[-2]))\n                    if second.count!=count or bool(second.order_by_create_date)!=order or not all(subrow(t) for t in second.topics):\n                        code=10\n                        break\n                    rest=[t.id for t in second.topics if t.id not in pinned]\n                    if 1 in rest and unpinned[-1].id!=1 and unpinned[-2].id!=1 and any(t.id==1 for t in tail.topics):\n                        rest=[z for z in rest if z!=1]\n                    if rest not in ([unpinned[-1].id],[unpinned[-2].id,unpinned[-1].id]):\n                        code=11\n                        break\n                saved=dict(db.execute(\"SELECT tid,topic FROM topic_probe WHERE stop=? AND ref=?\",(until,ref)))\n                if saved!={tid:topic_key(salt,ref,tid) for tid in tops}:\n                    code=12\n                    break\n                with db:\n                    change=db.execute(\"UPDATE topics SET complete=1 WHERE stop=? AND ref=? AND total=? AND complete=0\",(until,ref,n))\n                    ensure(change.rowcount==1)\n                    db.execute(\"DELETE FROM topic_conflict WHERE stop=? AND ref=?\",(until,ref))\n                code=1\n        except FloodWaitError:raise\n        except RPCError:code=13\n        with db:\n            db.execute(\"INSERT OR REPLACE INTO forum_audit_v1 VALUES(?,?,?,?,?,?,?)\",(until,ref,code,count,n,extra,target))\n        inventory(db)\n        evidence(db)\n"
-          hs={"read3":"7e79a4bd90ba2fa9f10893d630dc38ab78cfa170634e8cf07279fc2f214f02bf","gate":"56bca9bd8df0d9a8fb54e5e4f7d7638265529c000e2f9c3932e173fc76e1a7dc","dispatch":"bd781249242befc29b08b97ba006b76c9f329a18bf3007ee02645382e389fc37"}
+          for name in ('bh26-intake','bh26-collector','bh26-reader-n','bh26-reader-l'):
+           print(name,run('systemctl','show',name,'-p','SubState,Result,ExecMainStartTimestamp,ExecMainExitTimestamp,ExecMainStatus').replace('\n',' '))
+          print('services',run('systemctl','is-active','bh-route-telegram','awg-select','zampolit73project-telegram-reader','ssh','nginx','bh26-intake.timer').split())
+          db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
+          print('send',query(db,'select slot,complete,n,l from delivery_gate order by slot desc limit 3'))
+          for t,r in query(db,'select slot,result from runs order by slot desc limit 3'):
+           obj=json.loads(r or '{}')
+           print(t,[(role,[obj[role][i] for i in [0,1,2,3,4,5,6,11,12,13,15,16,19,20,21,25,27]]) for role in 'nl' if role in obj])
+          db.close()
+          for k,stop in [('n',1798444800),('l',1798182900)]:
+           db=reader(k)
+           print(k,query(db,"select slot,stage,requests,pages,errors,ms,added from work_log where stage in ('heads','sync') order by slot desc limit 6"))
+           print('old',query(db,'select count(*),sum(done),sum(tries>0),sum(done=0 and tries=0) from topic_probe where stop='+str(stop)))
+           print('forums',query(db,'select complete,count(*),sum(total) from topics where stop='+str(stop)+' group by complete'))
+           print('conflict',query(db,'select count(*) from topic_conflict where stop='+str(stop)))
+           print('witness',query(db,'select reported,n,ordering,phase,count(*) from list_witness where stop='+str(stop)+' group by 1,2,3,4'))
+           print('tail',query(db,'select cnt,reported,received,ordering from tail_diagnostic where stop='+str(stop)+' limit 8'))
+           print('gaps',query(db,'select floor,ceiling,off>0,last,count(*) from work_peer where floor<(select max(slot) from work_log) group by 1,2,3,4 order by floor limit 7'))
+           print('pending',query(db,'select tries,count(*) from work_pending group by tries'))
+           print('coverage',query(db,"select count(*),sum(floor>=(select max(slot) from work_log)),sum(floor>=(select max(slot)-900 from work_log)),sum(floor>=(select max(slot)-1800 from work_log)) from work_peer"))
+           print('freshness',query(db,'select floor,count(*) from work_peer group by floor order by floor desc limit 3'))
+           db.close()
+          print('end',run('date','-u'))
           
-          stage='verify'
-          restore="import subprocess as sp,os,shutil,fcntl\nfrom pathlib import Path\nhere=Path(__file__).parent\nwith open('/var/lib/bh26-collector/dispatch.lock','r') as lock:\n fcntl.flock(lock,fcntl.LOCK_EX)\n if (here/'done').exists():raise SystemExit()\n for name in ['read3','gate','dispatch']:\n  p=Path('/opt/bh26-collector')/(name+'.py')\n  tmp=p.with_suffix('.restore-intake')\n  shutil.copy2(here/p.name,tmp)\n  os.replace(tmp,p)\n (here/'done').touch()\n"
-          def go():
-           global stage
-           src={n:safe(base/(n+'.py'),h) for n,h in hs.items()}
-           ck('authorization=[]  # Group publication paused by owner' in src['gate'] and "work['cards']=[]  # No queued or live publications" in src['gate'])
-           stage='build'
-           r=src['read3']
+          for k,cut in [('n',1798444800),('l',1798182900)]:
+           db=reader(k)
+           print('audit',k)
+           q="""select t.complete,t.total,t.dated,coalesce(w.reported,-1),coalesce(w.phase,-1),coalesce(tail.cnt,-1),
+           (select count(*) from topic_probe p where p.stop=t.stop and p.ref=t.ref and p.done=0),
+           (select count(*) from topic_probe p where p.stop=t.stop and p.ref=t.ref and p.tid=1),
+           (select count(*) from topic_probe p left join topic_history h using(stop,ref,topic) where p.stop=t.stop and p.ref=t.ref and p.seen>0 and h.topic is null),
+           (select count(*) from topic_history h left join topic_index i using(stop,ref,topic) where h.stop=t.stop and h.ref=t.ref and i.topic is null)
+           from topics t left join list_witness w using(stop,ref) left join tail_diagnostic tail using(stop,ref) where t.stop="""+str(cut)
+           print(query(db,q))
+           print('missing',query(db,'select count(*) from topic_attempts a left join topics t using(stop,ref) where a.stop='+str(cut)+' and t.ref is null'))
+           print('proof',query(db,'select result,count(*) from forum_audit_v1 group by result'))
+           db.close()
           
-           r=unique(r,'async def refresh_allowed(db,client,plan):',audit+'\nasync def refresh_allowed(db,client,plan):')
-           r=unique(r,'            pages_this_attempt=0','            if idle_history and not status[15]:await audit_forums(db,client,salt,plan)\n            pages_this_attempt=0')
-           stage='audit tests'
-           test_lists(r)
-           src['read3']=r
-           src['dispatch']=unique(src['dispatch'],hs['read3'],digest(r.encode()))
-           for n,s in src.items():compile(s,n,'exec')
-           compile(restore,'restore','exec')
-           stage='preflight'
-           print('UTC',run('date','-u'))
-           ck(145<(time.time()-180)%900<860)
-           ck(not any(active(u) for u in ['bh26-reader-n','bh26-reader-l','bh26-intake']))
-           ck(all(active(x) for x in ['bh26-intake.timer','bh26-collector','awg-select','bh-route-telegram']))
-           back=Path('/var/backups/bh-intake-fresh-v2')
-           back.mkdir(mode=0o700)
-           for n in hs:shutil.copy2(base/(n+'.py'),back/(n+'.py'))
-           put(back/'restore.py',restore.encode(),0o600)
-           timer='bh-intake-revert-v2'
-           do('systemd-run','--quiet','--unit='+timer,'--on-active=125s','--timer-property=AccuracySec=1s','/usr/bin/python3','-I','-B',str(back/'restore.py'))
-           ck(active(timer+'.timer'))
-           try:
-            with open(root/'dispatch.lock','r') as guard:
-             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-             stage='activate'
-             ck(not active('bh26-intake') and (time.time()-180)%900<870)
-             for n in ('read3','dispatch'):
-              p=base/(n+'.py')
-              safe(p,hs[n])
-              put(p,src[n].encode(),stat.S_IMODE(p.stat().st_mode))
-              safe(p,digest(src[n].encode()))
-             do('/usr/bin/python3','-I','-B',str(base/'gate.py'),'ready')
-             print('OK',{n:digest(s.encode()) for n,s in src.items()})
-             (back/'done').touch()
-           except BaseException:
-            do('/usr/bin/python3','-I','-B',str(back/'restore.py'),timeout=50)
-            print('restored',all(digest((base/(n+'.py')).read_bytes())==h for n,h in hs.items()))
-            raise
-           finally:
-            if (back/'done').exists():do('systemctl','stop',timer+'.timer')
-          try:go()
-          except Exception as e:err(e)
+          for k in 'nl':
+           db=reader(k)
+           print(k,query(db,'select result,reported,actual,extra,checked from forum_audit_v1 order by checked desc limit 4'))
+           db.close()
+          
+          import ast
+          code=(base/'read3.py').read_text()
+          tree=ast.parse(code)
+          ev={}
+          exec(compile(ast.Module([node for node in tree.body if getattr(node,'name','')=='covered'],[]),'coverage','exec'),ev)
+          for k,cut in [('n',1798444800),('l',1798182900)]:
+           db=reader(k)
+           print('covered',k,ev['covered'](db,cut))
+           print('live',query(db,'select count(*),sum(floor=(select max(slot) from work_log)),sum(floor=ceiling and off=0),count(distinct ref) from work_peer'))
+           print('guard',query(db,'select count(*) from work_inbox where ref not in (select ref from work_peer)'))
+           db.close()
+          print('pinned',all(digest((base/n).read_bytes()) in (base/'dispatch.py').read_text() for n in ['gate.py','read3.py','selection3.py']))
+          print('firewall',re.findall(r'counter packets (\d+)',run('nft','list','table','ip','bh_via_awg')))
+          print('pause active',"work['cards']=[]  # No queued or live publications" in (base/'gate.py').read_text())
+          print('timers',run('systemctl','is-active','bh26-intake.timer','bh-intake-revert-v2.timer','bh-intake-fresh-rollback.timer').split())
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
