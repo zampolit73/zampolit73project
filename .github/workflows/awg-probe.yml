@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '0da1de0f7c63aaee7c9d9892104e5df5398b7e2e'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '988916fd58d57afbe64202892407a8188a962fe0'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -38,16 +38,32 @@ jobs:
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
           from pathlib import Path
-          for name in ['gate','read3','dispatch']:
-           lines=Path('/opt/bh26-collector/'+name+'.py').read_text().splitlines()
-           print(name)
-           for i,l in enumerate(lines,1):
-            if ((name=='gate' and (i<35 or 151<=i<=180 or 'read3' in l)) or (name=='read3' and (1470<=i<=1504 or 340<=i<=394 or 1760<=i<=1775 or 'attempted_history' in l or 'history(' in l or 'defer_sync' in l or 'allowance=' in l or 'status[11]' in l and i<401)) or (name=='dispatch' and 110<=i<=129)) and not re.search('secret|password|token|api_id|api_hash|private_key|[0-9a-zA-Z]{40}',l,re.I):print(i,l[:202])
-          print('nft')
-          print(run('nft','list','table','ip','awg_select'))
-          print('nft check',sp.run(['nft','-c','-f','-'],input='table ip route_check { chain out { type nat hook output priority -106; policy accept; socket cgroupv2 level 1 "system.slice" ip daddr 149.154.160.0/20 tcp dport 443 counter redirect to :29461\\n }\\n}\\n'.replace('\\n','\n'),capture_output=True,text=True).returncode)
-          print('current',run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
-          print('date',run('date','-u'))
+          import hashlib
+          for s in ['bh26-collector','bh26-intake','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge','awg-select-telegram']:
+           print(s,run('systemctl','show',s,'-p','User,Group,ActiveState,SubState,DropInPaths,ControlGroup,NoNewPrivileges,PrivateNetwork,ProtectSystem,FragmentPath'))
+           for line in run('systemctl','cat',s).splitlines():
+            if line.startswith(('ExecStart=','ExecReload=','WorkingDirectory=','After=','Requires=','RestrictAddressFamilies=','ReadOnlyPaths=')):print(' '.join(line.split()[:3])[:175] if not re.search(r'(?i)secret|pass|token|key|[a-zA-Z0-9]{22}',line) else 'omitted')
+          for name in ['read3','gate','dispatch']:
+           b=Path('/opt/bh26-collector/'+name+'.py').read_bytes()
+           print(name,hashlib.sha256(b).hexdigest())
+           for i,l in enumerate(b.decode().splitlines(),1):
+            if (name=='dispatch' and 130<=i<=153 or name=='read3' and (8<=i<=10 or 1776<=i<=1794 or 1125<=i<=1134 or 1511<=i<=1519) or name=='gate' and 'digest' in l) and not re.search(r'(?i)secret|password|api_hash|token',l): print(i,l[:490])
+          print('nft',run('nft','list','tables'))
+          print('route',run('ip','route','show','default').split('dev')[-1].split()[0])
+          print('slice',run('systemctl','is-active','bhroute.slice'))
+          print('status',open('/run/awg-select/status').read()[:100])
+          print('meta',run('stat','-c','%a %U %G','/var/lib/bh26-collector/dispatch.lock'))
+          
+          import json,sqlite3,datetime
+          for k in ['n','l']:
+           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
+           print(k,db.execute('select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 6').fetchall())
+           db.close()
+          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
+          for slot,r in db.execute('select slot,result from runs order by slot desc limit 5'):
+           vals=json.loads(r)
+           print('slot',datetime.datetime.fromtimestamp(slot,datetime.timezone.utc).strftime('%H:%M'),[[vals[k][i] if type(vals[k][i])==int and abs(vals[k][i])<=100000 else None for i in [0,1,5,6,11,12,13,27]] for k in 'nl'])
+          db.close()
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
