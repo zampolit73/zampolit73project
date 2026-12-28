@@ -1,15 +1,15 @@
-name: Private routing verification
+name: Intake maintenance
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '5e569596a9a3e7be64ac45a6f05739c1fd08f0bd'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '34ea31cd7c4b344985d92912f30bec9e112b1506'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Read selected service and routing metadata
+      - name: Check intake coverage and schedule without starting clients
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -63,121 +63,70 @@ jobs:
            return b.decode()
           def err(e):
            print('STOP',stage,type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__) if x.filename=='<stdin>'])
-          def critical():
-           return ([run('systemctl','show',u,'--value','-p','MainPID') for u in ['ssh','nginx','awg-select','zampolit73project-telegram-ws-bridge']],run('ip','route','show','default'),run('ip','rule'))
-          def arm():
-           do('systemd-run','--quiet','--unit='+timer,'--on-active=195s','--timer-property=AccuracySec=1s','/usr/bin/python3','-I','-B',str(back/'restore.py'))
-           ck(active(timer+'.timer'))
-          def cancel():
-           (back/'done').touch()
-           do('systemctl','stop',timer+'.timer')
           
-          import json
-          reader='zampolit73project-telegram-reader.service'
-          def checkreader():
-           try:
-            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
-             s.settimeout(15)
-             s.connect('/run/zampolit73-telegram-reader/reader.sock')
-             s.sendall(b'{"method":"status"}\n')
-             d=json.loads(s.makefile('rb').readline(500000))['result']
-             return [d.get('connected') is True,d.get('authorized') is True, bool(d.get('account')),d.get('sync_running') is True,d.get('transport') if d.get('transport') in ('direct_mtproto','local_wss_bridge','offline') else '?',bool(d.get('last_error'))]
-           except Exception as exc:return [False,type(exc).__name__]
-          
-          import sqlite3,datetime,collections
-          print('UTC',run('date','-u'),'reader',checkreader())
-          print('restarts',run('systemctl','show',reader,'-p','NRestarts,ExecMainStartTimestamp,Result'))
-          print('services',run('systemctl','is-active','ssh','nginx','awg-select','awg-select-telegram','bh-route-telegram','bhroute.slice','zampolit73project-telegram-ws-bridge','bh26-intake.timer','bh26-collector').split())
-          print('intake',run('systemctl','show','bh26-intake','-p','Result,ActiveState,ExecMainStatus,ExecMainStartTimestamp'))
-          print('next',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
-          print('route',run('ip','route','show','default').split('dev')[-1].split()[0],run('ip','-4','rule')[:180])
-          for tab in ('bh_via_awg','awg_select'):
-           print(tab,re.findall(r'counter packets (\d+)',run('nft','list','table','ip',tab)))
-          print('awg',Path('/run/awg-select/status').read_text()[:65])
-          for u in [reader,'zampolit73project-telegram-ws-bridge']:
-           for a,b in [('14:19:23','14:39:19'),('14:39:23','now')]:
-            ls=run('journalctl','-q','-u',u,'-o','cat','--since',a,'--until',b,'--no-pager').lower().splitlines()
-            print(u[:32],a,len(ls),{k:sum(k in x for x in ls) for k in ['tcp_reset','wrong session','error','connection closed','flood','failed','exception','timeout','duplica','auth_key','warning','timed out','reconnect','traceback'] if any(k in x for x in ls)})
+          import sqlite3,datetime,json
+          base=Path('/opt/bh26-collector')
+          root=Path('/var/lib/bh26-collector')
           def query(db,q):
            try:return db.execute(q).fetchall()
-           except sqlite3.Error:return 'none'
-          for k in ['n','l']:
+           except sqlite3.Error:return None
+          def reader(k):
            db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
            db.execute('PRAGMA trusted_schema=OFF')
-           print(k,query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 6'))
-           print('breaks',query(db,'select slot,attempt,stage,elapsed_ds,kind from work_breaks order by slot desc,attempt limit 5'))
-           print('history',query(db,'select ts,count(*),sum(done),sum(attempts=0 and done=0),sum(attempts) from progress group by ts order by ts desc limit 2'))
-           print('pause',query(db,"select count(*) from work_pause where resume>strftime('%s','now')"),'delivered rows',query(db,'select count(*) from delivery_log_v1'))
-           print('work',query(db,'select slot,count(*),sum(pages) from work_log group by slot order by slot desc limit 4'))
-           print('bridge',query(db,'select slot,count(*) from bridge_state group by slot order by slot desc limit 4'))
-           db.close()
-          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
-          for slot,r in db.execute('select slot,result from runs where result is not null order by slot desc limit 6'):
-           vals=json.loads(r)
-           print('slot',datetime.datetime.fromtimestamp(slot,datetime.timezone.utc).strftime('%H:%M'),[[vals[k][i] if type(vals[k][i])==int and abs(vals[k][i])<=1000000 else None for i in [0,1,3,4,5,6,11,12,13,15,16,27]] for k in 'nl'])
-          db.close()
-          base=Path('/opt/bh26-collector')
-          dispatch=(base/'dispatch.py').read_text()
-          print('pins',all(digest((base/n).read_bytes()) in dispatch for n in ['read3.py','gate.py','selection3.py']))
+           return db
+          def lines(name,sections):
+           b=(base/(name+'.py')).read_bytes()
+           print(name,digest(b))
+           for i,l in enumerate(b.decode().splitlines(),1):
+            if any(lo<=i<=hi for lo,hi in sections) and not re.search(r'(?i)secret|password|api_id|api_hash|access_hash|token|[A-Za-z0-9_]{40}|https?://|(?<!\d)-?\d{11,}',l):print(i,l[:280])
           
-          print('grouppause',bool(re.search(r'authorization=\[\]\s*# Group publication paused by owner',(base/'gate.py').read_text())))
-          for k in ['n','l']:
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-           db.execute('PRAGMA trusted_schema=OFF')
-           print(k,'freshness',query(db,"select count(*),min(floor),max(floor),sum(floor>=(select max(slot) from cycle_v2)),sum(floor>=(select max(slot)-3600 from cycle_v2)),sum(floor>=(select max(slot)-86400 from cycle_v2)) from work_peer"))
-           print('active log',query(db,"select slot,stage,pages from work_log where stage in ('heads','sync') order by slot desc limit 8"))
-           print('threads',query(db,'select stop,count(*),sum(done) from topic_probe group by stop order by stop desc limit 2'))
-           print('pending',query(db,'select count(*) from work_pending'))
-           print('live',query(db,'select count(*) from live_card_v3'))
+          print('clock',run('date','-u'),run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          for k in 'nl':
+           db=reader(k)
+           print(k,'now',query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 3'))
+           print('range',query(db,'select count(*),min(floor),max(floor),sum(off>0),sum(floor>=(select max(slot) from cycle_v2)),sum(floor>=(select max(slot)-3600 from cycle_v2)) from work_peer'))
+           print('topics',query(db,'select stop,count(*),sum(done) from topic_probe group by stop order by stop desc limit 3'))
+           print('pending',query(db,'select tries,seen,off>0,tid=1,count(*) from topic_probe where done=0 and stop=(select max(stop) from topic_probe) group by 1,2,3,4'))
+           print('other',query(db,'select count(*) from work_pending'),query(db,'select count(*) from delivery_log_v1'),query(db,'select count(*) from work_pause where resume>unixepoch()'))
+           print('history',query(db,'select ts,count(*),sum(done) from progress group by ts order by ts desc limit 2'))
            db.close()
-          db=sqlite3.connect('file:/var/lib/zampolit73-telegram-reader/corpus.sqlite3?mode=ro',uri=True,timeout=1)
-          print('sync',query(db,"select count(*),sum(datetime(last_sync_at)>=datetime('2026-12-28 14:39:21')),min(last_sync_at),max(last_sync_at) from chats where active=1"))
-          db.close()
-          for k in ['n','l']:
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-           db.execute('PRAGMA trusted_schema=OFF')
-           print(k,'lag',query(db,"select count(*),sum(off<>0),sum(last>=(select max(slot)-3600 from cycle_v2)),sum(floor<=last-86400),sum(last=0) from work_peer"))
-           print(k,'progress',query(db,"select attempts,off>0,count(*) from progress where ts=(select max(ts) from progress) and done=0 group by attempts,off>0"))
-           print(k,'recent',query(db,"select slot,stage,requests,pages from work_log where slot=(select max(slot) from cycle_v2)"))
-           print(k,'forum',query(db,"select count(*),sum(done),sum(tries>0) from topic_probe where stop=(select max(stop) from topic_probe)"))
-           db.close()
+          print('pause','authorization=[]  # Group publication paused by owner' in (base/'gate.py').read_text())
           
-          print('system')
-          for u in ['ssh','nginx','awg-select','zampolit73project-telegram-ws-bridge','zampolit73project-telegram-bot']:
-           print(u,run('systemctl','show',u,'-p','ExecMainStartTimestamp,ActiveState,NRestarts').replace('\n',' '))
-          print('route rules',run('nft','list','table','ip','bh_via_awg').strip()[:540])
-          print('hook',run('systemctl','is-enabled','bh-route-telegram.service','awg-select-telegram.service','awg-select.service'))
-          print('rollback armed',active('bh-route-revert-v1.timer'),active('reader-route-revert-v1.timer'))
-          print('end',run('date','-u'))
+          lines('read3',[(395,475),(550,696),(743,847),(1440,1458),(1505,1565),(1721,1748)])
+          lines('dispatch',[(1,27),(127,181)])
+          lines('gate',[(10,26),(31,42),(785,833)])
+          db=reader('n')
+          print([r[0] for r in db.execute("select name from sqlite_schema where type='table'") if re.fullmatch('[a-z0-9_]{1,26}',r[0])])
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIID/zCCAmegAwIBAgIUSbrfwUGiumvYJ9G3eai6d9lIzX4wDQYJKoZIhvcNAQEL
-          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxNDMwNDZaFw0yNjEyMjkxNDMw
-          NDZaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
-          AoIBgQCciJTZuOb3zMZuirq3Xag3olJgZENVewz/iRf+NO8OBPKO7TkR6m1Nl7A5
-          eEFQc/BD0ialPdUrw5WewTf+rFAXWKwoL4yUPKUFY4F5eSRELB73fuwywSJb7qdW
-          T4Oghy3ecl/aJ3R6HxVIr/I7AHMugSBkfaAxsmsou3U9bnDNBxdz9lB75aBQrgXw
-          D5WwCo+mAsyO4GWpG/6qc37936h153JzEBWhKLbDmPk+7yYx3IeEhMuff7cWbSc2
-          oZXeGMMTYHtIT8kYSS418oKYnbZRFDJjWsPDBG/u3yUI7ECgVPUeMg2AYhciHih1
-          3uB2riANoXB9Ly8+2/EWzGVBoqtVB3/LpifoR8Jcq21yHd1xb711i24UlBPa0zNE
-          H7qTDY0cMbTo+oLk/trhIRkAgKuGfOH8ZjtVE4tvocpeChtX0NFNjPCK0BlQADTT
-          GU8mjGiQzk18s1c+aUwotrGG5zeJ+Lm3lnmWPCVdQzKI+zdoaZgGF4xkSV6AgpWG
-          m1nMc6MCAwEAAaNTMFEwHQYDVR0OBBYEFLjhDcFWz8Z/OpP1IznUiWCNqPWUMB8G
-          A1UdIwQYMBaAFLjhDcFWz8Z/OpP1IznUiWCNqPWUMA8GA1UdEwEB/wQFMAMBAf8w
-          DQYJKoZIhvcNAQELBQADggGBAFeEfLp9dQldPewTSnoUEmX9nfWr7ULCNQRYmT8i
-          5K9M+YoBZAJGD+3m0BN2O9kCQeRZtsH41LCY4ExShf+84I1QlYpX/lG3Yd3cPTjz
-          VHM5GUkBIOgvbc+KEyZ0svcAWV7duyJ4nVCR5qI/0DNz5GEZsTKsEZg5HnU++com
-          u/w6KfG6jLuPTLc306k3PBKKVmBV5V1VPOnGHFTbzC4k8P5wUY08/solzEZlOd61
-          S+88GHaAEpLb+jzpuvrBFi4Y5SH7Q7GA4yPMexSZn+1gcY4PZb0LssDjfEBUsKDq
-          lqGyqqcHUY+0qhh2KwaItcffj8R9cNHQgIWoeLyrpb24bU5kEoJg98KKskGOLfst
-          T5AJoX+03FvcFS3G6q9X7JRFaI0lP3kE3AjUHEA8kPHcY49Lzsr8vVbs2z59TuZ4
-          bk+Hxmc9De2QZbCY/VsyEpWTGRxfefCNAJ3vReYXU/jyw+vYTtvd/k3qXqa3NEJ0
-          JtvdYbldTiYcxMI/aWPTIvoBOw==
+          MIIECTCCAnGgAwIBAgIUVv7Io0ZLi3cGQUfzPfUuuw68opAwDQYJKoZIhvcNAQEL
+          BQAwFDESMBAGA1UEAwwJYmgtc3RhdHVzMB4XDTI2MTIyODE1MTIwM1oXDTI2MTIz
+          MDE1MTIwM1owFDESMBAGA1UEAwwJYmgtc3RhdHVzMIIBojANBgkqhkiG9w0BAQEF
+          AAOCAY8AMIIBigKCAYEA4kuVITXuGZfkCVq0s67xqhPBDelWbWWSpeKyrX/efTrK
+          2MusYAZN99XYX+Ywj2vTqwePLifW0hLJ+hurIkA4YVmqc0QrwaEoq64BhY2Lt1Yb
+          Cf148khZcC18zFTw+imV4Smnsfb5bYSn31guuCKeaBKMc3vlmbSf+IE4GgjUYiH7
+          i1qok9j+qqh/Kq+oZvhR/Ujj+sJ5XbYKuSHvaa0CfJ6xLWTPHZ6e6pD+aHRbnlAO
+          tdYOh7MkEb2sWn/IWYJuzqpy/qbf4ij4FRdued87Gj/8npMX/DsCtrud8aE5skqj
+          eNVZWYjV81nX4qPg8TJEtmNQ7cVW7Yu2Y8uVpyLqe+DwK6Ewuhs3A/MDLdzq3lY1
+          W+2b9mhmjqQynz08FcervAEcR48e21v49kYoPJZf5aI4dm/mYtrN2hoB+OvdhxQP
+          l8QYVnYx7J9rvCx7QkI69EwDqz/MdX4u694gx8n92MeuamjjH/zjskqcRKH537Rl
+          Ndd6Br3x9mYa+oShDZMbAgMBAAGjUzBRMB0GA1UdDgQWBBQrkBkmRG7CaiB9D0sj
+          23p7iqiOITAfBgNVHSMEGDAWgBQrkBkmRG7CaiB9D0sj23p7iqiOITAPBgNVHRMB
+          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAd2vNgzsw8R+KOr6CYBeewpJ5T
+          frvhkq/KF9gtXOoTW92RqaRsag31bN+iPiNweKSxZ55XBhcX3XyTPNgCAFuosooN
+          Gev+Muy2e2khsj5xxL/jc4ZkoMZTd//aDcN4GDPTW5rbvvo8HqaQeQylTDBYplq/
+          3s8FV+ISE24sziCHnifIWHnixzj33MyjbQG35pxX3BEHz8lWr2YU1rldD6R3khKf
+          gDkpGYVSXX5vU71ul/Ln6vK7ICo7zimLiqpdBKmEr/872uVyYvbf+xQ3jd8/q8hS
+          Odhcb6RzAK8TYbF+WiC//R8VvvR61Jk7jEIZhodMf52mEwC10PBKoLvHw+dfJGuP
+          7AsT7CnJ3TEPRnUVQ9TEMpAaWKB+RNcZQS39kAr9OlQmj8JPQz+ArWEEwi05XZKp
+          Im2v27LpueaTmu2BjsD2riNCJ4tSjBkPXX1IzFUniVeGPWG3OkDcMAUtGHsrtY6z
+          o7kPBmOHFAEdRuwwTlqaUqQZN97v9/t2QG1kfBs=
           -----END CERTIFICATE-----
           CERT
-          openssl cms -encrypt -binary -aes256 -outform DER -in "$work/result" -out "$work/sealed" "$work/cert"
+          gzip -c "$work/result" >"$work/packed"
+          openssl cms -encrypt -binary -aes256 -outform DER -in "$work/packed" -out "$work/sealed" "$work/cert"
           echo BEGINSEALED
           base64 "$work/sealed"
           echo ENDSEALED
