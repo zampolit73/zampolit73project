@@ -1,15 +1,15 @@
-name: Private routing verification
+name: Scoped Telegram transport maintenance
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '988916fd58d57afbe64202892407a8188a962fe0'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'fb43239c9baa8aa373b053e9938801dfd82f3f51'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Read selected service and routing metadata
+      - name: Validate and apply scoped routing with rollback
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -38,32 +38,124 @@ jobs:
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
           from pathlib import Path
-          import hashlib
-          for s in ['bh26-collector','bh26-intake','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge','awg-select-telegram']:
-           print(s,run('systemctl','show',s,'-p','User,Group,ActiveState,SubState,DropInPaths,ControlGroup,NoNewPrivileges,PrivateNetwork,ProtectSystem,FragmentPath'))
-           for line in run('systemctl','cat',s).splitlines():
-            if line.startswith(('ExecStart=','ExecReload=','WorkingDirectory=','After=','Requires=','RestrictAddressFamilies=','ReadOnlyPaths=')):print(' '.join(line.split()[:3])[:175] if not re.search(r'(?i)secret|pass|token|key|[a-zA-Z0-9]{22}',line) else 'omitted')
-          for name in ['read3','gate','dispatch']:
-           b=Path('/opt/bh26-collector/'+name+'.py').read_bytes()
-           print(name,hashlib.sha256(b).hexdigest())
-           for i,l in enumerate(b.decode().splitlines(),1):
-            if (name=='dispatch' and 130<=i<=153 or name=='read3' and (8<=i<=10 or 1776<=i<=1794 or 1125<=i<=1134 or 1511<=i<=1519) or name=='gate' and 'digest' in l) and not re.search(r'(?i)secret|password|api_hash|token',l): print(i,l[:490])
-          print('nft',run('nft','list','tables'))
-          print('route',run('ip','route','show','default').split('dev')[-1].split()[0])
-          print('slice',run('systemctl','is-active','bhroute.slice'))
-          print('status',open('/run/awg-select/status').read()[:100])
-          print('meta',run('stat','-c','%a %U %G','/var/lib/bh26-collector/dispatch.lock'))
+          import shutil,time,sys,traceback,hashlib,fcntl,stat,tempfile
+          def do(*a,timeout=25):
+           return sp.run(a,check=True,capture_output=True,timeout=timeout,text=True).stdout.strip()
+          def ck(x):
+           if not x:raise ValueError()
+          def active(s):return run('systemctl','is-active',s)=='active'
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def put(p,b,mode):
+           f,t=tempfile.mkstemp(dir=p.parent)
+           with os.fdopen(f,'wb') as w:
+            w.write(b)
+            w.flush()
+            os.fchmod(f,mode)
+            os.fsync(f)
+           os.replace(t,p)
+          def unique(s,a,b):
+           ck(s.count(a)==1)
+           return s.replace(a,b)
+          def safe(p,h):
+           ck(not p.is_symlink() and p.stat().st_uid==0 and p.stat().st_nlink==1 and not p.stat().st_mode&0o022)
+           b=p.read_bytes()
+           ck(digest(b)==h)
+           return b.decode()
+          def err(e):
+           print('STOP',stage,type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__) if x.filename=='<stdin>'])
+          def critical():
+           return ([run('systemctl','show',u,'--value','-p','MainPID') for u in ['ssh','nginx','awg-select','zampolit73project-telegram-ws-bridge']],run('ip','route','show','default'),run('ip','rule'))
+          def arm():
+           do('systemd-run','--quiet','--unit='+timer,'--on-active=195s','--timer-property=AccuracySec=1s','/usr/bin/python3','-I','-B',str(back/'restore.py'))
+           ck(active(timer+'.timer'))
+          def cancel():
+           (back/'done').touch()
+           do('systemctl','stop',timer+'.timer')
           
-          import json,sqlite3,datetime
-          for k in ['n','l']:
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-           print(k,db.execute('select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 6').fetchall())
-           db.close()
-          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
-          for slot,r in db.execute('select slot,result from runs order by slot desc limit 5'):
-           vals=json.loads(r)
-           print('slot',datetime.datetime.fromtimestamp(slot,datetime.timezone.utc).strftime('%H:%M'),[[vals[k][i] if type(vals[k][i])==int and abs(vals[k][i])<=100000 else None for i in [0,1,5,6,11,12,13,27]] for k in 'nl'])
-          db.close()
+          stage='pre'
+          parent=Path('/opt/bh26-collector')
+          back=Path('/var/backups/bh-transport-v1')
+          timer='bh-route-revert-v1'
+          unit='bh-route-telegram.service'
+          flags=['--slice=bhroute.slice','--property=Requires='+unit,'--property=After='+unit]
+          def natcount():
+           return int(re.search(r'counter packets (\d+)',do('nft','list','table','ip','bh_via_awg'))[1])
+          def install():
+           global stage
+           ck(95<(time.time()-180)%900<685)
+           ck(all(active(u) for u in ['ssh','nginx','bh26-collector','bh26-intake.timer','awg-select','awg-select-telegram']))
+           ck(not any(active(u) for u in ('bhroute.slice',unit,'bh26-intake','bh26-reader-n','bh26-reader-l')))
+           ck('bh_via_awg' not in do('nft','list','tables'))
+           baseline=critical()
+           stage='pins'
+           hs={'read3.py':'1aa7f2b0eaebd86b8115d56186a4ebef02d706ea6e31e1a336ea55e3108466a8','gate.py':'e023f498a0c5e2a214fb1a0099dfb5bb10e60dfe9115d6c89b2945583b4ae96c','dispatch.py':'df1e05d4584418ee81248af69ef4471c38eccbcbd294fc7e89cca8e18a403f10'}
+           src={n:safe(parent/n,h) for n,h in hs.items()}
+           safe(parent/'selection3.py','c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789')
+           r=src['read3.py']
+           r=unique(r,'    # Direct retries never completed a verified login in the sampled runs.\n    return False','    # Routed TCP first. Only the existing network retry loop may use the bridge.\n    return retry==0')
+           r=unique(r,'if not status[15]:bridge.ws_pool.reset()','if status[15]==1:bridge.ws_pool.reset()')
+           a=r.index('    if status[15] and status[16] in (2,7):',r.index('async def history('))
+           b=r.index('    for ref,offset in tasks:',a)
+           ck(0<b-a<600)
+           r=r[:a]+"""    # Give the least attempted sources a turn. Keep one partial chain moving.
+              # Preserve all cursor, time and per-cycle request bounds.
+              if not status[15]:
+                  partial=next((p for p in tasks if p[1] and p not in attempted_history),None)
+                  if partial:
+                      tasks.remove(partial)
+                      tasks.insert(0,partial)
+          """+r[b:]
+           r=unique(r,'if status[6]<status[5] and (not status[15] or status[16] in (7,8)):','if status[6]<status[5] and (not status[15] or status[16] in (2,7,8)):')
+           r=unique(r,'history(db,client,salt,plan,5+(5-allowance),26 if status[15] else 14)','history(db,client,salt,plan,5+(5-allowance),26 if status[15] else min(20,max(14,time.monotonic()-started+5)))')
+           src['read3.py']=r
+           src['gate.py']=unique(src['gate.py'],"'--collect','--unit='+unit]","'--collect','--unit='+unit]+"+repr(flags))
+           for n in ['gate.py','read3.py']:src['dispatch.py']=unique(src['dispatch.py'],hs[n],digest(src[n].encode()))
+           for n,s in src.items():compile(s,n,'exec')
+           files={Path('/etc/systemd/system/bhroute.slice'):('[Unit]\nDescription=Isolated intake workers\n[Slice]\n',0o644),
+           Path('/etc/systemd/system')/unit:("[Unit]\nDescription=Telegram routing for isolated intake workers\nRequires=bhroute.slice\nAfter=bhroute.slice awg-select.service nftables.service\nWants=awg-select.service\nBefore=bh26-intake.service\nPartOf=bhroute.slice\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/nft -f /opt/bh26-collector/bh-route.nft\nExecStop=-/usr/sbin/nft delete table ip bh_via_awg\n[Install]\nWantedBy=multi-user.target\n",0o644),parent/'bh-route.nft':("table ip bh_via_awg {\n chain outgoing {\n  type nat hook output priority -106; policy accept;\n  ip daddr { 91.108.56.0/22, 91.108.4.0/22, 91.108.8.0/22, 91.108.16.0/22, 91.108.12.0/22, 149.154.160.0/20, 91.105.192.0/23, 91.108.20.0/22, 185.76.151.0/24 } tcp dport { 80, 443, 5222 } socket cgroupv2 level 1 \"bhroute.slice\" counter redirect to :29461\n }\n}\n",0o600)}
+           ck(not any(p.is_symlink() or p.exists() for p in files))
+           stage='save'
+           back.mkdir(mode=0o700)
+           for n in src:shutil.copy2(parent/n,back/n)
+           restore="from pathlib import Path\nimport os,subprocess as sp,shutil,fcntl\nhere=Path(__file__).parent\nif (here/'done').exists():raise SystemExit(0)\nwith open('/var/lib/bh26-collector/dispatch.lock','r') as lock:\n fcntl.flock(lock,fcntl.LOCK_EX)\n if (here/'done').exists():raise SystemExit(0)\n for n in ('read3.py','gate.py','dispatch.py'):\n  dest=Path('/opt/bh26-collector')/n\n  t=dest.with_suffix('.route-revert')\n  shutil.copy2(here/n,t)\n  os.replace(t,dest)\n sp.run(['systemctl','disable','--now','bh-route-telegram.service'])\n sp.run(['systemctl','stop','bhroute.slice'])\n for file in ['/etc/systemd/system/bh-route-telegram.service','/etc/systemd/system/bhroute.slice','/opt/bh26-collector/bh-route.nft']:\n  Path(file).unlink(missing_ok=True)\n sp.run(['systemctl','daemon-reload'])\n (here/'done').touch()\n"
+           compile(restore,'restore.py','exec')
+           put(back/'restore.py',restore.encode(),0o600)
+           arm()
+           try:
+            stage='slice'
+            for p,(s,m) in files.items():put(p,s.encode(),m)
+            do('systemctl','daemon-reload')
+            do('systemctl','start','bhroute.slice')
+            do('nft','-c','-f',str(parent/'bh-route.nft'))
+            do('systemctl','enable','--now',unit)
+            stage='probe'
+            ck(natcount()==0)
+            test="import asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\nproxy=None\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=connection.ConnectionTcpFull if mode=='direct' else connection.ConnectionTcpMTProxyRandomizedIntermediate\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  step='protocol'\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-t)*1000),flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\nasyncio.run(check('direct',0))"
+            p=sp.run(['systemd-run','--quiet','--wait','--pipe','--collect','--unit=bh-route-probe',*flags,'-p','DynamicUser=yes','-p','NoNewPrivileges=yes','-p','RestrictAddressFamilies=AF_UNIX AF_INET','-p','IPAddressDeny=any','-p','IPAddressAllow=127.0.0.1/32 149.154.160.0/20','-p','RuntimeMaxSec=25','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',test],timeout=27,capture_output=True,text=True)
+            print('synthetic',p.returncode,natcount(),[l[:85] for l in p.stdout.splitlines() if re.fullmatch('direct 0 [A-Za-z0-9_ ]+',l)])
+            if p.returncode:print('stage', [w for w in ['Requires','After','slice','Invalid','denied','ModuleNotFoundError','permission','timeout','setup'] if w in p.stderr])
+            ck(natcount()==1 and p.returncode==0 and re.fullmatch('direct 0 matched [0-9]+',p.stdout.strip()))
+            stage='apply'
+            with open('/var/lib/bh26-collector/dispatch.lock','r') as guard:
+             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+             ck(not active('bh26-intake') and 90<(time.time()-180)%900<790)
+             for n,s in src.items():
+              path=parent/n
+              safe(path,hs[n])
+              put(path,s.encode(),stat.S_IMODE(path.stat().st_mode))
+              safe(path,digest(s.encode()))
+             do('/usr/bin/python3','-I','-B',str(parent/'gate.py'),'ready')
+             ck(active(unit) and do('systemctl','is-enabled',unit)=='enabled' and baseline==critical())
+             print('live',[(n,digest(s.encode())[:12]) for n,s in src.items()],run('date','-u'))
+            cancel()
+            print('OK')
+           except BaseException:
+            do('/usr/bin/python3','-I','-B',str(back/'restore.py'),timeout=45)
+            print('rollback',all(digest((parent/n).read_bytes())==h for n,h in hs.items()),baseline==critical())
+            cancel()
+            raise
+          try:install()
+          except Exception as e:err(e)
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
