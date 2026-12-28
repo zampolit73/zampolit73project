@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '3beba2ae37b6d1e06a6e69fd2ff08e31ea0e4afa'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '7bd88b95ae1dfa4b6128a339942265056cacf871'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Verify local readiness and hold state without executing scheduled actions
+      - name: Check analysis queue and owner delivery verification without sending
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -48,45 +48,55 @@ jobs:
           
           os.umask(0o077)
           import ast,urllib.request,urllib.error,urllib.parse,json
-          def attempt():
-           p=Path('/opt/bh26-collector/selection3.py')
-           code=p.read_bytes()
-           ck(digest(code)=='c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789' and p.stat().st_uid==0 and not p.is_symlink() and not p.stat().st_mode&0o022)
-           ck(active('awg-select') and active('bh26-intake.timer'))
-           ck("work['cards']=[]  # No queued or live publications" in Path('/opt/bh26-collector/gate.py').read_text())
-           for i,l in enumerate(code.decode().splitlines(),1):
-            if 141<=i<=168 and not re.search('(?i)secret|password|api_key|[a-zA-Z0-9_]{35}',l):print(i,l[:210])
-           import sqlite3
-           d=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True)
-           print('tables',[x[0] for x in d.execute("select name from sqlite_schema where type='table'") if re.search('api|shadow|openai|pilot|queue',x[0]) and re.fullmatch('[a-z0-9_]{1,26}',x[0])])
-           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 2').fetchall())
+          
+          import sqlite3
+          base=Path('/opt/bh26-collector')
+          root=Path('/var/lib/bh26-collector')
+          def state():
+           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
+           print('time',run('date','-u'),run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
+           print('ai',d.execute("select status,count(*),max(stamp),sum(stamp>unixepoch()-86400),max(updated),max(attempts) from bh3_ai group by status").fetchall())
+           print('pause',d.execute("select count(*),sum(reason='provider_denied') from bh3_api_gate").fetchall())
+           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 3').fetchall())
+           for n in ('gate.py','read3.py','selection3.py','dispatch.py'):
+            p=base/n
+            print(n,digest(p.read_bytes()))
            d.close()
-          attempt()
+          
+          state()
+          for n in ('selection3.py','gate.py','read3.py','dispatch.py'):
+           print(n)
+           for i,l in enumerate((base/n).read_text().splitlines(),1):
+            if (re.search(r'\bowner\b|bh3_ai|bh3_api_gate|user_id|private_chat|destination.{0,6}owner|private_route|--shadow|selection3.py',l,re.I) or (n=='selection3.py' and 42<=i<=75)) and not re.search(r'(?i)secret|password|token|api_key|private_key|[a-zA-Z0-9]{40}|https?://|[0-9]{7,}',l):
+             print(i,l.strip()[:210])
+          print('candidates',[p.name for p in base.iterdir() if re.fullmatch(r'[a-zA-Z0-9._-]{1,40}',p.name) and re.search('send|deliver|route|owner|notify|private',p.name)])
+          print('bot',run('systemctl','show','zampolit73project-telegram-bot','-p','User,WorkingDirectory,EnvironmentFiles'))
+          
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIECTCCAnGgAwIBAgIUXMvenbN7E6IhSaV4qBaU/yeEPMMwDQYJKoZIhvcNAQEL
-          BQAwFDESMBAGA1UEAwwJYXBpLWNoZWNrMB4XDTI2MTIyODIwMDQ0OVoXDTI2MTIy
-          OTIwMDQ0OVowFDESMBAGA1UEAwwJYXBpLWNoZWNrMIIBojANBgkqhkiG9w0BAQEF
-          AAOCAY8AMIIBigKCAYEA2e450D4St2Q75ytJz2fjIsfZAvN37RvH7fJCCIFjlINA
-          sJRVLUt/guIdRRn5De7jyJMsUUV4GwElCWDp9t1dPTE9poOMcI40HQvk7I87gsgm
-          1oORTuOTTgvqRnl91MOlhJXeVOjz4H2r7kznDFz6ywgHo7rjSKdY+w79sQIEATTu
-          cBDoxXNnMcW/YAYb71qMwgLtkFGlAvwmcKWSESZTX0uzXlE3NVd03sgeTuj+WUwf
-          XuJcwrUhI9UVpg2aAwOPtH9vQRI6bxd702FuVuVzPZqpNVLdmRBho5LumpGfOuyE
-          9YoXtPCBmK/kmAu2H+KeLtkLqZigNI3WXzzC1iPWlt35ZIsWh15f2tfWdmyEVUyJ
-          rvzwMoLP5nRu4+jr6xuAFjdJ/hjRpdZW8PA/zpHQKdpmlJ008OMoiBmllIPxuLuJ
-          /CktDcWni/jjujuT4EvoxgPQDN6KlxowEIDZ2JBdaWParwJiS9PmF7vZcj5MvAfB
-          pg3V3yyaEJG/X6T/+rExAgMBAAGjUzBRMB0GA1UdDgQWBBSfnmESJKVDZXylSKKr
-          6ruYHVCyFjAfBgNVHSMEGDAWgBSfnmESJKVDZXylSKKr6ruYHVCyFjAPBgNVHRMB
-          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQAcQMM6etjDdi8ZvtzajI0Jh8QV
-          WC1t6igz95BorXc2O2OmcxZpO5K7YCZKmNIPQ8d4Wt+7RRSpQHDo9cB+xReOqt/+
-          tdk0oDEHETRFX1yq8KcdEPMLaXV0KBQRCuA3cM02+Nev+F7rryUAz0Gk2C1kwuYy
-          Or5+iMjd8MV3kn5dZiOquj9hBBPhMZO7T+CMLcKrdRc+IPzLwdQK5itpFfRlJuEN
-          qFTYAdQKTzUn1gs619RHzdrPFKnTWwsnK4HYUhHBukY4ymnzYBpK6+OvKVS85Tzu
-          TQjHnnXKI+bHnLU+3xqANSjm/II4eTusKxqolyyIgpI6jXWnbElLLGJWZDpwnnPz
-          mV7d8jBzDOALWcG+sOpWaFidPXPWifNhUQZ8kBQC1tGEKR9uy6BWVPPw2xcz/rI0
-          PQqjL9dNvLdntVjEmqIlRRcXJujWyfAOBXgENOy2O0lZz9VBOsI3I2AsoNyMJGr/
-          AdAW6ssHplGSXauJuHo5NDdM1JIfpgXm52/nzmg=
+          MIIEDTCCAnWgAwIBAgIUZFJOHqVxtUNBh2V621rlRatPXRwwDQYJKoZIhvcNAQEL
+          BQAwFjEUMBIGA1UEAwwLcGlsb3QtY2hlY2swHhcNMjYxMjI4MjA0MjEyWhcNMjYx
+          MjI5MjA0MjEyWjAWMRQwEgYDVQQDDAtwaWxvdC1jaGVjazCCAaIwDQYJKoZIhvcN
+          AQEBBQADggGPADCCAYoCggGBAL2DQAJ4JDMvZswaBEWdAshgb+q8NFTyxS9mhk/v
+          n9BJQDBJTS9m+0ACTyRekHJKlZ+99Y+cIpr9/TFIWMW6DEcCaCsWQyoUy6ebBB6w
+          lFwtN8hJILRMX6nW/rIE+OkIGay9ozSdeXGE9v63m1C1x+7t/yJZWaAEQaI3bUpW
+          iAAJ64O3kU8Ehes5W0ZChv6clJWyXQulrZ518AxkqO6UJs0y/hKyH2WyhVvmrKlA
+          3dgWpwpFQyM0bu+Uj7j2xTJtpeTBnAedYFSFh5IQIrMJeCOShqEFl/WyRqWF9rvc
+          W10fdoHCm5Ax8CKAX1Mv/YqUIyuD5jcD3Q4J6NHW941btHVtWu5tge394H6+RFva
+          Z4I8qO/nMs23FOmtW+kvXObDfxXTSLag3lv2el4UNM/6gaqE/udCFB71xVsZIomt
+          VdNWMaz8daZs72Dbzb32DhQ9C0vExUSLRS2rKDT4Yz0qVh57QAD9cyqpjQGhmOLR
+          olPExy0LTftg+UuW5wPIyccboQIDAQABo1MwUTAdBgNVHQ4EFgQUbsefF3J4tAGN
+          9g//NHY9RUve554wHwYDVR0jBBgwFoAUbsefF3J4tAGN9g//NHY9RUve554wDwYD
+          VR0TAQH/BAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAYEAYSOGKyMn1qWPYlrZhcAX
+          Z15/ESS1/2dopDX6/BShyM7YPnHOmth391+XUbm/wOeMCO1EbevkW5+YLzLFe3kz
+          /AqaNbxQMbZrhVFHXvqdVGG9BDChgqZtl0CvH6pYtQRZa8Kp/Ss1IqGr/5c/mQGY
+          GLTZ6bn+zIsRKD2F/Y8N6P2SzE8erJHquJeELeWECZMLPhJytyeq3ajgtvCyrg1s
+          Ru9pPtGgt4cKV2WO3NdzRp+KeHk0jF6Re3hLNK6Xx00WzyMm0z+dWv2Y0oHNjf2v
+          xeCTl86r3cUPUGOLXuaRb9F0pV4/cC6LvcUh2Qaj8q2TpOAqvoXH+yhBTysDP1TD
+          S74ySbDVjAMaMkAEChJLSTMAksEKOxn+wwG4jLGlatoCqG7+2zgmARFP2Eegb+kS
+          2zP0yKzaXPMk3Uun+rF0L4FULbNnDAOZwp6saS2LunIzK2TgjahRWfyjUCmUBPc0
+          2Z7L5xbhItnZVRhAIOy042K7qmMq0si8ysAUpcz+Q+qp
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
