@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '7cb27df4a61abf58a316155e3a309af96583c981'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '5e569596a9a3e7be64ac45a6f05739c1fd08f0bd'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -72,11 +72,53 @@ jobs:
            (back/'done').touch()
            do('systemctl','stop',timer+'.timer')
           
-          import sqlite3
-          base=Path('/opt/bh26-collector')
+          import json
+          reader='zampolit73project-telegram-reader.service'
+          def checkreader():
+           try:
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+             s.settimeout(15)
+             s.connect('/run/zampolit73-telegram-reader/reader.sock')
+             s.sendall(b'{"method":"status"}\n')
+             d=json.loads(s.makefile('rb').readline(500000))['result']
+             return [d.get('connected') is True,d.get('authorized') is True, bool(d.get('account')),d.get('sync_running') is True,d.get('transport') if d.get('transport') in ('direct_mtproto','local_wss_bridge','offline') else '?',bool(d.get('last_error'))]
+           except Exception as exc:return [False,type(exc).__name__]
+          
+          import sqlite3,datetime,collections
+          print('UTC',run('date','-u'),'reader',checkreader())
+          print('restarts',run('systemctl','show',reader,'-p','NRestarts,ExecMainStartTimestamp,Result'))
+          print('services',run('systemctl','is-active','ssh','nginx','awg-select','awg-select-telegram','bh-route-telegram','bhroute.slice','zampolit73project-telegram-ws-bridge','bh26-intake.timer','bh26-collector').split())
+          print('intake',run('systemctl','show','bh26-intake','-p','Result,ActiveState,ExecMainStatus,ExecMainStartTimestamp'))
+          print('next',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          print('route',run('ip','route','show','default').split('dev')[-1].split()[0],run('ip','-4','rule')[:180])
+          for tab in ('bh_via_awg','awg_select'):
+           print(tab,re.findall(r'counter packets (\d+)',run('nft','list','table','ip',tab)))
+          print('awg',Path('/run/awg-select/status').read_text()[:65])
+          for u in [reader,'zampolit73project-telegram-ws-bridge']:
+           for a,b in [('14:19:23','14:39:19'),('14:39:23','now')]:
+            ls=run('journalctl','-q','-u',u,'-o','cat','--since',a,'--until',b,'--no-pager').lower().splitlines()
+            print(u[:32],a,len(ls),{k:sum(k in x for x in ls) for k in ['tcp_reset','wrong session','error','connection closed','flood','failed','exception','timeout','duplica','auth_key','warning','timed out','reconnect','traceback'] if any(k in x for x in ls)})
           def query(db,q):
            try:return db.execute(q).fetchall()
            except sqlite3.Error:return 'none'
+          for k in ['n','l']:
+           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
+           db.execute('PRAGMA trusted_schema=OFF')
+           print(k,query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 6'))
+           print('breaks',query(db,'select slot,attempt,stage,elapsed_ds,kind from work_breaks order by slot desc,attempt limit 5'))
+           print('history',query(db,'select ts,count(*),sum(done),sum(attempts=0 and done=0),sum(attempts) from progress group by ts order by ts desc limit 2'))
+           print('pause',query(db,"select count(*) from work_pause where resume>strftime('%s','now')"),'delivered rows',query(db,'select count(*) from delivery_log_v1'))
+           print('work',query(db,'select slot,count(*),sum(pages) from work_log group by slot order by slot desc limit 4'))
+           print('bridge',query(db,'select slot,count(*) from bridge_state group by slot order by slot desc limit 4'))
+           db.close()
+          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
+          for slot,r in db.execute('select slot,result from runs where result is not null order by slot desc limit 6'):
+           vals=json.loads(r)
+           print('slot',datetime.datetime.fromtimestamp(slot,datetime.timezone.utc).strftime('%H:%M'),[[vals[k][i] if type(vals[k][i])==int and abs(vals[k][i])<=1000000 else None for i in [0,1,3,4,5,6,11,12,13,15,16,27]] for k in 'nl'])
+          db.close()
+          base=Path('/opt/bh26-collector')
+          dispatch=(base/'dispatch.py').read_text()
+          print('pins',all(digest((base/n).read_bytes()) in dispatch for n in ['read3.py','gate.py','selection3.py']))
           
           print('grouppause',bool(re.search(r'authorization=\[\]\s*# Group publication paused by owner',(base/'gate.py').read_text())))
           for k in ['n','l']:
@@ -91,13 +133,6 @@ jobs:
           db=sqlite3.connect('file:/var/lib/zampolit73-telegram-reader/corpus.sqlite3?mode=ro',uri=True,timeout=1)
           print('sync',query(db,"select count(*),sum(datetime(last_sync_at)>=datetime('2026-12-28 14:39:21')),min(last_sync_at),max(last_sync_at) from chats where active=1"))
           db.close()
-          
-          
-          src=(base/'read3.py').read_text().splitlines()
-          points=[i for i,l in enumerate(src) if 'snapshot_issue[' in l or 'status[11]+=' in l and (630<i<900 or i>1500)]
-          for i,l in enumerate(src):
-           if any(-4<=i-j<=2 for j in points) and not re.search('token|password|secret|api_id|api_hash|[0-9a-zA-Z]{30}|https:',l,re.I):
-            print(i+1,l[:170])
           for k in ['n','l']:
            db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
            db.execute('PRAGMA trusted_schema=OFF')
@@ -106,6 +141,14 @@ jobs:
            print(k,'recent',query(db,"select slot,stage,requests,pages from work_log where slot=(select max(slot) from cycle_v2)"))
            print(k,'forum',query(db,"select count(*),sum(done),sum(tries>0) from topic_probe where stop=(select max(stop) from topic_probe)"))
            db.close()
+          
+          print('system')
+          for u in ['ssh','nginx','awg-select','zampolit73project-telegram-ws-bridge','zampolit73project-telegram-bot']:
+           print(u,run('systemctl','show',u,'-p','ExecMainStartTimestamp,ActiveState,NRestarts').replace('\n',' '))
+          print('route rules',run('nft','list','table','ip','bh_via_awg').strip()[:540])
+          print('hook',run('systemctl','is-enabled','bh-route-telegram.service','awg-select-telegram.service','awg-select.service'))
+          print('rollback armed',active('bh-route-revert-v1.timer'),active('reader-route-revert-v1.timer'))
+          print('end',run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
