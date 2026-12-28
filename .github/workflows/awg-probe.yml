@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '488163e9e9cb5066469fdf4e84f59bb8b20e11c0'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'b00a2733a700d0fe6fd24a21411ed1ef2b76ce88'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check installed integration runtimes and available space read only
+      - name: Verify existing studio runtime and local listener health without changes
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -33,16 +33,24 @@ jobs:
           [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
           echo 'PASS known host identity'
           timeout 165 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
-          import os,shutil,subprocess as s,re
           from pathlib import Path
-          p=re.compile('forge|misdeal|mcp|tunnel-client|control.plane',re.I)
-          for a in ['/opt','/srv','/var/lib','/etc','/home','/root','/usr/local/bin','/etc/systemd/system','/etc/default']:
-           for f in Path(a).glob('*'):
-            if p.search(f.name):print(f, f.is_dir())
-          for cmd in ['git','python3','tunnel-client','uv','pip3']:print(cmd,shutil.which(cmd))
-          print(s.getoutput('python3 -V'),shutil.disk_usage('/').free//2**20)
-          print([l for l in s.getoutput('systemctl list-unit-files --no-pager').splitlines() if p.search(l)])
-          print([l for l in s.getoutput('ps -eo comm').splitlines() if p.search(l)])
+          import subprocess,re
+          def run(*a):
+           return subprocess.run(a,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12).stdout.strip()
+          def safe(t):
+           return re.sub(r'(?:[A-Za-z0-9_=-]{25,}|[a-zA-Z0-9_-]*sk-[^ ]+|tunnel_\S+)','[id]',t)
+          for p in ['/srv/darkforge','/etc/darkforge']:
+           print(p,[safe(f.name) for f in Path(p).iterdir()])
+          for u in ['darkforge-studio.service','darkforge-local.socket','darkforge-local@.service']:
+           print(u,safe(run('systemctl','show',u,'-p','ActiveState,SubState,Result,User,WorkingDirectory,Listen,NRestarts,EnvironmentFiles')))
+           for l in run('systemctl','cat',u).splitlines():
+            if l.startswith('ExecStart='):print(safe(l.split(' ')[0]))
+          log=run('journalctl','-u','darkforge-studio.service','-n','35','-o','cat','--no-pager')
+          print([safe(l[:140]) for l in log.splitlines()[-6:] if not re.search('key|auth|credential|secret|token|bearer',l,re.I)])
+          print('events',{x:log.lower().count(x) for x in ['connected','failed','error','timeout','401','403','denied']})
+          for p in Path('/srv/darkforge').glob('*/.git'):
+           print(p,run('git','-c','safe.directory='+str(p.parent),'-C',str(p.parent),'rev-parse','HEAD'))
+          
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
