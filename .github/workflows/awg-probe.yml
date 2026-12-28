@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'b00a2733a700d0fe6fd24a21411ed1ef2b76ce88'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '0bd7aa0ed0ac97d8b6caf524cbae4cafc9245d02'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Verify existing studio runtime and local listener health without changes
+      - name: Validate studio project revision and classify connection errors
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -34,22 +34,23 @@ jobs:
           echo 'PASS known host identity'
           timeout 165 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
           from pathlib import Path
-          import subprocess,re
+          import subprocess,re,json,os
           def run(*a):
-           return subprocess.run(a,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12).stdout.strip()
+           return subprocess.run(a,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20).stdout.strip()
           def safe(t):
-           return re.sub(r'(?:[A-Za-z0-9_=-]{25,}|[a-zA-Z0-9_-]*sk-[^ ]+|tunnel_\S+)','[id]',t)
-          for p in ['/srv/darkforge','/etc/darkforge']:
-           print(p,[safe(f.name) for f in Path(p).iterdir()])
-          for u in ['darkforge-studio.service','darkforge-local.socket','darkforge-local@.service']:
-           print(u,safe(run('systemctl','show',u,'-p','ActiveState,SubState,Result,User,WorkingDirectory,Listen,NRestarts,EnvironmentFiles')))
-           for l in run('systemctl','cat',u).splitlines():
-            if l.startswith('ExecStart='):print(safe(l.split(' ')[0]))
-          log=run('journalctl','-u','darkforge-studio.service','-n','35','-o','cat','--no-pager')
-          print([safe(l[:140]) for l in log.splitlines()[-6:] if not re.search('key|auth|credential|secret|token|bearer',l,re.I)])
-          print('events',{x:log.lower().count(x) for x in ['connected','failed','error','timeout','401','403','denied']})
-          for p in Path('/srv/darkforge').glob('*/.git'):
-           print(p,run('git','-c','safe.directory='+str(p.parent),'-C',str(p.parent),'rev-parse','HEAD'))
+           return re.sub(r'(?:[A-Za-z0-9_=-]{23,}|[a-zA-Z0-9_-]*sk-[^ ]+|tunnel_\S+)','[id]',t)
+          u='darkforge-studio.service'
+          log=run('journalctl','-u',u,'-n','2','-o','cat','--no-pager')
+          print(safe(log.splitlines()[-1])[:380])
+          for x in [u,'darkforge-local@.service']:
+           print([safe(l) for l in run('systemctl','cat',x).splitlines() if l.startswith('ExecStart=') and 'key=' not in l])
+          print([k.partition('=')[0] for k in Path('/etc/darkforge/tunnel.env').read_text().splitlines() if '=' in k])
+          repo='/srv/darkforge/Misdeal'
+          def git(*a):return run('runuser','-u','darkforge','--','git','-C',repo,*a)
+          print(git('status','--porcelain','-b')[:125],git('remote','get-url','origin').endswith('zampolit73/Misdeal.git'),git('config','--get','core.sparseCheckout'),git('config','--get','remote.origin.partialclonefilter'))
+          print('sparse',git('sparse-checkout','list')[:300])
+          print('head',git('ls-remote','origin','refs/heads/main')[:42])
+          print('runtime',run('runuser','-u','darkforge','--','/srv/darkforge/.dark-forge/studio8-runtime/env/bin/python',repo+'/tools/dark_forge/unified/run.py','dashboard')[:155])
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
