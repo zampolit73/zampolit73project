@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'f0d959ff3b449130092b7031b8e547977dd3258d'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '0681f89c465109390faf930b4a738ad94598bcae'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Read back queue intake and verify group pause without sending messages
+      - name: Verify that scheduled intake uses validated results and group delivery remains disabled
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -64,7 +64,7 @@ jobs:
            d.close()
           
           state()
-          for name in ['gate.py','dispatch.py']:
+          for name in []:
            for i,l in enumerate((base/name).read_text().splitlines(),1):
             if ('save_shadow(' in l or 'queue_technical' in l or 'def shared_jobs' in l or 'shared_jobs(' in l or (name=='gate.py' and 770<=i<=782) or 'bh3_ai' in l and name=='dispatch.py') and not re.search('(?i)secret|password|api_key|[a-z0-9]{35}',l):print(i,l[:170])
           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
