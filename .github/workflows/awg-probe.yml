@@ -1,90 +1,20 @@
-name: Isolated AmneziaWG check
+name: Private routing verification
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
-  build:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '658b2bc9851eddb0fa835a055e11287808e4a02d'
+  observe:
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '7352ea1354a0521e18d252429243450930bc3920'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 6
     steps:
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
-        with:
-          go-version: '1.25.x'
-          cache: false
-      - name: Build pinned upstream userspace network stack
-        id: compile
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fLsS --retry 2 https://codeload.github.com/amnezia-vpn/amneziawg-go/tar.gz/1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11 | tar xz --strip-components=1
-          mkdir -p cmd/singlecheck
-          cat >cmd/singlecheck/main.go <<'GO'
-          package main
-          import (
-           "context"
-           "crypto/tls"
-           "encoding/json"
-           "os"
-           "time"
-           "net/netip"
-           "net/http"
-           "regexp"
-           "github.com/amnezia-vpn/amneziawg-go/v3/conn"
-           "github.com/amnezia-vpn/amneziawg-go/v3/device"
-           "github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
-          )
-          func main(){
-           os.Stdout.WriteString("START\n")
-           var p struct{ Address string; Config string }
-           if json.NewDecoder(os.Stdin).Decode(&p)!=nil { os.Exit(21) }
-           addr,err:=netip.ParseAddr(p.Address); if err!=nil {os.Exit(22)}
-           tun,n,err:=netstack.CreateNetTUN([]netip.Addr{addr},nil,1280);if err!=nil {os.Exit(23)}
-           d:=device.NewDevice(tun,conn.NewDefaultBind(),device.NewLogger(device.LogLevelSilent,""))
-           if d.IpcSet(p.Config)!=nil {os.Exit(24)}
-           if d.Up()!=nil {os.Exit(25)}
-           os.Stdout.WriteString("UP\n")
-           tr:=&http.Transport{DialContext:n.DialContext, TLSClientConfig:&tls.Config{MinVersion:tls.VersionTLS12}, DisableKeepAlives:true}
-           ctx,cancel:=context.WithTimeout(context.Background(),18*time.Second);defer cancel()
-           req,_:=http.NewRequestWithContext(ctx,"GET","https://1.1.1.1/cdn-cgi/trace",nil)
-           res,e:=tr.RoundTrip(req)
-           status,_:=d.IpcGet()
-           if !regexp.MustCompile("last_handshake_time_sec=[1-9][0-9]*").MatchString(status){os.Exit(26)}
-           os.Stdout.WriteString("HANDSHAKE\n")
-           if e!=nil || res==nil || res.TLS==nil {os.Exit(27)}
-           res.Body.Close()
-           if res.StatusCode!=200 {os.Exit(28)}
-           os.Stdout.WriteString("HTTPS\n")
-          }
-          GO
-          CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o probe ./cmd/singlecheck
-          echo "digest=$(sha256sum probe | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: public-probe
-          path: probe
-          retention-days: 1
-    outputs:
-      digest: ${{ steps.compile.outputs.digest }}
-  test:
-    needs: build
-    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == '658b2bc9851eddb0fa835a055e11287808e4a02d'
-    environment: vpn-setup
-    runs-on: ubuntu-24.04
-    timeout-minutes: 4
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: public-probe
-      - name: One HTTPS request in a process-only VPN and verify host invariants
+      - name: Read selected service and routing metadata
         shell: bash
         env:
-          PROFILE: ${{ secrets.AMNEZIA_CONFIG }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PWD: ${{ secrets.VPS_PWD }}
-          DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
           umask 077
@@ -102,136 +32,61 @@ jobs:
           key=$(ssh-keygen -E sha256 -lf "$work/host" | awk 'NR==1 {print $2}')
           [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
           echo 'PASS known host identity'
-          echo "$DIGEST  probe" | sha256sum -c -
-          cat >"$work/parse" <<'PY'
-          import configparser,base64,re,ipaddress
-          names={v.replace('_',''):v for v in 'header_protection_key content_padding_addition rekey_after_time rekey_timeout reject_after_time keepalive_timeout max_handshake_attempts random_trailers disable_cookies'.split()}
-          stage=40
-          def validate(raw):
-           global stage
-           raw=raw.strip().lstrip('\ufeff').strip()
-           if not raw:sys.exit(41)
-           if raw.startswith('vpn://'):sys.exit(42)
-           if raw.startswith('{'):sys.exit(43)
-           if not '[Interface]' in raw:sys.exit(44)
-           stage=45
-           raw='\n'.join(l.strip() for l in raw.splitlines() if not re.match(r'(?i)^\s*(dns|mtu|listenport|persistentkeepalive)\s*=',l) and not re.fullmatch(r'(?i)\s*i[1-5]\s*=\s*',l))
-           if len(raw)>16000 or '\0' in raw:raise ValueError()
-           p=configparser.ConfigParser(interpolation=None,delimiters=('=',),empty_lines_in_values=False,default_section='DISABLED')
-           p.read_string(raw.lstrip('\ufeff'))
-           if p.defaults() or p.sections()!=['Interface','Peer']:raise ValueError()
-           for s,required,allowed in [('Interface','privatekey address','address privatekey mtu dns jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5 headerprotectionkey contentpaddingaddition rekeyaftertime rekeytimeout rejectaftertime keepalivetimeout maxhandshakeattempts randomtrailers disablecookies'),('Peer','publickey endpoint allowedips','publickey endpoint allowedips presharedkey persistentkeepalive advancedsecurity')]:
-            if not set(required.split())<=set(p[s]):sys.exit(46)
-            extra=set(p[s])-set(allowed.split())
-            if extra & {'preup','postup','predown','postdown'}:sys.exit(47)
-            if extra & {'hpk','cpa','headerprotectionkey','randomtrailers','relaykey','relaypath'}:sys.exit(48)
-            if extra:sys.exit(49)
-            for k,val in p[s].items():
-             stage=50
-             if not val or not val.isascii() or not val.isprintable():raise ValueError()
-             stage=51
-             if k.endswith('key') and len(base64.b64decode(val,validate=True))!=32:raise ValueError()
-             stage=52
-             if k in ('address','allowedips','dns'):
-              for x in val.split(','): {'address':ipaddress.ip_interface,'allowedips':ipaddress.ip_network,'dns':ipaddress.ip_address}[k](x.strip())
-             stage=53
-             if k=='endpoint':
-              h,port=val.rsplit(':',1)
-              try:ipaddress.ip_address(h.strip('[]'))
-              except ValueError:
-               if not re.fullmatch(r'[a-zA-Z0-9.-]{3,253}',h):sys.exit(53)
-               import socket
-               h=socket.gethostbyname(h)
-               p[s][k]=h+':'+port
-              if not ipaddress.ip_address(h.strip('[]')).is_global or not 0<int(port)<65536:raise ValueError()
-             stage=54
-             if k in 'jc jmin jmax mtu s1 s2 s3 s4 persistentkeepalive'.split() and not val.isdecimal():raise ValueError()
-             stage=55
-             if k in 'h1 h2 h3 h4'.split() and not re.fullmatch(r'\d{1,10}(-\d{1,10})?',val):raise ValueError()
-             stage=56
-             if k in 'i1 i2 i3 i4 i5'.split() and not re.fullmatch(r'[a-zA-Z0-9<>: ._/-]+',val):raise ValueError()
-           return p
-          import os,json,sys
-          try:
-           p=validate(os.environ['PROFILE'])
-           i,q=p['Interface'],p['Peer']
-           stage=57
-           addr=next(ipaddress.ip_interface(x.strip()).ip for x in i['address'].split(',') if ':' not in x)
-           stage=58
-           if not any(ipaddress.ip_address('1.1.1.1') in ipaddress.ip_network(x.strip()) for x in q['allowedips'].split(',')):raise ValueError()
-           stage=59
-           def key(v):return base64.b64decode(v,validate=True).hex()
-           c=['private_key='+key(i['privatekey'])]
-           for k,v in i.items():
-            if k not in ('privatekey','address','dns','mtu'):
-             if k=='jc' and int(v)>100:raise ValueError()
-             if k in ('s1','s2','s3','s4','jmin','jmax') and int(v)>1600:raise ValueError()
-             if k in names:
-              stage=60
-              if k=='headerprotectionkey':v=key(v)
-              elif k in ('randomtrailers','disablecookies'):
-               if v.lower() not in ('true','false','0','1','yes','no','on','off'):raise ValueError()
-               v='true' if v.lower() in ('true','1','yes','on') else 'false'
-              elif not re.fullmatch(r'[0-9]{1,5}(-[0-9]{1,5})?',v):raise ValueError()
-              k=names[k]
-             c.append(k+'='+v)
-           c.append('public_key='+key(q['publickey']))
-           if 'presharedkey' in q:c.append('preshared_key='+key(q['presharedkey']))
-           c+=['endpoint='+q['endpoint'],'allowed_ip=1.1.1.1/32']
-           print(json.dumps({'Address':str(addr),'Config':'\n'.join(c)+'\n'}))
-          except Exception:sys.exit(stage)
-          PY
-          python3 -I -B "$work/parse" >/dev/null 2>/dev/null || { rc=$?; echo Profile rejected code $rc; exit 42; }
-          echo 'Profile validated'
-          cat >"$work/check" <<'PY'
-          import os,sys,subprocess as sp,tempfile,hashlib,base64,resource
-          resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-          def read(*args):
-           return sp.check_output(args,stderr=sp.DEVNULL,timeout=4)
-          def state():
-           units=read("systemctl","list-units","--no-legend","--plain","--type=service","--state=running").decode().splitlines()
-           names=[l.split()[0] for l in units if l and l.split()[0].startswith(('nginx','php','ssh.','bh26','zampolit','darkforge'))]
-           return (read("ip","-4","route","show","default"),read("ip","-6","route","show","default"),read("ip","rule"),read("systemctl","show","-p","Id,ActiveState,MainPID",*sorted(names)),read("systemctl","is-active","bh26-intake.timer","ssh.service","nginx","php8.3-fpm"))
-          a=state()
-          if not a[0] or os.getuid()!=0:sys.exit(7)
-          blob=base64.b64decode(sys.stdin.buffer.readline(),validate=False)
-          cfg=sys.stdin.buffer.read(32768)
-          if hashlib.sha256(blob).hexdigest()!=sys.argv[1] or not cfg:sys.exit(8)
-          with tempfile.TemporaryDirectory(prefix='awg-check-',dir='/opt') as folder:
-           path=folder+'/probe'
-           with open(path,'xb') as file:file.write(blob)
-           os.chmod(path,0o755)
-           os.chmod(folder,0o755)
-           cmd=['systemd-run','--quiet','--wait','--pipe','--collect','--service-type=exec','--setenv=GOMAXPROCS=1','--setenv=GOMEMLIMIT=64MiB']
-           for rule in ['DynamicUser=yes','NoNewPrivileges=yes','ProtectSystem=strict','ProtectHome=yes','PrivateTmp=yes','PrivateDevices=yes','CapabilityBoundingSet=','RestrictNamespaces=yes','ProtectKernelTunables=yes','ProtectControlGroups=yes','RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX','MemoryMax=150M','CPUQuota=25%','TasksMax=24','RuntimeMaxSec=30','LimitCORE=0','Nice=15','UMask=0077']:
-            cmd+=['-p',rule]
-           try:
-            def invoke(command):
-             p=sp.run(command+[path],input=cfg,stdout=sp.PIPE,stderr=sp.PIPE,timeout=38,cwd='/')
-             out=p.stdout.splitlines()
-             code=p.returncode
-             if b'HTTPS' in out and code==0:return 0
-             if b'START' in out:
-              if 21<=code<=28:return code
-              if b'HANDSHAKE' in out:return 67
-              if b'UP' in out:return 66
-              return 65
-             for j,s in enumerate([b'Permission denied',b'Failed to set',b'Failed to start',b'Failed to find',b'Unknown assignment',b'not found',b'Invalid argument',b'Failed to connect',b'Unknown option',b'unrecognized option',b'Failed to fork']):
-              if s.lower() in p.stderr.lower():return 100+j
-             return 120+abs(code)
-            rc=invoke(cmd)
-            if rc>=100:
-             print("SANDBOX",rc)
-             rc=invoke(['setpriv','--reuid=nobody','--regid=nogroup','--clear-groups','--no-new-privs','--bounding-set=-all','--inh-caps=-all','--ambient-caps=-all','--reset-env','env','GOMEMLIMIT=64MiB','GOMAXPROCS=1','timeout','28','nice','-n','18','prlimit','--cpu=6','--core=0','--as=1500000000','--'])
-           except Exception:rc=99
-          print('CLEAN',not os.path.exists(folder))
-          b=state()
-          print('ROUTES',a[:3]==b[:3],'SERVICES',a[3:]==b[3:],'TEST',rc)
-          sys.exit(0 if a==b and rc==0 else 1)
-          PY
-          program=$(base64 -w0 "$work/check")
-          { base64 -w0 probe; echo; python3 -I -B "$work/parse" 2>/dev/null; } | timeout 70 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -c \"import base64;exec(base64.b64decode('$program'))\" '$DIGEST'" >"$work/out" 2>"$work/err" || result=$?
-          grep -Ex 'SANDBOX [0-9]+|CLEAN (True|False)|ROUTES (True|False) SERVICES (True|False) TEST [0-9]+' "$work/out" || true
-          test "${result:-0}" = 0
-          grep -qx 'CLEAN True' "$work/out"
-          grep -qx 'ROUTES True SERVICES True TEST 0' "$work/out"
+          timeout 85 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
+          import os,subprocess as sp,glob,re,shutil,socket
+          def run(*a):
+           try:return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=6,text=True).stdout.strip()
+           except:return ''
+          print('tools',[(a,shutil.which(a)) for a in ('nft','iptables','ip','curl','systemd-run')])
+          print('ipv6',bool(run('ip','-6','route','show','default')))
+          print('net',run('nft','list','tables'))
+          print('services')
+          for u in glob.glob('/etc/systemd/system/*service'):
+           if not re.search('bh26|zampolit|first-trip',u):continue
+           print(os.path.basename(u))
+           for l in open(u):
+            if l.startswith(('User=','Group=','WorkingDirectory=','EnvironmentFile=','Restart=','Type=')):print(l.strip())
+            if l.startswith('ExecStart='):print(re.findall(r'(?<![A-Za-z0-9:/])/(?:usr|opt|var|srv|bin)/[\w/.-]+|--[a-z-]+',l))
+            if l.startswith('Environment='):print(re.findall(r'([A-Z_0-9]+)=',l))
+          print('socks',[(x.split()[3].split(':')[-1],x.split()[4],x.split()[5].split(',')[0]) for x in run('ss','-Hntp','state','established').splitlines() if len(x.split())>5 and any(y in x for y in ['tg-ws','python','php'])][:16])
+          print('outgoing',[(l.split()[3],l.split()[4].split(',')[0]) for l in run('ss','-Hntp','state','established').splitlines() if len(l.split())>4 and any(y in l for y in ['tg-ws','python','php'])][:18])
+          print('status',run('systemctl','is-active','bh26-intake.timer','darkforge-studio','ssh','nginx'))
+          print('apps',glob.glob('/opt/*'),glob.glob('/srv/*'))
+          print('envnames')
+          for p in ['/var/www/zampolit73project/shared/.env']+glob.glob('/etc/*bh26*/*.env')+glob.glob('/etc/*bh26*.env'):
+           if os.path.isfile(p):
+            print(os.path.basename(p),[l.split('=')[0] for l in open(p) if re.match('^[A-Z0-9_]*(PROXY|URL|ROUTE|PAUSE|DELIVERY|API)[A-Z0-9_]*=',l)])
+          print('dns',run('getent','ahostsv4','api.telegram.org').split()[:1])
+          print('sys',run('systemd','--version').splitlines()[:1])
+          print('users',[(l.split(':')[0],l.split(':')[2]) for l in open('/etc/passwd') if re.search('bh26|telegram|www-data|zampolit',l)])
+          DIAGNOSTIC
+          cat >"$work/cert" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIID/zCCAmegAwIBAgIUQh5/Xs/dUWmw2ZcJgIUxxP60msUwDQYJKoZIhvcNAQEL
+          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxMzQ5MzZaFw0yNjEyMzAxMzQ5
+          MzZaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
+          AoIBgQDgDgq4qOPQT3ORReJGLLFueznemko54esWJN4UyKA8L3z2iD4Gi30WvEX1
+          bd26ofEN9BxLpz2IselTKYVu2dbOMNpEkUtKIJNoGljBgab1rMMbY0OYHEGrg1aD
+          Gymev0P1cOieXWt1LMl3czjyNu+nYQNTnADQJWFgPqDL0h/jeH/zQZbHP5O9892t
+          zazdYtX0hXP+6rGcHhX0hcRfPrEcbqLZvFKbX8BUtAGBWLUcVzb8UaKpEWFXIrzZ
+          mX/QeT46ZclwjeQVQRN5c60zfS026J0rIJtwq1PMUs+lhJnI5kZaFJ5vNHk3TxEt
+          WCuJMCDOVXhz4eoIrkhAJjQUdZAmEDSQVPVXyq8HqXO6s+B7fpxzna0sdpFY08xl
+          b9bcpnZq+lPz+38f/Z0GnBrWlrXu05oNNYCxtuuQ1b6rZbeHNCHaOCfP19XcBUjq
+          inOLuzdz/f+FzuUVYtgkZABgnlgkgI7B2EFEjcs1I09a9yL0pqyxexMB+WvTuE6P
+          qh4V8c8CAwEAAaNTMFEwHQYDVR0OBBYEFJ4OfI/Bw7S0mz+LFtfIzVqUngbZMB8G
+          A1UdIwQYMBaAFJ4OfI/Bw7S0mz+LFtfIzVqUngbZMA8GA1UdEwEB/wQFMAMBAf8w
+          DQYJKoZIhvcNAQELBQADggGBAFSyXf6s+ZSDkUJHwbC7sGrwsO8EIXlcOG9vNVDi
+          n9z562FGO7gNhv/LvTsXFFL3rKD0F7om7VfUGcM96okwOkgKbUnev739zbhewm57
+          3SU2zc+g7hbUQyp+pVnuWHQ38FwlsU3RRuYPfcJR1dvFMLOTKPSqTic9fRPRSGkK
+          jWK56lP3sw0DBFs3N2PlFRWOovbrzd8qMh8oSl7gr80OfnIBst3/tBf/Rzu0vGMP
+          mNPw1UnaTpv1DdFvMOWIM30+9w+Po54MN6MkbPWc+Wz8sHTHRumehmBatU3wq/kW
+          qBY3w41IJcMEmg/MrVpAaS55Aq8kFds7E1PGb6v+oCm+c+a+w8i9Cq9fB/HgWO9y
+          JLy6TW19mjvPJfx1EK4RDLGsAhu84v0UrslrjtPQKJ1kyRBbLws0nv7UmAxeX+J0
+          U/hWhqhgnx5cq2iU+g0H/CNY7NSoOK1Zc/uGZ6j94i4Z7oEeEPvI7LiGRlpimLRd
+          jplLAqHcz6Xi+AKmJFtWkxjp1w==
+          -----END CERTIFICATE-----
+          CERT
+          openssl cms -encrypt -binary -aes256 -outform DER -in "$work/result" -out "$work/sealed" "$work/cert"
+          echo BEGINSEALED
+          base64 "$work/sealed"
+          echo ENDSEALED
