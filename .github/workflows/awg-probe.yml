@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '9c02996164a77e72d30c00d9dd24828ad703a4d1'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '488163e9e9cb5066469fdf4e84f59bb8b20e11c0'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Deliver the requested two private analysis sections to pinned owner only
+      - name: Check installed integration runtimes and available space read only
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -33,156 +33,41 @@ jobs:
           [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
           echo 'PASS known host identity'
           timeout 165 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
-          import subprocess as sp,os,re,socket,ssl
-          def run(*a):
-           return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
-          
+          import os,shutil,subprocess as s,re
           from pathlib import Path
-          import shutil,time,sys,traceback,hashlib,fcntl,stat,tempfile
-          def do(*a,timeout=25):
-           return sp.run(a,check=True,capture_output=True,timeout=timeout,text=True).stdout.strip()
-          def ck(x):
-           if not x:raise ValueError()
-          def active(s):return run('systemctl','is-active',s)=='active'
-          def digest(b):return hashlib.sha256(b).hexdigest()
-          
-          os.umask(0o077)
-          import ast,urllib.request,urllib.error,urllib.parse,json
-          
-          import sqlite3
-          base=Path('/opt/bh26-collector')
-          root=Path('/var/lib/bh26-collector')
-          def state():
-           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
-           print('time',run('date','-u'),run('systemctl','show','bh26-intake.service','-p','SubState,Result'))
-           print('ai',d.execute("select status,count(*),max(stamp),sum(stamp>unixepoch()-86400),max(updated),max(attempts) from bh3_ai group by status").fetchall())
-           print('pause',d.execute("select count(*),sum(reason='provider_denied') from bh3_api_gate").fetchall())
-           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 3').fetchall())
-           for n in ('gate.py','read3.py','selection3.py','dispatch.py'):
-            p=base/n
-            print(n,digest(p.read_bytes()))
-           d.close()
-          
-          def report():
-           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=3)
-           d.execute('pragma trusted_schema=off')
-           summary=d.execute("select role,count(distinct id) from bh3_ai_refs join bh3_ai using(id) where status='ok' and result is not null group by role").fetchall()
-           print('checks',summary)
-           ck(set(dict(summary))=={'l','n'})
-           ck(d.execute("select count(*) from bh3_api_gate").fetchone()==(0,))
-           ck(d.execute("select count(*) from bh3_ai where status='ok' and result is not null and updated>1798490990").fetchone()[0]>=1)
-           ck(d.execute("select count(*) from bh3_ai where status like 'http%' or status in ('transient','working')").fetchone()==(0,))
-           ck(d.execute("select complete,n,l from delivery_gate order by slot desc limit 1").fetchone()==(0,0,0))
-           ck("work['cards']=[]  # No queued or live publications" in (base/'gate.py').read_text())
-           pins=root/'verified-sources-v1'
-           ck(pins.is_file() and not pins.is_symlink() and pins.stat().st_uid==0 and not pins.stat().st_mode&0o077)
-           approved=json.loads(pins.read_bytes())[2]
-           owner=approved['l'][1]
-           ck(type(owner)==int and owner>0 and all(approved[k][0]<0 and approved[k][1]==owner and owner in approved[k][2] for k in 'nl'))
-          
-           ck((root/'owner-api-activation-20261229.receipt').is_file())
-           rows=d.execute("""select r.role,a.id,a.body,a.result,a.status,min(r.case_key),max(r.stamp)
-           from bh3_ai a join bh3_ai_refs r using(id) where a.status in ('ok','local_verified') and a.updated<=1798494869 and a.stamp between 1798408469 and 1798494869 and r.stamp between 1798408469 and 1798494869 group by r.role,a.id order by r.role desc,max(r.stamp) desc,a.id""").fetchall()
-           ck(len(rows)==len(set(r[1] for r in rows))==23)
-           print('rows',len(rows),'source keys',len(set((r[0],r[5]) for r in rows)))
-           tech=dict(zip('1c cicd sql javascript typescript django rest vue react python prometheus terraform swift pandas linux golang hadoop'.split(),'1С CI/CD SQL JavaScript TypeScript Django REST Vue React Python Prometheus Terraform Swift pandas Linux Go Hadoop'.split()))
-           def skills(ls):return ', '.join(tech.get(x,x) for x in ls)
-           blocks=[]
-           for k,name,size,full in [('n','Наташа',7,7),('l','Лена',16,1)]:
-            src=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-            ck(src.execute('select result from audience_audit order by slot desc limit 1').fetchone()==(1,))
-            src.close()
-            lines=[]
-            for role,job,raw,res,st,case,stamp in rows:
-             if role!=k:continue
-             ck(digest(raw.encode())==job)
-             o=json.loads(raw)
-             ans=json.loads(res)
-             req=sorted(set(o['required']))
-             ck(len(req)==len(o['required']) and all(re.fullmatch('[a-z0-9]{1,24}',x) for x in req))
-             miss=sorted(set(req)-set(o['evidence']))
-             ck(miss==ans['missing'] and not o['rate'])
-             ask=sorted([j for j in ['format','role','grade'] if o[j]=='unknown']+['rate'])
-             ck(ask==ans['clarify'])
-             title={'unknown':'Роль не указана','python':'Python','devops':'DevOps','qa':'QA','data':'Data'}[o['role']]
-             title+= {'unknown':'','senior':' Senior'}[o['grade']]+{'remote':' · удалённо','unknown':''}[o['format']]
-             gaps=[v for f,v in [('grade','грейд'),('format','формат')] if f in ask]
-             label=k.upper()+str(len(lines)+1).zfill(2)
-             line=f'{label} · {title} · {len(req)-len(miss)}/{len(req)}'
-             if st=='local_verified':line+=' · локально'
-             if miss:line+='\nНет подтверждения по '+skills(miss)+'.'
-             else:line+='\nПодтверждено — '+skills(req)+'.'
-             if gaps:line+='\nУточнить '+ ' и '.join(gaps)+'.'
-             lines.append((not bool(miss),line))
-            ck(len(lines)==size and sum(v for v,l in lines)==full)
-            parts=[name+' · '+str(size)+' проверок. Все требования подтверждены в '+str(full)+' из '+str(size)+'.']
-            if k=='n':parts.append('BH26 · 29 декабря, 01:45 Ульяновск. В 8 из 23 проверок подтверждены все технические требования. По остальным 15 нужны уточнения. В выборке у всех 23 отсутствуют данные о ставке, её нужно уточнить отдельно.')
-            parts.append('Дробь показывает число подтверждённых требований из общего числа. Если роль не указана, её тоже нужно уточнить. Отсутствие подтверждения не означает отсутствие навыка.')
-            parts.extend(l for v,l in lines)
-            if k=='l':parts.append('21 проверка через OpenAI и 2 локально. Это оценка полноты данных. Она не подтверждает готовность кандидата к выходу или конечного заказчика.')
-            body='\n\n'.join(parts)
-            ck(len(body)<4000)
-            blocks.append(body)
-           d.close()
-           print('lengths',list(map(len,blocks)))
-           f=Path('/var/www/zampolit73project/current/.env')
-           token=next(l.partition('=')[2].strip().strip("'\"") for l in f.read_text().splitlines() if l.startswith('TELEGRAM_BOT_TOKEN='))
-           ck(re.fullmatch(r'[0-9]+:[a-zA-Z0-9_-]+',token))
-           class Direct(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self,*a,**kw):return None
-           def bot(method,**params):
-            req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=urllib.parse.urlencode(dict(chat_id=owner,**params)).encode())
-            with urllib.request.build_opener(Direct).open(req,timeout=12) as resp:
-             out=json.loads(resp.read(48000))
-             ck(out.get('ok') is True)
-             return out['result']
-           def checked(chat):return chat.get('type')=='private' and chat.get('id')==owner
-           ck(checked(bot('getChat')))
-           print('verified owner')
-          
-           for i,body in enumerate(blocks):
-            guard=root/('owner-analysis-set-1798494300-'+str(i)+'.receipt')
-            if guard.exists():
-             ck(not guard.is_symlink() and json.loads(guard.read_text().splitlines()[-1])['digest']==digest(body.encode()))
-             print('previously accepted',i)
-             continue
-            with guard.open('x') as log:
-             log.write('pending\n');log.flush();os.fsync(log.fileno())
-             sent=bot('sendMessage',text=body,disable_web_page_preview='true',protect_content='true',disable_notification='true')
-             ck(checked(sent['chat']) and sent['text']==body and sent['message_id']>0)
-             log.write(json.dumps({'accepted':int(time.time()),'mid':sent['message_id'],'digest':digest(body.encode())}))
-             log.flush();os.fsync(log.fileno())
-             print('accepted private',i,run('date','-u'))
-            time.sleep(1.5)
-           state()
-          try:report()
-          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename=='<stdin>'],getattr(e,'code',0))
-          
+          p=re.compile('forge|misdeal|mcp|tunnel-client|control.plane',re.I)
+          for a in ['/opt','/srv','/var/lib','/etc','/home','/root','/usr/local/bin','/etc/systemd/system','/etc/default']:
+           for f in Path(a).glob('*'):
+            if p.search(f.name):print(f, f.is_dir())
+          for cmd in ['git','python3','tunnel-client','uv','pip3']:print(cmd,shutil.which(cmd))
+          print(s.getoutput('python3 -V'),shutil.disk_usage('/').free//2**20)
+          print([l for l in s.getoutput('systemctl list-unit-files --no-pager').splitlines() if p.search(l)])
+          print([l for l in s.getoutput('ps -eo comm').splitlines() if p.search(l)])
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIIEATCCAmmgAwIBAgIURJU4kPNQqPVUIp+idWepdmCSRHMwDQYJKoZIhvcNAQEL
-          BQAwEDEOMAwGA1UEAwwFY2hlY2swHhcNMjYxMjI4MjIwNjI5WhcNMjYxMjI5MjIw
-          NjI5WjAQMQ4wDAYDVQQDDAVjaGVjazCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
-          AYoCggGBAKhgg1H6mT93g0iSXIFapZblF4Q7PqdlLNo6hphJ/1CXCA4AHnct+7WD
-          9P2/cIcC52fOVUwHqwez90uHYge6Def1nnGJry99wlmr+zbCpzdqwOePQaFisVY3
-          Cz4doyIIZghSubaNWCyQ4XhdrgexT2SGGnZ+qOUrr1PTnIYTdyh9A2qjhl2/4x/g
-          M/fYm2FmNjt4u0FgLR+fs7FOhQpupS7fhbdgPj3vae8YWXGSOeQupnJ/PFML1yQu
-          HoppOug5+71a176gp8PP7x6gaOIpen35YcwZpoRCZtEydd5ofIjUqFRWLeKNaTVO
-          f8C8zBI0vXnokHspiSGKlJm+RkjVh0s5gnSZfsFrOoRvKwMvliRVWM/OydPEIo+P
-          4N6hHfYNof00TXhxI8RLUkLsGC3jAHLcF4t8xL1NbK4GPTK3OgrLadokUcd4QjcL
-          zosvkFLoAcooQ4L3EtYCS7MbpSWEv1EJTfm6W3+kl7aRdMukaRbU0G40Ofpo+oEo
-          AtJ5qF8QlQIDAQABo1MwUTAdBgNVHQ4EFgQUPb8C/KJ5NvW7t0+cbUkPYe+X0Q4w
-          HwYDVR0jBBgwFoAUPb8C/KJ5NvW7t0+cbUkPYe+X0Q4wDwYDVR0TAQH/BAUwAwEB
-          /zANBgkqhkiG9w0BAQsFAAOCAYEAXoWOoqe/tz5hE/Rob9Rf3D67nQYR1aNLW7UA
-          LMcDidDh19O1+kfHy9pN1zyoz/cXldbpWZYuOqsmw185N2IjJj87rLYwbILYIucn
-          09BUWJPxZGtmXCOr85VmqWMJVQihCnrsGvms8SX6PvpPLM7Kq4oPooO6lt7Q1Yj2
-          FczqFDVbt4lDYV0RnOeh9uQdhIFTsyH2lB7eHmYvMMR7R77BJljbPpZfPQUogzFb
-          HWGDmARxsW1qXjaPZKlZCyhWzvnOOLmpaGN/7v/tSqoDuOYTzsQplhGvam1NRqSP
-          esms6cWVliAK1pSXy7V9lep0M29YcSfUNZYc7lUq0uRkGhHBJx0qd0uyYq3biJs7
-          1LUzPVFxi2x+H75gKJNezSE3dG52m+8mxBbuYTMxgkOmFMXcxmoQnCdHp4YSTpHd
-          INp1C5yBUw3uRC/TTSu3EAXfnywLWIXTxadH0eNCQdy/ZkMp0YskhJVYM8D902m8
-          vYATcBiSS6uFAkqHIeAq5q72wsoI
+          MIIEATCCAmmgAwIBAgIURUicvrl5BIFkKEFZ1bnL7ffhxZMwDQYJKoZIhvcNAQEL
+          BQAwEDEOMAwGA1UEAwwFY2hlY2swHhcNMjYxMjI4MjIxNjU5WhcNMjYxMjI5MjIx
+          NjU5WjAQMQ4wDAYDVQQDDAVjaGVjazCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCC
+          AYoCggGBAJZAv21nDpwDVQ4nFjiu2l76Y7tTMWaS3jwldhL/ZmRLK4hwfjOywuYS
+          tQPJHzDnC7J1FZ6zNXYJi5dSNXPl30119o729Syis+VyMnCoPPeTC40Rofi00iWb
+          Pad0t/AAnhseNgwTxlUPq+xwsW7uCH8aV4BpnjGnErJrRJV8jj7u5p7EI4seDhwU
+          MmkLrj5lqnTlRN29kGxTHmL7jSTP+DYCuaqAHKSXrAr6p8Utj1vyImP+j5p+K8NY
+          36jfzjJLP4AB9V7rReujS2+drt2H6E3OKyMTQdMrB5SVFHbMWhk1bUy6yrf55S7s
+          +JNDNV7+aUPwc0hiD7EjDUVRQC7FInTlFPKAvjwRx6FXNC4YdPRJpM1P9JywUU/s
+          HWvSwWCLfxFvA0oOxB0qo4nJXHYKD/3uuwD0tz3yLBPHDk0jNshRlkSpqfbAw02I
+          RyRb5XYRTysFTR3kdTH9ikfDh350Gn2oHgsbiTEU6k5YY1dajW8ke9ivvIUlfngo
+          gqBAeuLbSQIDAQABo1MwUTAdBgNVHQ4EFgQUoFdxED39gZx+1oe3FBWBCTwF5wMw
+          HwYDVR0jBBgwFoAUoFdxED39gZx+1oe3FBWBCTwF5wMwDwYDVR0TAQH/BAUwAwEB
+          /zANBgkqhkiG9w0BAQsFAAOCAYEAX8Y0JV+GHgReY5DrXS0fefj/E/KrhNAxL8de
+          m3TTaNKr5no0AyXG4CkRiUPD04y70YbGO6uhITIWOihqmqNVssuFK7qP2O/OWpon
+          OeEcmrtyBUOh6PwW3d3buUqf06c7tzLdiObtK4kEHnOtdh6TIR+VobQaS/FfgaHa
+          KPr51bKwti+MoUP5eO0SR5BuroKbnHixfGTU/iyN24GUMbqaqde+B7MA87P28iOg
+          lVRlzSP2+4CTsaGIYo5hddKtL/kAMr8VxigOjM3E2LPb6jvBTn55S4Y72vxH2gV4
+          nFQSmZHy54bGnCQ5mLfZkkxZAIbtjoFocbk7Zy8z17DKAq0fhFpqrMLQqN+eG9XF
+          YyGsnH/1zZYo63fTbpjJ3RPdBWhVQDPnvTpUQHAkq8aaZ6QxkdS/UU+WC+hcTfQ+
+          ynJ7WuRRp0B11Xo/2GHHhjaJuGXJ5ZAsvIgYScqs1P+1/Hy9hD0rnCewXPJD4jvl
+          DpGYrqUTcvvxXiFp1h9xqg9nRdZ4
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
