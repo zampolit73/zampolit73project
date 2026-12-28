@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '7352ea1354a0521e18d252429243450930bc3920'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'c23f92a893859219557cf0374ac7ed2010b59d94'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -33,32 +33,19 @@ jobs:
           [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
           echo 'PASS known host identity'
           timeout 85 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec python3 -I -B -" <<'DIAGNOSTIC' >"$work/result" 2>"$work/err"
-          import os,subprocess as sp,glob,re,shutil,socket
-          def run(*a):
-           try:return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=6,text=True).stdout.strip()
-           except:return ''
-          print('tools',[(a,shutil.which(a)) for a in ('nft','iptables','ip','curl','systemd-run')])
-          print('ipv6',bool(run('ip','-6','route','show','default')))
-          print('net',run('nft','list','tables'))
-          print('services')
-          for u in glob.glob('/etc/systemd/system/*service'):
-           if not re.search('bh26|zampolit|first-trip',u):continue
-           print(os.path.basename(u))
-           for l in open(u):
-            if l.startswith(('User=','Group=','WorkingDirectory=','EnvironmentFile=','Restart=','Type=')):print(l.strip())
-            if l.startswith('ExecStart='):print(re.findall(r'(?<![A-Za-z0-9:/])/(?:usr|opt|var|srv|bin)/[\w/.-]+|--[a-z-]+',l))
-            if l.startswith('Environment='):print(re.findall(r'([A-Z_0-9]+)=',l))
-          print('socks',[(x.split()[3].split(':')[-1],x.split()[4],x.split()[5].split(',')[0]) for x in run('ss','-Hntp','state','established').splitlines() if len(x.split())>5 and any(y in x for y in ['tg-ws','python','php'])][:16])
-          print('outgoing',[(l.split()[3],l.split()[4].split(',')[0]) for l in run('ss','-Hntp','state','established').splitlines() if len(l.split())>4 and any(y in l for y in ['tg-ws','python','php'])][:18])
-          print('status',run('systemctl','is-active','bh26-intake.timer','darkforge-studio','ssh','nginx'))
-          print('apps',glob.glob('/opt/*'),glob.glob('/srv/*'))
-          print('envnames')
-          for p in ['/var/www/zampolit73project/shared/.env']+glob.glob('/etc/*bh26*/*.env')+glob.glob('/etc/*bh26*.env'):
-           if os.path.isfile(p):
-            print(os.path.basename(p),[l.split('=')[0] for l in open(p) if re.match('^[A-Z0-9_]*(PROXY|URL|ROUTE|PAUSE|DELIVERY|API)[A-Z0-9_]*=',l)])
-          print('dns',run('getent','ahostsv4','api.telegram.org').split()[:1])
-          print('sys',run('systemd','--version').splitlines()[:1])
-          print('users',[(l.split(':')[0],l.split(':')[2]) for l in open('/etc/passwd') if re.search('bh26|telegram|www-data|zampolit',l)])
+          import os,glob,re,subprocess as sp
+          def run(*a):return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,text=True).stdout.strip()
+          for p in glob.glob('/opt/bh26-collector/*.py')+glob.glob('/opt/bh26-pair-v1/*.py'):
+           s=open(p).read()
+           d=sorted(set(re.findall(r'https?://([a-zA-Z0-9.-]+)',s)))
+           q=[w for w in ['urllib.request','requests.','httpx','aiohttp','MTProxy','mtproxy','1443','proxy=','socks','TelegramClient','googleapiclient','ProxyHandler','openai.com'] if w in s]
+           if q or d:print(os.path.basename(p),q,[a for a in d if '.' in a and not re.match('^[0-9]',a)][:12])
+          print('nft',run('nft','--version'),run('iptables','-V'))
+          print('listeners',[(l.split()[3],l.split()[4]) for l in run('ss','-Hltn').splitlines()][:18])
+          print('bot',[l.strip() for l in open('/var/www/zampolit73project/shared/.env') if re.match(r'^TELEGRAM_BOT_API_IP=[.0-9]+$',l)])
+          print('recent',run('systemctl','show','bh26-intake.service','-p','Result,ExecMainStatus,ExecMainExitTimestamp'))
+          print('work',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          print('bridge',[(x.split()[3],x.split()[4].split(',')[0]) for x in run('ss','-Hntp','state','established').splitlines() if len(x.split())>4 and 'tg-ws' in x][:10])
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
