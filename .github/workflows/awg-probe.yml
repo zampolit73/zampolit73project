@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'cbedd7a7cd6ddf8539b87202e873db488af3d974'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'f0d959ff3b449130092b7031b8e547977dd3258d'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Confirm scheduled analysis and send a single private owner summary with duplicate protection
+      - name: Read back queue intake and verify group pause without sending messages
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -63,72 +63,17 @@ jobs:
             print(n,digest(p.read_bytes()))
            d.close()
           
-          def report():
-           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=3)
-           d.execute('pragma trusted_schema=off')
-           summary=d.execute("select role,count(distinct id) from bh3_ai_refs join bh3_ai using(id) where status='ok' and result is not null group by role").fetchall()
-           print('checks',summary)
-           ck(set(dict(summary))=={'l','n'})
-           ck(d.execute("select count(*) from bh3_api_gate").fetchone()==(0,))
-           ck(d.execute("select count(*) from bh3_ai where status='ok' and result is not null and updated>1798490990").fetchone()[0]>=1)
-           ck(d.execute("select count(*) from bh3_ai where status like 'http%' or status in ('transient','working')").fetchone()==(0,))
-           ck(d.execute("select complete,n,l from delivery_gate order by slot desc limit 1").fetchone()==(0,0,0))
-           ck("work['cards']=[]  # No queued or live publications" in (base/'gate.py').read_text())
-           pins=root/'verified-sources-v1'
-           ck(pins.is_file() and not pins.is_symlink() and pins.stat().st_uid==0 and not pins.stat().st_mode&0o077)
-           approved=json.loads(pins.read_bytes())[2]
-           owner=approved['l'][1]
-           ck(type(owner)==int and owner>0 and all(approved[k][0]<0 and approved[k][1]==owner and owner in approved[k][2] for k in 'nl'))
-           items=[]
-           labels=re.search(r"\('([А-Яа-я]+)' if slot=='n' else '([А-Яа-я]+)'\)\+' · '",(base/'read3.py').read_text())
-           for k,label in zip('nl',labels.groups() if labels else ('N','L')):
-            src=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-            ck(src.execute('select result from audience_audit order by slot desc limit 1').fetchone()==(1,))
-            src.close()
-            job,body,res=d.execute("select id,body,result from bh3_ai join bh3_ai_refs r using(id) where status='ok' and role=? and updated>=1798490970 order by updated limit 1",(k,)).fetchone()
-            ck(digest(body.encode())==job)
-            obj=json.loads(body)
-            ans=json.loads(res)
-            req=obj['required']
-            ck(set(obj)==set('required optional evidence role grade format rate'.split()) and all(re.fullmatch('[a-z0-9]{1,24}',s) for s in req))
-            ck(sorted(set(req)-set(obj['evidence']))==ans['missing'])
-            ask=sorted([j for j in ['format','role','grade'] if obj[j]=='unknown']+([] if obj['rate'] else ['rate']))
-            ck(ask==ans['clarify'])
-            field={'format':'формат работы','role':'роль','grade':'грейд','rate':'ставку'}
-            title={'unknown':'Роль не указана','python':'Python','java':'Java','data':'Data','devops':'DevOps','qa':'QA','developer':'Разработка'}[obj['role']]
-            grade={'unknown':'','middle':' Middle','senior':' Senior','junior':' Junior','lead':' Lead'}[obj['grade']]
-            part=f'{label} · {title}{grade}\nВ исходных данных подтверждено {len(req)-len(ans["missing"])} из {len(req)} технических требований.'
-            if ans['missing']:part+='\nНет подтверждения по '+', '.join(ans['missing'])+'.'
-            if ask:part+='\nУточнить '+', '.join(field[h] for h in ask)+'.'
-            items.append(part)
-           d.close()
-           body='Автоматический анализ заявок через OpenAI включён. Первый плановый запуск подтверждён. Вот по одному примеру из очереди каждой роли.\n\n'+'\n\n'.join(items)+'\n\nЭто проверка полноты данных. Совпадения требуют проверки перед предложением специалиста. Групповые рассылки выключены.'
-           ck(len(body)<1600)
-           f=Path('/var/www/zampolit73project/current/.env')
-           token=next(l.partition('=')[2].strip().strip("'\"") for l in f.read_text().splitlines() if l.startswith('TELEGRAM_BOT_TOKEN='))
-           ck(re.fullmatch(r'[0-9]+:[a-zA-Z0-9_-]+',token))
-           class Direct(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self,*a,**kw):return None
-           def bot(method,**params):
-            req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=urllib.parse.urlencode(dict(chat_id=owner,**params)).encode())
-            with urllib.request.build_opener(Direct).open(req,timeout=12) as resp:
-             out=json.loads(resp.read(48000))
-             ck(out.get('ok') is True)
-             return out['result']
-           def checked(chat):return chat.get('type')=='private' and chat.get('id')==owner
-           ck(checked(bot('getChat')))
-           print('verified owner')
-           guard=root/'owner-api-activation-20261229.receipt'
-           with guard.open('x') as log:
-            log.write('pending\n');log.flush();os.fsync(log.fileno())
-            sent=bot('sendMessage',text=body,disable_web_page_preview='true',protect_content='true',disable_notification='true')
-            ck(checked(sent['chat']) and sent['text']==body and sent['message_id']>0)
-            log.write(json.dumps({'accepted':int(time.time()),'mid':sent['message_id'],'digest':digest(body.encode())}))
-            log.flush();os.fsync(log.fileno())
-           print('private accepted',run('date','-u'))
           state()
-          try:report()
-          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename=='<stdin>'],getattr(e,'code',0))
+          for name in ['gate.py','dispatch.py']:
+           for i,l in enumerate((base/name).read_text().splitlines(),1):
+            if ('save_shadow(' in l or 'queue_technical' in l or 'def shared_jobs' in l or 'shared_jobs(' in l or (name=='gate.py' and 770<=i<=782) or 'bh3_ai' in l and name=='dispatch.py') and not re.search('(?i)secret|password|api_key|[a-z0-9]{35}',l):print(i,l[:170])
+          d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+          for t,r in d.execute('select slot,counts from union_stats order by slot desc limit 4'):
+           a=json.loads(r)
+           if type(a)==dict:print(t,{k:v for k,v in a.items() if 'technical' in k and type(v)==int})
+          print('age',d.execute("select count(*),sum(stamp>unixepoch()-86400),sum(stamp>unixepoch()-86400+6*3600),sum(stamp>unixepoch()-86400+3*3600) from bh3_ai where status='new'").fetchone())
+          print('bot receipt', (root/'owner-api-activation-20261229.receipt').is_file())
+          print('system',run('systemctl','is-active','bh26-intake.timer','bh26-collector','awg-select','bh-route-telegram','ssh','nginx').split())
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
