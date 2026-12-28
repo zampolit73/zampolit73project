@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '2014cd9fe77baae3f9753e19feebf5b2b124019d'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '9c02996164a77e72d30c00d9dd24828ad703a4d1'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check owner route and analysis fields for private digest without sending
+      - name: Deliver the requested two private analysis sections to pinned owner only
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -80,13 +80,51 @@ jobs:
            owner=approved['l'][1]
            ck(type(owner)==int and owner>0 and all(approved[k][0]<0 and approved[k][1]==owner and owner in approved[k][2] for k in 'nl'))
           
-           print([x[0] for x in d.execute("select name from sqlite_master where type='table'")])
-           for t in ['bh3_ai_refs','bh3_ai']:
-            print(t,[x[1] for x in d.execute('pragma table_info('+t+')')])
-           for role,body,res in d.execute("select distinct role,body,result from bh3_ai join bh3_ai_refs using(id) where status in ('ok','local_verified') and updated<=1798494869"):
-            o=json.loads(body)
-            print(role,o['role'],o['grade'],o['format'],o['rate'],len(o['required']),json.loads(res)['missing'])
-          
+           ck((root/'owner-api-activation-20261229.receipt').is_file())
+           rows=d.execute("""select r.role,a.id,a.body,a.result,a.status,min(r.case_key),max(r.stamp)
+           from bh3_ai a join bh3_ai_refs r using(id) where a.status in ('ok','local_verified') and a.updated<=1798494869 and a.stamp between 1798408469 and 1798494869 and r.stamp between 1798408469 and 1798494869 group by r.role,a.id order by r.role desc,max(r.stamp) desc,a.id""").fetchall()
+           ck(len(rows)==len(set(r[1] for r in rows))==23)
+           print('rows',len(rows),'source keys',len(set((r[0],r[5]) for r in rows)))
+           tech=dict(zip('1c cicd sql javascript typescript django rest vue react python prometheus terraform swift pandas linux golang hadoop'.split(),'1С CI/CD SQL JavaScript TypeScript Django REST Vue React Python Prometheus Terraform Swift pandas Linux Go Hadoop'.split()))
+           def skills(ls):return ', '.join(tech.get(x,x) for x in ls)
+           blocks=[]
+           for k,name,size,full in [('n','Наташа',7,7),('l','Лена',16,1)]:
+            src=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
+            ck(src.execute('select result from audience_audit order by slot desc limit 1').fetchone()==(1,))
+            src.close()
+            lines=[]
+            for role,job,raw,res,st,case,stamp in rows:
+             if role!=k:continue
+             ck(digest(raw.encode())==job)
+             o=json.loads(raw)
+             ans=json.loads(res)
+             req=sorted(set(o['required']))
+             ck(len(req)==len(o['required']) and all(re.fullmatch('[a-z0-9]{1,24}',x) for x in req))
+             miss=sorted(set(req)-set(o['evidence']))
+             ck(miss==ans['missing'] and not o['rate'])
+             ask=sorted([j for j in ['format','role','grade'] if o[j]=='unknown']+['rate'])
+             ck(ask==ans['clarify'])
+             title={'unknown':'Роль не указана','python':'Python','devops':'DevOps','qa':'QA','data':'Data'}[o['role']]
+             title+= {'unknown':'','senior':' Senior'}[o['grade']]+{'remote':' · удалённо','unknown':''}[o['format']]
+             gaps=[v for f,v in [('grade','грейд'),('format','формат')] if f in ask]
+             label=k.upper()+str(len(lines)+1).zfill(2)
+             line=f'{label} · {title} · {len(req)-len(miss)}/{len(req)}'
+             if st=='local_verified':line+=' · локально'
+             if miss:line+='\nНет подтверждения по '+skills(miss)+'.'
+             else:line+='\nПодтверждено — '+skills(req)+'.'
+             if gaps:line+='\nУточнить '+ ' и '.join(gaps)+'.'
+             lines.append((not bool(miss),line))
+            ck(len(lines)==size and sum(v for v,l in lines)==full)
+            parts=[name+' · '+str(size)+' проверок. Все требования подтверждены в '+str(full)+' из '+str(size)+'.']
+            if k=='n':parts.append('BH26 · 29 декабря, 01:45 Ульяновск. В 8 из 23 проверок подтверждены все технические требования. По остальным 15 нужны уточнения. В выборке у всех 23 отсутствуют данные о ставке, её нужно уточнить отдельно.')
+            parts.append('Дробь показывает число подтверждённых требований из общего числа. Если роль не указана, её тоже нужно уточнить. Отсутствие подтверждения не означает отсутствие навыка.')
+            parts.extend(l for v,l in lines)
+            if k=='l':parts.append('21 проверка через OpenAI и 2 локально. Это оценка полноты данных. Она не подтверждает готовность кандидата к выходу или конечного заказчика.')
+            body='\n\n'.join(parts)
+            ck(len(body)<4000)
+            blocks.append(body)
+           d.close()
+           print('lengths',list(map(len,blocks)))
            f=Path('/var/www/zampolit73project/current/.env')
            token=next(l.partition('=')[2].strip().strip("'\"") for l in f.read_text().splitlines() if l.startswith('TELEGRAM_BOT_TOKEN='))
            ck(re.fullmatch(r'[0-9]+:[a-zA-Z0-9_-]+',token))
@@ -100,7 +138,23 @@ jobs:
              return out['result']
            def checked(chat):return chat.get('type')=='private' and chat.get('id')==owner
            ck(checked(bot('getChat')))
-           print('private verified')
+           print('verified owner')
+          
+           for i,body in enumerate(blocks):
+            guard=root/('owner-analysis-set-1798494300-'+str(i)+'.receipt')
+            if guard.exists():
+             ck(not guard.is_symlink() and json.loads(guard.read_text().splitlines()[-1])['digest']==digest(body.encode()))
+             print('previously accepted',i)
+             continue
+            with guard.open('x') as log:
+             log.write('pending\n');log.flush();os.fsync(log.fileno())
+             sent=bot('sendMessage',text=body,disable_web_page_preview='true',protect_content='true',disable_notification='true')
+             ck(checked(sent['chat']) and sent['text']==body and sent['message_id']>0)
+             log.write(json.dumps({'accepted':int(time.time()),'mid':sent['message_id'],'digest':digest(body.encode())}))
+             log.flush();os.fsync(log.fileno())
+             print('accepted private',i,run('date','-u'))
+            time.sleep(1.5)
+           state()
           try:report()
           except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename=='<stdin>'],getattr(e,'code',0))
           
