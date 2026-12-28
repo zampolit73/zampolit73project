@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '2455fcd45f24222a030082e26ca1edc5ac421ad8'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '46e917dc972bb41eff34d0a8e976c98ac8959dba'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,47 +37,18 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import json,sqlite3
-          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True,timeout=1)
-          def safe(data,prefix=''):
-           if isinstance(data,dict):
-            print('keys',prefix,[k for k in data.keys() if re.fullmatch('[a-zA-Z_]{1,38}',k)][:50])
-            for k,v in data.items():
-             if re.fullmatch('[a-zA-Z_]{1,38}',k) and not re.search('body|address|login|name|key|phone|person|text|token|finger|secret|user|email|hash|title|_id|link|url|chat_ids|password',k,re.I):
-              if isinstance(v,dict) and len(prefix)<24:safe(v,prefix+k+'.')
-              elif isinstance(v,(int,float)) and 0<=v<100000 or isinstance(v,str) and v.lower() in ('ok','success','error','paused','true','false','disabled','enabled','failed','partial','blocked','done','n','l','read_only','pass'):print(prefix+k,v)
-          for slot,v in db.execute("select slot,result from runs order by slot desc limit 1"):
-           print('slot',slot,type(v).__name__)
-           try:
-            for k,d in json.loads(v).items():
-             if k not in ('n','l'):continue
-             print(k,type(d).__name__)
-             if isinstance(d,str):
-              try:d=json.loads(d)
-              except:print('labels',re.findall(r'(?i)\b(?:success|ok|pass|partial|error|failed|blocked|paused|done|timeout|timed|finished|retry|proxy|[0-9]{1,3}/[0-9]{1,3})\b',d)[:10])
-             if isinstance(d,list):
-              print('list',len(d),[a if type(a) in (int,bool) and abs(a)<10000 else type(a).__name__ for a in d[:30]])
-              for a in d[:2]:safe(a)
-             else:safe(d)
-           except Exception as e:print(type(e).__name__)
-          db.close()
-          for n in ('N','L','n','l'):
-           p='/var/lib/bh26-reader-'+n+'/bh26-window-v1.sqlite'
-           if not os.path.exists(p):continue
+          import ast,json,sqlite3
+          for n in ['dispatch','read3','selection3']:
+           src=open('/opt/bh26-collector/'+n+'.py').read()
            print(n)
-           db=sqlite3.connect('file:'+p+'?mode=ro',uri=True,timeout=1)
-           print([x[0] for x in db.execute("select name from sqlite_master where type='table'") if re.fullmatch('[a-zA-Z_0-9]{1,40}',x[0])][:20])
-           for t in ('bhwindows','work_pause','progress'):
-            print(t,db.execute('select count(*) from '+t).fetchone(),[x[1] for x in db.execute('pragma table_info('+t+')')])
-           db.close()
-          src=open('/opt/bh26-collector/dispatch.py').read()
-          print([l.strip()[:170] for l in src.splitlines() if re.search(r"result\[|summary\[|json.dumps\(result|def summary|intake_stats VALUES|work_pause",l) and not re.search('token|key|secret|url|phone|email|password|@',l)][:12])
-          s=run('journalctl','--no-pager','--since','2026-12-28 13:54:35 UTC','-u','zampolit73project-telegram-reader','-o','cat','-n','300','-q')
-          
-          for span in ['2026-12-27 00:00:00 UTC','2026-12-28 10:00:00 UTC','2026-12-28 13:54:35 UTC','2026-12-28 14:00:00 UTC']:
-           lines=run('journalctl','--no-pager','--since',span,'-u','zampolit73project-telegram-reader','-o','cat','-g','wrong session','-q')
-           print(span,len(lines.splitlines()))
+           for t in ast.walk(ast.parse(src)):
+            if isinstance(t,(ast.Tuple,ast.List)) and 12<=len(t.elts)<=35:print(t.lineno,len(t.elts),[re.sub(r"['\x22].*?['\x22]","...",ast.unparse(e))[:34] if not isinstance(e,ast.Constant) else 'constant' for e in t.elts])
+           print([l.strip()[:135] for l in src.splitlines() if re.search(r"7001|work_pause|pause_path|groups_paused|pause_group|def summary|delivery_enabled|group_pause",l,re.I) and not re.search('https|token|secret|key|@|password',l,re.I)][:12])
+          db=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True)
+          for s,r in db.execute('select slot,result from runs order by slot desc limit 3'):
+           print(s,[[i if type(i)==int and abs(i)<10000 else '-' for i in a] for a in json.loads(r).values()])
           print('stats',open('/run/awg-select/status').read().strip())
+          
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
