@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAptGi8MnmEhOPXURyrlrf
-          by3tLyDLROvJ8H0h+R+9a4mE4MkNF8gblSztgk9L/wd9Uj8NgrLfhwoTvQak+LxO
-          klxvwVyTFjAbdhUxJb+3B1RfLM301MpqUEoE5rX+S2RquzHNODxeTvbUnuFkrtzH
-          +7NzDA6Kp/AQTC2w8eo5VTZHO1TCS7yoMiJE6LAcc4Hk0gKOIrlMmvtvdJ2LKXgp
-          Lr87M6HwGWtC0wzXiWRIGYE5iQkuhpCfkRbKuKpTNyRC1ga2km3nok0uLwzmPKLl
-          Ny8kZaQ+laIMm/gz8c0aJAWjv7ZkMaBVnwqhqMET0IvlKb5p89XDAiBuEBdH2gIQ
-          TaTOXUyxhy8oVvauDTKHRQ1RvFm8Eb9I7iKABcn1Ln3J1cDAEhe2DWBnJ5DHaR3y
-          R8M3nj5TV4531rZu7JTLJM8RHxcSqJhF+5mI66r1v78yssN+qF/TVQXmTTWBdEsn
-          udnWrR7XExwHELyvfrdDuAwV7xYFHQmN3iQFbxVudrYDAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1Vc6ITcJH/ot+pVPs6wZ
+          VykfMINj1x190ampTZGvdOszbr4V179/Njg1tAziMyIsNIl1bIwbaNBJb7SPej2R
+          qOn2/Exsd15ZRzrVrrtaUEKZCwhWsILzbwOOz7niEY4PHjjSUevDEo03v7sIBfrk
+          afvMLlZFfdUs3bBc0zGqY3scPCnapo36KHLbb+NCf+WAvoJW0+weTigTGnb/GLTl
+          VcmuYRXuxNqCW2W2qg7Zs1cbVg5GBc9i3H5pty5W+vvL4tvFH+sEMRmsIjcZxzKD
+          WqYpOa+GDxojTWqOQJSESOl8AIa6e6wWfZKyubv37dCB1bp4429ziHJKxS3rndBM
+          iRqIwC9pCJsvqhTCvQRmtqYWpy5siec4LYcGMzurwKEQ5F4a4hZyViFR4YHPPHzT
+          1ItUMypjJnXlwj1RkUEYbscogCtAQaVnRY5R53u5p67w2BnYnjxWiXdF1fCoJ9Dr
+          UDF8OqlPuwyehiTicGH1wHbp9Le4PihCHrcW2vQboWZ5AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -118,7 +118,7 @@ jobs:
                   lo=s.index('    if not ledger_init',s.index('async def deliver('))
                   hi=s.index('    group,owner,expected=audience',lo)
                   s=s[:lo]+"    if not ledger_init(db) or not audience or not 0<=time.time()-target<760:return"+chr(10)+"    ensure(jobs['notice']=='Коллеги, привет! Мы с '+('Леной' if slot=='n' else 'Наташей')+' уходим на доработку. На это время приостанавливаем рассылку заявок в обе рабочие группы. Когда вернёмся, сообщим отдельно.')"+chr(10)+s[hi:]
-                  s=s.replace("if assess_group(snapshot,group,expected,owner,client_id[0])!=1:return","status[24]=assess_group(snapshot,group,expected,owner,client_id[0])"+chr(10)+"                if status[24]!=1:return")
+                  s=s[:hi]+s[hi:].replace("if assess_group(snapshot,group,expected,owner,client_id[0])!=1:return","status[24]=assess_group(snapshot,group,expected,owner,client_id[0])"+chr(10)+"                if status[24]!=1:return")
                   s=s.replace('return await read(client,root)','return')
                   s=s[:s.index('network_ms=int(1000*(time.monotonic()-started))')]+'print(json.dumps([status,[]]))'
                   __file__=str(p)
