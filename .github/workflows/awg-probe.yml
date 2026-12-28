@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   build:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '20dd6d0bbc2ad6a8f79cf5a772c266dc79e0bb40'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'def66f8b62fca3ddecf9a99b9654488aead1e118'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -66,7 +66,7 @@ jobs:
       digest: ${{ steps.compile.outputs.digest }}
   test:
     needs: build
-    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == '20dd6d0bbc2ad6a8f79cf5a772c266dc79e0bb40'
+    if: github.run_attempt == 1 && github.actor == 'zampolit73' && github.event.before == 'def66f8b62fca3ddecf9a99b9654488aead1e118'
     environment: vpn-setup
     runs-on: ubuntu-24.04
     timeout-minutes: 4
@@ -102,6 +102,7 @@ jobs:
           echo "$DIGEST  probe" | sha256sum -c -
           cat >"$work/parse" <<'PY'
           import configparser,base64,re,ipaddress
+          names={v.replace('_',''):v for v in 'header_protection_key content_padding_addition rekey_after_time rekey_timeout reject_after_time keepalive_timeout max_handshake_attempts random_trailers disable_cookies'.split()}
           stage=40
           def validate(raw):
            global stage
@@ -116,7 +117,7 @@ jobs:
            p=configparser.ConfigParser(interpolation=None,delimiters=('=',),empty_lines_in_values=False,default_section='DISABLED')
            p.read_string(raw.lstrip('\ufeff'))
            if p.defaults() or p.sections()!=['Interface','Peer']:raise ValueError()
-           for s,required,allowed in [('Interface','privatekey address','address privatekey mtu dns jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5'),('Peer','publickey endpoint allowedips','publickey endpoint allowedips presharedkey persistentkeepalive')]:
+           for s,required,allowed in [('Interface','privatekey address','address privatekey mtu dns jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4 i1 i2 i3 i4 i5 headerprotectionkey contentpaddingaddition rekeyaftertime rekeytimeout rejectaftertime keepalivetimeout maxhandshakeattempts randomtrailers disablecookies'),('Peer','publickey endpoint allowedips','publickey endpoint allowedips presharedkey persistentkeepalive advancedsecurity')]:
             if not set(required.split())<=set(p[s]):sys.exit(46)
             extra=set(p[s])-set(allowed.split())
             if extra & {'preup','postup','predown','postdown'}:sys.exit(47)
@@ -162,6 +163,14 @@ jobs:
             if k not in ('privatekey','address','dns','mtu'):
              if k=='jc' and int(v)>100:raise ValueError()
              if k in ('s1','s2','s3','s4','jmin','jmax') and int(v)>1600:raise ValueError()
+             if k in names:
+              stage=60
+              if k=='headerprotectionkey':v=key(v)
+              elif k in ('randomtrailers','disablecookies'):
+               if v.lower() not in ('true','false','0','1','yes','no','on','off'):raise ValueError()
+               v='true' if v.lower() in ('true','1','yes','on') else 'false'
+              elif not re.fullmatch(r'[0-9]{1,5}(-[0-9]{1,5})?',v):raise ValueError()
+              k=names[k]
              c.append(k+'='+v)
            c.append('public_key='+key(q['publickey']))
            if 'presharedkey' in q:c.append('preshared_key='+key(q['presharedkey']))
