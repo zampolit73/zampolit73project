@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvUHZho4CImDrzTuHy2hP
-          vVxNXRrk31E7a4NhnrFve9qhvVy/m9mb19l3pPEYGrM6qu1uUv5O6v54ZCzfxwwH
-          a5fwrb938gZ8pJdRAMRyHKL0YV9op/FJaMoMy6Qbx+C7/q4y9MFewkxNtKUiYRyh
-          sD3uJc784vLLtIpo2wkq59Auh1oN7i0x7+oCsuRKqtLXi4RjzQUvkbdw3gwp4cKU
-          +B1luHnbavIbM0VrOQjFYEemwtnd3Zm26D6NC6A5ReIkR15viwyMFz4lJlvYmoUp
-          A9dWcU22BCLHCdKm7nyENOvOtnaL1B55+DAe5ACeQL/qB7sUGQ9mIK1baB+8ULSN
-          ye1e8bFsLk3RfPNvIkY2eZCZV76Oo/IObat/JJY+tRSpsHmt4eLi8GSQ9zLZR7C3
-          jwuyFd4J932A48y4kuY10ZmwHGnpR7/jySfuMModMaE/uf7CAf99uFthtQHR+TdF
-          u/SM5oyvb5ukmNoeuwn+eVDVogD5o3v3ojS58nRI/19jAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyt/oY7HoD7i9W7fSesix
+          zgeZiOp+wZGfDqTFpwxmEbOjqg0yq+Xos1dovCA4a/ZJGnaMPqdZmlNGdGR7MZb4
+          o4G4Qv8XVvggGKi+QNWjasIYao4gMfwLbZo3t45phHocA9QkZkyp3kuxbplwfCNU
+          hmaz8GxIwYArZGxmK83QNQk4VDf1S1PH2119TBrcKmQ8LyJlR5stfifjj8dGTp+j
+          nrktrlkvviuj5nvtLW7D2hoHh5jnvug+w+LDjXCQ3H2w/54QjKid+wLXvyXNbga9
+          65cUBD8uFM8bEmGA2/vRJVNqwVch0dutdkmUbs0IruvTIl5vZC91Gx4+av1Axv12
+          ifgL4Gd4Nu7K72nU7l5/8eQLza0KlHhtc9FzBm65vgnVcULmJZ1wrWAYuoV+8zWh
+          PuS6J1cloEzcxkUq9NKvTse8ebvcs7nOZOr/kfclZK3AbDd/bGBOJDoomJb5ptGG
+          kai8g9mBL1+LC/Bp7eIR13HIUqA2+Gyry8e26AYDum4PAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -115,6 +115,9 @@ jobs:
                   start=s.index("        ensure(body.startswith",s.index("async def deliver("))
                   end=s.index("    if not ledger_init",start)
                   s=s[:start]+"        ensure(body==jobs['notice'] and cid==tag('group-pause-20261228/'+slot) and len(jobs['cards'])==1 and brief is None)"+chr(10)+s[end:]
+                  lo=s.index('    if not ledger_init',s.index('async def deliver('))
+                  hi=s.index('    group,owner,expected=audience',lo)
+                  s=s[:lo]+"    if not ledger_init(db) or not audience or not 0<=time.time()-target<760:return"+chr(10)+"    ensure(jobs['notice']=='Коллеги, привет! Мы с '+('Леной' if slot=='n' else 'Наташей')+' уходим на доработку. На это время приостанавливаем рассылку заявок в обе рабочие группы. Когда вернёмся, сообщим отдельно.')"+chr(10)+s[hi:]
                   s=s.replace('return await read(client,root)','return')
                   s=s[:s.index('network_ms=int(1000*(time.monotonic()-started))')]+'print(json.dumps([status,[]]))'
                   __file__=str(p)
