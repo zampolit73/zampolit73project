@@ -1,0 +1,168 @@
+name: Isolated Studio activation
+on:
+  push:
+    branches: ['ops/df8-activate-b625c9']
+permissions: {}
+jobs:
+  activate:
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Activate only the installed Studio tunnel
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PWD: ${{ secrets.VPS_PWD }}
+          DF8_TUNNEL_ID: ${{ secrets.DF8_TUNNEL_ID }}
+          DF8_TUNNEL_KEY: ${{ secrets.DF8_TUNNEL_KEY }}
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          tid=$DF8_TUNNEL_ID
+          token=$DF8_TUNNEL_KEY
+          unset DF8_TUNNEL_KEY DF8_TUNNEL_ID
+          [[ $(printf %s "$tid"|sha256sum|cut -d' ' -f1) == 1505692568c2a703a96f9e14a3d043929b605809f18ad493a00ca8fb24a492fb ]] || { echo 'Check DF8_TUNNEL_ID'; exit 2; }
+          [[ "$token" =~ ^sk-[A-Za-z0-9_-]{20,}$ ]] || { echo 'Check DF8_TUNNEL_KEY'; exit 3; }
+          : "${VPS_HOST:?}" "${VPS_USER:?}" "${VPS_PWD:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          export SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force DISPLAY=:0
+          cat >"$SSH_ASKPASS" <<'PROMPT'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PWD"
+          PROMPT
+          chmod 700 "$SSH_ASKPASS"
+          ssh-keyscan -T 8 -t ed25519 -H "$VPS_HOST" >"$work/host" 2>/dev/null
+          key=$(ssh-keygen -E sha256 -lf "$work/host" | awk 'NR==1 {print $2}')
+          [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
+          echo 'PASS known host identity'
+          cat >"$work/setup" <<'REMOTE_SETUP'
+          set -euo pipefail
+          set +x
+          set +x
+          umask 077
+          tid=$DF8_TUNNEL_ID
+          token=$DF8_TUNNEL_KEY
+          unset DF8_TUNNEL_KEY DF8_TUNNEL_ID
+          [[ $(printf %s "$tid"|sha256sum|cut -d' ' -f1) == 1505692568c2a703a96f9e14a3d043929b605809f18ad493a00ca8fb24a492fb ]] || { echo 'Check DF8_TUNNEL_ID'; exit 2; }
+          [[ "$token" =~ ^sk-[A-Za-z0-9_-]{20,}$ ]] || { echo 'Check DF8_TUNNEL_KEY'; exit 3; }
+          export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C SYSTEMD_PAGER=cat
+          unit=darkforge-studio.service
+          dir=/etc/darkforge
+          revision=569f3bcbeabc640c0a83541d7e67df0e13c2fec8
+          [[ $EUID == 0 && ! -e "$dir" && ! -L "$dir" ]]
+          [[ $(sha256sum "/etc/systemd/system/$unit" |cut -d' ' -f1) == 0cd257e81d33b1380227ac53cfd641f9c8f6fdb424a4693fbb05b7891d23ca3b ]]
+          [[ $(systemctl show "$unit" -p DropInPaths --value) == '' ]]
+          [[ $(systemctl is-enabled "$unit" || :) == disabled ]]
+          [[ $(systemctl is-active "$unit" || :) == inactive ]]
+          systemctl is-active --quiet darkforge-local.socket
+          [[ $(runuser -u darkforge -- git -C /srv/darkforge/Misdeal rev-parse HEAD) == "$revision" ]]
+          awk '/MemAvailable:/ {exit ($2 < 614400)}' /proc/meminfo
+          echo 'PASS dedicated unit, installed revision and memory'
+          tmp=$(mktemp -d)
+          started=no
+          created=no
+          finish(){
+            rc=$?
+            trap - EXIT HUP INT TERM
+            if [[ $rc != 0 && $created == yes ]]; then
+              if [[ $started == yes ]]; then
+                systemctl disable --now "$unit" >/dev/null 2>&1 || true
+              fi
+              rm -f "$dir/tunnel.env" "$dir/tunnel.key"
+              rmdir "$dir" || true
+              echo 'Removed new tunnel configuration'
+            fi
+            rm -rf -- "$tmp"
+            exit "$rc"
+          }
+          trap finish EXIT
+          trap 'exit 1' HUP INT TERM
+          running(){ systemctl list-units --type=service --state=running --no-legend --no-pager --plain | awk '{print $1}' | sort; }
+          running >"$tmp/before"
+          IFS= read -r tid
+          IFS= read -r token
+          [[ $(printf %s "$tid"|sha256sum|cut -d' ' -f1) == 1505692568c2a703a96f9e14a3d043929b605809f18ad493a00ca8fb24a492fb ]]
+          [[ "$token" =~ ^sk-[A-Za-z0-9_-]{20,}$ ]]
+          mkdir -m700 "$dir"
+          created=yes
+          printf '%s' "$token" >"$dir/tunnel.key"
+          unset token
+          printf 'CONTROL_PLANE_TUNNEL_ID=%s\n' "$tid" >"$dir/tunnel.env"
+          unset tid
+          started=yes
+          systemctl start "$unit"
+          echo 'Checking tunnel health'
+          if ! python3 - <<'HEALTH'
+          import http.client,socket,time,sys
+          good=0
+          for _ in range(45):
+              time.sleep(2)
+              try:
+                  with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                      s.settimeout(2)
+                      s.connect('/run/darkforge-studio/health.sock')
+                      s.sendall(b'GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+                      r=http.client.HTTPResponse(s)
+                      r.begin()
+                      good=good+1 if r.status==200 else 0
+                      if good>=6: sys.exit(0)
+              except (OSError,http.client.HTTPException):
+                  good=0
+          sys.exit(1)
+          HEALTH
+          then
+            journalctl -u "$unit" --since '3 minutes ago' -n100 --no-pager -o cat | python3 -c 'import sys; s=sys.stdin.read().lower(); print("Diagnostics:",[k for k in ("401","403","unauthorized","forbidden","timeout","permission denied","invalid","unreachable","no such file","failed to load","no such host","credential","unrecognized","missing") if k in s])'
+            exit 9
+          fi
+          echo 'PASS tunnel local health'
+          python3 - /run/darkforge-local/mcp.sock "$revision" <<'PROBE'
+          """Read a dashboard over the local Unix socket. Never print project contents."""
+          import json, socket, sys
+
+          def rpc(stream, number, method, params):
+              request = {'jsonrpc':'2.0','method':method,'params':params}
+              if number is not None:
+                  request['id']=number
+              stream.write(json.dumps(request).encode()+b'\n')
+              stream.flush()
+              if number is not None:
+                  response=json.loads(stream.readline(262144))
+                  if response.get('id')!=number or 'result' not in response:
+                      raise RuntimeError('Bad MCP response')
+                  return response['result']
+
+          def check(path,expected):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                  s.settimeout(40)
+                  s.connect(path)
+                  with s.makefile('rwb') as f:
+                      rpc(f,1,'initialize',dict(protocolVersion='2025-06-18',capabilities={},
+                          clientInfo=dict(name='studio-local',version='1')))
+                      rpc(f,None,'notifications/initialized',{})
+                      names={t['name'] for t in rpc(f,2,'tools/list',{})['tools']}
+                      if names!={'forge_open','forge_read','forge_ci','forge_references'}:
+                          raise RuntimeError('Unexpected tools')
+                      result=rpc(f,3,'tools/call',dict(name='forge_read',arguments={'action':'dashboard'}))
+                      dashboard=result['structuredContent']['data']
+                      if dashboard['project']!='misdeal' or dashboard['revision']!=expected:
+                          raise RuntimeError('Wrong checkout')
+                      print('PASS local socket, 4 tools, dashboard at',expected)
+
+          if __name__=='__main__':
+              check(*sys.argv[1:])
+          PROBE
+          systemctl is-active --quiet "$unit"
+          systemctl enable "$unit" >/dev/null 2>&1
+          systemctl is-enabled --quiet "$unit"
+          running >"$tmp/after"
+          echo "Previously running units absent at final check: $(comm -23 "$tmp/before" "$tmp/after"|wc -l)"
+          echo 'PASS activation and autostart'
+          REMOTE_SETUP
+
+          remote=$(base64 -w0 "$work/setup")
+          printf '%s\n%s\n' "$tid" "$token" | timeout 245 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "exec bash -c \"\$(printf %s '$remote' | base64 -d)\""
