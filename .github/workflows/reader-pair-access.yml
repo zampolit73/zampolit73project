@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1Vc6ITcJH/ot+pVPs6wZ
-          VykfMINj1x190ampTZGvdOszbr4V179/Njg1tAziMyIsNIl1bIwbaNBJb7SPej2R
-          qOn2/Exsd15ZRzrVrrtaUEKZCwhWsILzbwOOz7niEY4PHjjSUevDEo03v7sIBfrk
-          afvMLlZFfdUs3bBc0zGqY3scPCnapo36KHLbb+NCf+WAvoJW0+weTigTGnb/GLTl
-          VcmuYRXuxNqCW2W2qg7Zs1cbVg5GBc9i3H5pty5W+vvL4tvFH+sEMRmsIjcZxzKD
-          WqYpOa+GDxojTWqOQJSESOl8AIa6e6wWfZKyubv37dCB1bp4429ziHJKxS3rndBM
-          iRqIwC9pCJsvqhTCvQRmtqYWpy5siec4LYcGMzurwKEQ5F4a4hZyViFR4YHPPHzT
-          1ItUMypjJnXlwj1RkUEYbscogCtAQaVnRY5R53u5p67w2BnYnjxWiXdF1fCoJ9Dr
-          UDF8OqlPuwyehiTicGH1wHbp9Le4PihCHrcW2vQboWZ5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAw4c3wuBHZVK4hWcPGv94
+          upcmViaikQ1wpfJJILw8IJ5lA9ATUhtoT4rJHrRcJuPZfv3WWmglYg17MGOtm7tT
+          MJok4gFxbf+Rfa9Pp2CYLSkDtto58Veft8TNhd+JiZgGaAxyPRKu9eoteHb7JIg7
+          tWrLBa5rJr+1KWivtCqs6vXwyguQoF0o9K5zvgdv+1wof3sXHv8lNkN9D9OcCi1L
+          3hoFkT7p69ghXUGtFberU/XepmmlAgX09JBhAHuku/w/io5uBbkAxKju8akDLZ2E
+          OJwxptyGu1v2wI+mu2dqUfMbCk1Pqrpk12/ZnlOHETOkkgqfqCzY5iLA3Qh79eY2
+          zzm28hqAkJ3q/pnXl92bgJq+fBobyuX+WmQadCaqyDWXsFbNoav2Ihph+dAoF2BA
+          KyOeWrhDjlOwTV5ajMsdwSjLJkEprpU18AvboexOFGJSjQ8gLHcwDuck2jkaV8HH
+          BuQfoiq/m0Rea253QNiDAUdxb5OHYCKd1hjXrG9it8hvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -138,7 +138,7 @@ jobs:
                      return d.execute('select state,receipt,checked,body=? from delivery_log_v1 left join live_card_v3 using(token) where token=?',(note,tok)).fetchone()
                    prior=checklog()
                    if prior and prior[2]:z.append([r,prior]);continue
-                   w=dict(role=r,live3=True,notice=note,relay=[cid],cards=[] if prior else [[cid,note,None,[cid]]],verify=[])
+                   w=dict(role=r,live3=True,notice=note,relay=[cid],cards=[],verify=[])
                    env['payload']=json.dumps([slot,profiles,[],aud[r],auth[:1] if r=='n' else auth,w,[]]).encode()+b'\n'
                    st,_=env['once'](r)
                    z.append([r,st[0],st[12:17],st[24],checklog()])
