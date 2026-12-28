@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyt/oY7HoD7i9W7fSesix
-          zgeZiOp+wZGfDqTFpwxmEbOjqg0yq+Xos1dovCA4a/ZJGnaMPqdZmlNGdGR7MZb4
-          o4G4Qv8XVvggGKi+QNWjasIYao4gMfwLbZo3t45phHocA9QkZkyp3kuxbplwfCNU
-          hmaz8GxIwYArZGxmK83QNQk4VDf1S1PH2119TBrcKmQ8LyJlR5stfifjj8dGTp+j
-          nrktrlkvviuj5nvtLW7D2hoHh5jnvug+w+LDjXCQ3H2w/54QjKid+wLXvyXNbga9
-          65cUBD8uFM8bEmGA2/vRJVNqwVch0dutdkmUbs0IruvTIl5vZC91Gx4+av1Axv12
-          ifgL4Gd4Nu7K72nU7l5/8eQLza0KlHhtc9FzBm65vgnVcULmJZ1wrWAYuoV+8zWh
-          PuS6J1cloEzcxkUq9NKvTse8ebvcs7nOZOr/kfclZK3AbDd/bGBOJDoomJb5ptGG
-          kai8g9mBL1+LC/Bp7eIR13HIUqA2+Gyry8e26AYDum4PAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyxDRxTdHB7uhmM2syyAD
+          ot3biKZ3B8S/4v9Mc53jO/17QhMrNu6utO59jBXijGxVtH3CSB6Xex14HEyAIjiG
+          KrdkvZrzCndiI9xDL459uEijp4JBytNQRMtG8mb2VzpIYflhGFzcEgW91nSy6Egq
+          Tul1KNFCO/IowJzhcCzlwajbeVThjEhacpj0oaSjnEdx5s6dDZKcVhtUInvI4WJv
+          kki1vEq4zTjCdNqkUdJPwETU87zt/lytnXGEgDzJI3+rqagGRyh6wwxdP53t21wR
+          /ie16gDU5uIL4rzzM0P5jM0TE/h7WMbKnmaG0/N6SFLaHOyMKoVPc8UPqYz/iW/e
+          qEdjfklGatrQV+g5x+6LZzzR0MBptXBo0AkIMMueQVqWaiLBYF72wtmPUAdAM9AZ
+          pUu9DNvtZ+RplR8067tyME8xwG6vrEAmhypAiWmo32ZiKyiLRoengU1cXjeYLKUK
+          Yrk5q7Ki93i9F4lHHRIQHS7V+ggekMRfmuWNYa/njwM5AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -126,7 +126,7 @@ jobs:
                   env.update(base=base,ts=slot,key=key.hex().encode()+b'\n',runner="exec(__import__('base64').b64decode('"+__import__('base64').b64encode(runner.encode()).decode()+"'))")
                   exec(g[g.index('def check(ok)'):g.index('if sys.argv[1:]')].replace("'/opt/bh26-collector/read3.py',slot","'-c',runner,slot").replace("stderr=subprocess.DEVNULL","stderr=subprocess.PIPE").replace('if out.returncode:return',"""if out.returncode:raise ValueError([out.returncode,re.findall(rb'[a-zA-Z]+Error|line [0-9]+|Failed to [a-z]+',out.stderr)[-5:]])\n    if out.returncode:return"""),env)
                   z=[len(auth)]
-                  for r in 'nl':
+                  for r in 'ln':
                    if time.time()-slot>=770:break
                    other='Леной' if r=='n' else 'Наташей'
                    note='Коллеги, привет! Мы с '+other+' уходим на доработку. На это время приостанавливаем рассылку заявок в обе рабочие группы. Когда вернёмся, сообщим отдельно.'
