@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'aa34616c6a872ab26002a50ef962482bf4e49bcc'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'ce2522c6a1a5ecf59d639c0b94fd9ce8f479401a'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,50 +37,47 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import sqlite3,datetime,time,collections
-          def stamp(s):return datetime.datetime.fromtimestamp(s,datetime.timezone.utc).strftime('%d %H:%M')
-          for k in ['n','l']:
-           db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True)
-           rows=db.execute('select distinct ts from progress order by ts desc limit 7').fetchall()
-           last=None
-           for (slot,) in rows:
-            r=db.execute('select ref,done,off,cnt,attempts from progress where ts=?',(slot,)).fetchall()
-            refs={a for a,b,c,d,e in r if not b}
-            print(k,stamp(slot),len(r),'open',len(refs),'common versus newer',len(refs&last) if last!=None else None,'open data',collections.Counter((bool(c),bool(d),e) for a,b,c,d,e in r if not b).most_common(5))
-            last=refs
-           db.close()
-          s=open('/opt/bh26-collector/read3.py').read().splitlines()
-          for i,l in enumerate(s,1):
-           if (330<=i<=351 and not re.search("token|secret|password|key",l)) or (i in range(47,51) and 'environ' in l) or ('progress' in l and ('attempts' in l or 'done=0' in l) and not re.search('secret|token|password|key|session',l,re.I)):
-            print(i,l.strip()[:190])
-          print('clock',run('date','-u'))
-          print('vpn',run('systemctl','show','awg-select.service','-p','ActiveState,NRestarts'))
+          import hashlib,ast,glob
+          for path in ['/opt/bh26-collector/read3.py','/opt/bh26-collector/dispatch.py','/var/www/zampolit73project/current/telegram_reader/reader.py']:
+           s=open(path).read()
+           print(path,hashlib.sha256(s.encode()).hexdigest(),oct(os.stat(path).st_mode&511),os.stat(path).st_uid,os.stat(path).st_gid)
+           if path.endswith('reader.py'):continue
+           lines=s.splitlines()
+           for i,l in enumerate(lines,1):
+            if path.endswith('read3.py'):
+             ok=(30<=i<=214 or 328<=i<=348 or 1500<=i<=1540 or 1775<=i<=1890 or 'direct_state' in l or 'use_direct' in l or 'pending_kind' in l)
+            else:ok=any(x in l for x in ['read3','sha256','timeout=','flock','lockf','verify','check_hash','fingerprint'])
+            if ok and l.strip() and not re.search('TOKEN|API_HASH|api_id=\\d|\\d{8,}:[A-Za-z]|[a-zA-Z0-9+/]{35,}',l):
+             print(i,l[:225])
+          print(run('systemctl','show','bh26-intake.service','zampolit73project-telegram-reader.service','-p','ActiveState,SubState,User,Group,WorkingDirectory,ExecMainStartTimestamp,FragmentPath,DropInPaths,ReadWritePaths,ProtectSystem,Restart,TimeoutStartUSec'))
+          print(run('id','zampolit-reader'))
+          print(run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIID/zCCAmegAwIBAgIUWIJ2vUI4XycSGI9enQgtjKVyd3gwDQYJKoZIhvcNAQEL
-          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxNDE2NDhaFw0yNjEyMjkxNDE2
-          NDhaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
-          AoIBgQC5Q/u0gdy9RXzg8s7bAhNmrARtjwOSUqsMJmQnasHAAc7i4mw5/NuGHscC
-          5GF5NEObZWTJeDrB9gCM5xT7m7e3M8Vz03ZXm9aITqO1M/9GpwRwiECEDaDCFkhG
-          zhWVZLNnX92ULtUvHgY+MvRZLkobgB9V2wCw3PjacoW6BgTwUH9qeKtYEs7aJQXT
-          ybO4+wH6TuD5NExcOzspvI0v5+0YNcWgiP05X8Q8wfyyIsZuT4crJp6pcIJdp/CZ
-          xJkgWOorE8pqqx9OOTq0mLC/7P/FDhfNdpBAR2iAYqpWlKcV7AUL0SlYzwClQU9N
-          rkeqbxQ4J9YfmaHvNDaSjwl+68AuDt0gA2/HU0tjTbhisU4iGZBN9EfRIjmFxUak
-          kSjyFx9KVGMr3CWoUpalRtXe2ACvcYG4CP50UsPU0COKSAU2h4aFXFKvUL2msWNs
-          bkioODL0/QGHV6lF+tqMiJi8fSSx/rvfewvZTkXbErTmzHF3L06MjV2aYkRLGjEK
-          wBhjSSECAwEAAaNTMFEwHQYDVR0OBBYEFEJZCKPnlBx0+zM0xBGTC9jZupgdMB8G
-          A1UdIwQYMBaAFEJZCKPnlBx0+zM0xBGTC9jZupgdMA8GA1UdEwEB/wQFMAMBAf8w
-          DQYJKoZIhvcNAQELBQADggGBABoGrDTSnAZgM4sdqigFQsTuWc1JPzF+i5IPABTL
-          HSsQAkngmvQ4jEIpBuakfvbf1QyWrqqPGjjdqJklfmJSZVDgbowTot79l9KK5n9F
-          pX3rw+mzOnn0cCQrYI7iT3apyhbWpF31ZfgTUtze8JkDc9SuEM0iIgE9AG5ESpII
-          hxm/GvfBthGVeDgHR/SadWaPPH/x2JiPjqvtDdDwDxVsQcXSAUG2Mg6yzSljl0oP
-          +f+VMfj3NEY6JjY8yE3yM6xcx5gwbY9LY3B4RdW2Kk3lY4cfD2G4gyXPu+hHaVs1
-          38YkdDlXX6UNGszYVBrzq14inyQvEPWuyFYASWmtTYVpmuzlMgtRXra0XVG0cC2W
-          GxSTMGEh4ZCSep65SpTvRs8wifLL64NYShVo6SYdOu5GOHwh7gWUZCRDi2YFGs7l
-          u5OwKGDrAHzwQspR79VXvQ+eYTmc6Nb0ENokGGTDczqZD2n5iQ1j4rSrpwRuSFl1
-          Yt43n83fW/dZafcE/8lZCERG7g==
+          MIID/zCCAmegAwIBAgIUSbrfwUGiumvYJ9G3eai6d9lIzX4wDQYJKoZIhvcNAQEL
+          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxNDMwNDZaFw0yNjEyMjkxNDMw
+          NDZaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
+          AoIBgQCciJTZuOb3zMZuirq3Xag3olJgZENVewz/iRf+NO8OBPKO7TkR6m1Nl7A5
+          eEFQc/BD0ialPdUrw5WewTf+rFAXWKwoL4yUPKUFY4F5eSRELB73fuwywSJb7qdW
+          T4Oghy3ecl/aJ3R6HxVIr/I7AHMugSBkfaAxsmsou3U9bnDNBxdz9lB75aBQrgXw
+          D5WwCo+mAsyO4GWpG/6qc37936h153JzEBWhKLbDmPk+7yYx3IeEhMuff7cWbSc2
+          oZXeGMMTYHtIT8kYSS418oKYnbZRFDJjWsPDBG/u3yUI7ECgVPUeMg2AYhciHih1
+          3uB2riANoXB9Ly8+2/EWzGVBoqtVB3/LpifoR8Jcq21yHd1xb711i24UlBPa0zNE
+          H7qTDY0cMbTo+oLk/trhIRkAgKuGfOH8ZjtVE4tvocpeChtX0NFNjPCK0BlQADTT
+          GU8mjGiQzk18s1c+aUwotrGG5zeJ+Lm3lnmWPCVdQzKI+zdoaZgGF4xkSV6AgpWG
+          m1nMc6MCAwEAAaNTMFEwHQYDVR0OBBYEFLjhDcFWz8Z/OpP1IznUiWCNqPWUMB8G
+          A1UdIwQYMBaAFLjhDcFWz8Z/OpP1IznUiWCNqPWUMA8GA1UdEwEB/wQFMAMBAf8w
+          DQYJKoZIhvcNAQELBQADggGBAFeEfLp9dQldPewTSnoUEmX9nfWr7ULCNQRYmT8i
+          5K9M+YoBZAJGD+3m0BN2O9kCQeRZtsH41LCY4ExShf+84I1QlYpX/lG3Yd3cPTjz
+          VHM5GUkBIOgvbc+KEyZ0svcAWV7duyJ4nVCR5qI/0DNz5GEZsTKsEZg5HnU++com
+          u/w6KfG6jLuPTLc306k3PBKKVmBV5V1VPOnGHFTbzC4k8P5wUY08/solzEZlOd61
+          S+88GHaAEpLb+jzpuvrBFi4Y5SH7Q7GA4yPMexSZn+1gcY4PZb0LssDjfEBUsKDq
+          lqGyqqcHUY+0qhh2KwaItcffj8R9cNHQgIWoeLyrpb24bU5kEoJg98KKskGOLfst
+          T5AJoX+03FvcFS3G6q9X7JRFaI0lP3kE3AjUHEA8kPHcY49Lzsr8vVbs2z59TuZ4
+          bk+Hxmc9De2QZbCY/VsyEpWTGRxfefCNAJ3vReYXU/jyw+vYTtvd/k3qXqa3NEJ0
+          JtvdYbldTiYcxMI/aWPTIvoBOw==
           -----END CERTIFICATE-----
           CERT
           openssl cms -encrypt -binary -aes256 -outform DER -in "$work/result" -out "$work/sealed" "$work/cert"
