@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '0bd7aa0ed0ac97d8b6caf524cbae4cafc9245d02'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '266504fcfd74590a5edcab78f8c09a983734330d'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Validate studio project revision and classify connection errors
+      - name: Refresh isolated read only project data when runtime matches and verify local MCP
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -39,19 +39,39 @@ jobs:
            return subprocess.run(a,text=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=20).stdout.strip()
           def safe(t):
            return re.sub(r'(?:[A-Za-z0-9_=-]{23,}|[a-zA-Z0-9_-]*sk-[^ ]+|tunnel_\S+)','[id]',t)
-          u='darkforge-studio.service'
-          log=run('journalctl','-u',u,'-n','2','-o','cat','--no-pager')
-          print(safe(log.splitlines()[-1])[:380])
-          for x in [u,'darkforge-local@.service']:
-           print([safe(l) for l in run('systemctl','cat',x).splitlines() if l.startswith('ExecStart=') and 'key=' not in l])
-          print([k.partition('=')[0] for k in Path('/etc/darkforge/tunnel.env').read_text().splitlines() if '=' in k])
           repo='/srv/darkforge/Misdeal'
           def git(*a):return run('runuser','-u','darkforge','--','git','-C',repo,*a)
-          print(git('status','--porcelain','-b')[:125],git('remote','get-url','origin').endswith('zampolit73/Misdeal.git'),git('config','--get','core.sparseCheckout'),git('config','--get','remote.origin.partialclonefilter'))
-          print('sparse',git('sparse-checkout','list')[:300])
-          print('head',git('ls-remote','origin','refs/heads/main')[:42])
-          print('runtime',run('runuser','-u','darkforge','--','/srv/darkforge/.dark-forge/studio8-runtime/env/bin/python',repo+'/tools/dark_forge/unified/run.py','dashboard')[:155])
-          
+          import socket
+          old=git('rev-parse','HEAD')
+          head=git('ls-remote','origin','refs/heads/main').split()[0]
+          print('before',old,head)
+          if old=='569f3bcbeabc640c0a83541d7e67df0e13c2fec8' and re.fullmatch('[0-9a-f]{40}',head) and git('remote','get-url','origin')=='https://github.com/zampolit73/Misdeal.git':
+           def act(*a):
+            return subprocess.run(['runuser','-u','darkforge','--','git','-C',repo,*a],capture_output=True,timeout=95,text=True)
+           if act('fetch','--filter=blob:none','--depth=1','--no-tags','origin',head).returncode==0:
+            diff=act('diff','--name-only',old,head,'--','tools/dark_forge')
+            print('code',diff.returncode,diff.stdout[:190])
+            if not diff.stdout and not diff.returncode and not act('status','--porcelain','-uno').stdout and not act('diff','--quiet','HEAD').returncode:
+             print('update',act('switch','--detach',head).returncode)
+          print('after',git('rev-parse','HEAD'))
+          s=socket.socket(socket.AF_UNIX);s.settimeout(25);s.connect('/run/darkforge-local/mcp.sock')
+          f=s.makefile('rb')
+          def rpc(method,params,i=None):
+           a={'jsonrpc':'2.0','method':method,'params':params}
+           if i:a['id']=i
+           s.sendall((json.dumps(a)+'\n').encode())
+           if i:
+            while True:
+             msg=json.loads(f.readline(2000000))
+             if msg.get('id')==i:return msg['result']
+          try:
+           print(rpc('initialize',{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'check','version':'1'}},1)['serverInfo'])
+           rpc('notifications/initialized',{})
+           print([x['name'] for x in rpc('tools/list',{},2)['tools']])
+           r=rpc('tools/call',{'name':'forge_read','arguments':{'action':'dashboard'}},3)
+           print('error',r.get('isError'),r['content'][0]['text'][:135])
+          except Exception as e:print(type(e).__name__)
+          s.close()
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
