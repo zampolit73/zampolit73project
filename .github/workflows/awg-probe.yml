@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '182b9c2575cb155da5a02b0ca417eaebf32369db'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'ad07ed703daf18a6de34b16aa12f6dfbdc539912'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Audit isolated Studio units dependencies and ownership before removal
+      - name: Remove dedicated Studio runtime and verify unrelated services remain intact
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -55,19 +55,73 @@ jobs:
           def files():
            return run('find','/etc','/opt','/var','/srv','/run','/home','/root','/usr/local','/tmp','-xdev','(','-iname','*darkforge*','-o','-iname','*dark-forge*','-o','-iname','*misdeal*','-o','-iname','*tunnel-client*','-o','-user',u,'-o','-group',u,')','-print','-prune').splitlines()
           
-          print(pwd.getpwnam(u)[2:],grp.getgrnam(u).gr_mem)
-          print('found',files()[:45],refs()[:24])
-          for x in units:
-           f=etc/x
-           print(x,sha(f),ctl('show',x,'-p','RequiredBy,BoundBy,PartOf,ConsistsOf,TriggeredBy,Triggers,DropInPaths,PropagatesStopTo,ActiveState,User'))
-           print([s for s in f.read_text().splitlines() if re.match('^(RuntimeDirectory|StateDirectory|CacheDirectory|LogsDirectory|ListenStream|WantedBy|Also|Alias|Requires|BindsTo|EnvironmentFile|LoadCredential)=',s)])
-          print('procs',run('ps','-u',u,'-o','comm='))
-          print('others',sorted(x for x in live() if re.search('ssh|nginx|route|awg|bh26|docker|postgres|redis|mysql|forge|zampolit',x)))
-          print('mounts',[l for l in run('findmnt','-rn','-o','TARGET').splitlines() if 'darkforge' in l])
-          print('local',run('runuser','-u',u,'--','git','-C',str(home/'Misdeal'),'status','--porcelain')[:350])
-          print('sizes',run('du','-sk',str(home),'/etc/darkforge'))
-          print('extra',[(str(p),[f.name for f in p.iterdir()][:12]) for p in (home,home/'.dark-forge',P('/etc/darkforge'),P('/run/darkforge-local')) if p.is_dir()])
-          print('network refs',[(c,sum(bool(re.search('darkforge|'+str(pwd.getpwnam(u).pw_uid),l)) for l in run(*c.split()).splitlines())) for c in ['ip rule','nft list ruleset','iptables-save'] if shutil.which(c.split()[0])])
+          def proc():
+           return [p for p in P('/proc').iterdir() if p.name.isdecimal() and p.exists() and p.stat().st_uid==996]
+          def foreign(x):return not x.startswith('darkforge-')
+          def snap():
+           a=sorted(x for x in live() if foreign(x) and x.endswith('.service'))
+           return {x:ctl('show',x,'--value','-p','MainPID,InvocationID') for x in a}
+          def net():return [run('ip',k,'route','show','default') for k in ('-4','-6')]
+          def act(*a):
+           r=call(*a)
+           print(a[0],a[1],r.returncode,flush=True)
+           check(r.returncode==0)
+          def remove():
+           check(os.geteuid()==0)
+           check(pwd.getpwnam(u)[2:]==(996,986,'','/srv/darkforge','/usr/sbin/nologin') and grp.getgrnam(u).gr_gid==986 and not grp.getgrnam(u).gr_mem)
+           check([p.pw_name for p in pwd.getpwall() if p.pw_gid==986]==[u])
+           check(set(refs())==set(str(etc/x) for x in units))
+           for x,h in zip(units,['0cd257e81d33b1380227ac53cfd641f9c8f6fdb424a4693fbb05b7891d23ca3b','3484c1824fe0c055de45f0bc4f519638a77e9c7861c8c731670db70cb94e7ba4','e7e421c9e8299dfd09c6b8946b11d949b8cf2ef23263ff505103f2d77a087b3b']):
+            f=etc/x
+            check(f.resolve()==f and sha(f)==h and f.stat().st_uid==0)
+            check(not ctl('show',x,'-p','RequiredBy,BoundBy,ConsistsOf,PropagatesStopTo,DropInPaths','--value'))
+           for f,names in [(home,{'Misdeal','.dark-forge'}),(home/'.dark-forge',{'studio8-runtime'}),(P('/etc/darkforge'),{'tunnel.key','tunnel.env'})]:
+            check(f.resolve()==f and set(x.name for x in f.iterdir())==names)
+           check(not any(re.match(r'^(/srv/darkforge|/etc/darkforge)(/|$)',l) for l in run('findmnt','-rn','-o','TARGET').splitlines()))
+           for dest,unit in zip(['multi-user.target.wants','sockets.target.wants'],units):
+            link=etc/dest/unit
+            check(link.is_symlink() and link.resolve()==etc/unit)
+           git=['runuser','-u',u,'--','git','-C',str(home/'Misdeal')]
+           check(run(*git,'rev-parse','HEAD')=='569f3bcbeabc640c0a83541d7e67df0e13c2fec8')
+           z=call(*git,'status','--porcelain','-uall')
+           extra=[l for l in z.stdout.splitlines() if not (l.startswith('?? tools/dark_forge/') and '/__pycache__/' in l and l.endswith('.pyc'))]
+           print('additional changes',len(extra))
+           check(z.returncode==0 and not extra)
+           for p in proc():
+            cg=(p/'cgroup').read_text()
+            print('owned',p.name,(p/'comm').read_text().strip(),bool(re.search(r'/darkforge-(studio\.service|local@)',cg)))
+            check(re.search(r'/darkforge-(studio\.service|local@)',cg))
+           check(shutil.rmtree.avoids_symlink_attacks)
+           before=snap()
+           routes=net()
+           failed=ctl('list-units','--state=failed','--no-legend','--plain')
+           print('baseline',len(before),flush=True)
+           act('systemctl','stop',units[0],units[1])
+           inst=[x for x in live() if re.fullmatch(r'darkforge-local@[^/]+\.service',x)]
+           if inst:act('systemctl','stop',*inst)
+           check(not proc() and all(foreign(x) for x in live()))
+           act('systemctl','disable','--no-reload',*units[:2])
+           for x in units:(etc/x).unlink()
+           act('systemctl','daemon-reload')
+           for f in [P('/etc/darkforge'),home]:
+            check(f.resolve()==f)
+            shutil.rmtree(f)
+           sock=P('/run/darkforge-local/mcp.sock')
+           if sock.is_socket() and not sock.is_symlink():sock.unlink()
+           for x in ('darkforge-local','darkforge-studio'):
+            f=P('/run')/x
+            if f.is_dir() and not f.is_symlink() and not list(f.iterdir()):f.rmdir()
+           act('userdel',u)
+           if any(g.gr_name==u for g in grp.getgrall()):act('groupdel',u)
+           after=snap()
+           print('other services',len(after),'changed',sorted(x for x in before if before[x]!=after.get(x)))
+           print('routes unchanged',routes==net(),'failed unchanged',failed==ctl('list-units','--state=failed','--no-legend','--plain'))
+           print('active',sorted(x for x in live() if re.search('ssh|nginx|route|awg|bh26|zampolit',x)))
+           print('unit files',ctl('list-unit-files','darkforge*','--no-legend'),'loaded',ctl('list-units','darkforge*','--all','--no-legend'))
+           print('remaining',run('find','/etc','/opt','/var','/srv','/run','/home','/root','/usr/local','/tmp','-xdev','(','-iname','*darkforge*','-o','-iname','*dark-forge*','-o','-iname','*misdeal*','-o','-iname','*tunnel-client*','-o','-uid','996','-o','-gid','986',')','-print','-prune')[:550])
+           print('identity',bool(run('getent','passwd',u)),bool(run('getent','group',u)),'proc',len(proc()),'refs',refs())
+          try:remove()
+          except Exception as e:print('stopped',type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__) if x.filename=='<stdin>'])
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
