@@ -1,0 +1,305 @@
+name: Isolated Studio installation
+on:
+  push:
+    branches: ['ops/df8-once-569f3bc-42f7']
+permissions: {}
+jobs:
+  provision:
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    env:
+      REV: 569f3bcbeabc640c0a83541d7e67df0e13c2fec8
+    steps:
+      - name: Build isolated public Studio package without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/Misdeal dist/.dark-forge/studio8-runtime
+          git -C dist/Misdeal init -q
+          git -C dist/Misdeal remote add origin https://github.com/zampolit73/Misdeal.git
+          git -C dist/Misdeal config remote.origin.promisor true
+          git -C dist/Misdeal config remote.origin.partialclonefilter blob:none
+          git -C dist/Misdeal fetch -q --no-tags --depth=1 --filter=blob:none origin "$REV"
+          git -C dist/Misdeal sparse-checkout set --no-cone --stdin <<'PATHS'
+          /AGENTS.md
+          /CLAUDE.md
+          /.agents/skills/
+          /.claude/skills/
+          /docs/forge/
+          /docs/CONCEPT.md
+          /docs/DECISIONS.md
+          /docs/PROJECT_STATE.md
+          /docs/ROADMAP.md
+          /docs/HANDOFF.md
+          /docs/LICENSE_POLICY.md
+          /docs/qa/REFERENCE_GAP_CLOSURE_HANDOFF.md
+          /docs/qa/TABLE_3D_PROTOTYPE.md
+          /docs/qa/TRAVEL_I_II_NATIVE_REVIEW.md
+          /docs/qa/arena_scale_pass/README.md
+          /docs/qa/travel_road_v5/gart_opening.md
+          /docs/qa/travel_road_v5/normal.md
+          /tools/dark_forge/
+          PATHS
+          git -C dist/Misdeal checkout -q --detach "$REV"
+          test "$(git -C dist/Misdeal rev-parse HEAD)" = "$REV"
+          test "$(uname -m)" = x86_64
+          /usr/bin/python3 -c 'import sys;assert sys.version_info[:2]==(3,12)'
+          /usr/bin/python3 -m pip install -q --target dist/packages --ignore-installed --no-compile --only-binary=:all: mcp==1.29.0 'Pillow>=10,<13'
+          curl --retry 2 --max-time 90 -fsSL https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-linux-amd64.zip -o tc.zip
+          echo 'efec9415c4a565f569d93cb535782428bf53d0ec9566afbb80a352e8525c192f  tc.zip' | sha256sum -c -
+          unzip -q tc.zip tunnel-client -d dist/.dark-forge/studio8-runtime/
+          chmod 700 dist/.dark-forge/studio8-runtime/tunnel-client
+          test "$(du -sm dist | cut -f1)" -lt 420
+          tar -czf release.tgz -C dist .
+          test "$(stat -c%s release.tgz)" -lt 125829120
+          /usr/bin/python3 dist/Misdeal/tools/dark_forge/forge.py validate
+      - name: Authenticate once and install only the isolated service
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PWD: ${{ secrets.VPS_PWD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${VPS_HOST:?}" "${VPS_USER:?}" "${VPS_PWD:?}"
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ && "$VPS_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_-]*$ ]]
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          export SSH_ASKPASS="$work/ask" SSH_ASKPASS_REQUIRE=force DISPLAY=:0
+          cat >"$SSH_ASKPASS" <<'PROMPT'
+          #!/bin/sh
+          printf '%s\n' "$VPS_PWD"
+          PROMPT
+          chmod 700 "$SSH_ASKPASS"
+          ssh-keyscan -T 8 -t ed25519 -H "$VPS_HOST" >"$work/host" 2>/dev/null
+          key=$(ssh-keygen -E sha256 -lf "$work/host" | awk 'NR==1 {print $2}')
+          [[ $(wc -l < "$work/host") == 1 && $(printf %s "$key" | sha256sum | cut -d' ' -f1) == 22ad0e11147eb3bc09e67a5bf740c86b529e54e65a5e35c49f5b8b5d3085d9d1 ]]
+          echo 'PASS known host identity'
+          cat >"$work/setup" <<'REMOTE_SETUP'
+          set -Eeuo pipefail
+          umask 077
+          export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+          export LC_ALL=C
+          export SYSTEMD_PAGER=cat
+          unset CDPATH
+          root=/srv/darkforge
+          unitdir=/etc/systemd/system
+          service=darkforge-local.socket
+          units=(darkforge-local.socket darkforge-local@.service darkforge-studio.service)
+          phase=preflight
+          ok=no
+          created=no
+          account=no
+          installed=no
+          tmp=$(mktemp -d /var/tmp/df8.XXXXXXXX)
+          cleanup() {
+              code=$?
+              trap - EXIT
+              set +e
+              if [[ $ok != yes ]]; then
+                  echo "STOP phase=$phase code=$code"
+                  if [[ $installed == yes ]]; then
+                      systemctl disable --now "$service" >/dev/null 2>&1
+                      for u in "${units[@]}"; do rm -f -- "$unitdir/$u"; done
+                      systemctl daemon-reload
+                  fi
+                  if [[ $account == yes ]]; then userdel darkforge; fi
+                  if [[ $created == yes ]]; then rm -rf --one-file-system -- "$root"; fi
+              fi
+              rm -rf -- "$tmp"
+              exit "$code"
+          }
+          trap cleanup EXIT
+          [[ $EUID == 0 && -d /srv && $(uname -m) == x86_64 && -d /run/systemd/system ]]
+          for cmd in python3 git systemctl systemd-analyze runuser useradd tar sha256sum; do command -v "$cmd" >/dev/null; done
+          python3 -c 'import sys,venv;assert sys.version_info[:2]==(3,12)'
+          if getent passwd darkforge >/dev/null || getent group darkforge >/dev/null; then exit 10; fi
+          for p in "$root" /etc/darkforge /run/darkforge-local /run/darkforge-studio; do [[ ! -e "$p" && ! -L "$p" ]]; done
+          for u in "${units[@]}"; do
+              [[ ! -e "$unitdir/$u" && ! -L "$unitdir/$u" ]]
+              if systemctl cat "$u" >/dev/null 2>&1; then exit 11; fi
+          done
+          free_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+          ((free_kb>=491520)) || { echo 'Insufficient memory headroom'; exit 12; }
+          for d in /srv /var/tmp; do
+              (( $(df -Pk "$d" | awk 'END{print $4}') >= 1572864 )) || { echo 'Insufficient storage'; exit 13; }
+          done
+          running() { systemctl list-units --type=service --state=running --no-legend --no-pager --plain | awk '{print $1}' | sort; }
+          running > "$tmp/before"
+          echo 'PASS capacity and namespace checks'
+          phase=transfer
+          cat >"$tmp/release.tar.gz"
+          printf '%s  %s\n' "$digest" "$tmp/release.tar.gz" | sha256sum -c - >/dev/null
+          phase=provision
+          mkdir -m 0750 "$root"
+          created=yes
+          useradd --system --user-group --home-dir "$root" --no-create-home --shell /usr/sbin/nologin darkforge
+          account=yes
+          chown darkforge:darkforge "$root"
+          cd "$root"
+          df_run() { runuser -u darkforge -- env -i HOME="$root" PATH=/usr/bin:/bin LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 GIT_TERMINAL_PROMPT=0 nice -n 15 "$@"; }
+          df_run tar --no-same-owner --no-same-permissions -xzf - <"$tmp/release.tar.gz"
+          runtime=$root/.dark-forge/studio8-runtime
+          py=$runtime/env/bin/python
+          df_run python3 -m venv --without-pip "$runtime/env"
+          df_run mv "$root/packages" "$runtime/env/lib/python3.12/site-packages/df8-packages"
+          df_run sh -c 'echo df8-packages > .dark-forge/studio8-runtime/env/lib/python3.12/site-packages/darkforge.pth'
+          df_run chmod 700 "$runtime/tunnel-client"
+          df_run "$runtime/tunnel-client" --version >/dev/null
+          cd "$root/Misdeal"
+          [[ $(df_run git rev-parse HEAD) == "$revision" ]]
+          phase=validation
+          df_run "$py" tools/dark_forge/forge.py validate
+          df_run "$py" tools/dark_forge/unified/check_mcp.py 2>"$tmp/stderr" || { grep -E '^[A-Za-z]+(Error|Exception):' "$tmp/stderr" |cut -c1-130 || true; exit 20; }
+          df_run "$py" tools/dark_forge/unified/connect.py test --client "$runtime/tunnel-client" 2>"$tmp/testlog" || { echo 'Tunnel simulation failed'; exit 21; }
+          phase=units
+          cat >"$tmp/darkforge-studio.service" <<'UNIT'
+          [Unit]
+          Description=DARK FORGE Studio private MCP tunnel (Misdeal)
+          Wants=network-online.target
+          After=network-online.target
+          StartLimitIntervalSec=300
+          StartLimitBurst=4
+
+          [Service]
+          Type=simple
+          User=darkforge
+          Group=darkforge
+          WorkingDirectory=/srv/darkforge/Misdeal
+          Environment=HOME=/srv/darkforge PYTHONDONTWRITEBYTECODE=1 GIT_TERMINAL_PROMPT=0
+          EnvironmentFile=/etc/darkforge/tunnel.env
+          LoadCredential=tunnel.key:/etc/darkforge/tunnel.key
+          RuntimeDirectory=darkforge-studio
+          RuntimeDirectoryMode=0700
+          UMask=0077
+          ExecStart=/srv/darkforge/.dark-forge/studio8-runtime/tunnel-client run \
+           --control-plane.api-key=file:%d/tunnel.key \
+           --health.unix-socket=/run/darkforge-studio/health.sock \
+           --mcp.stdio-failure-policy=exit \
+           "--mcp.command=command=/srv/darkforge/.dark-forge/studio8-runtime/env/bin/python /srv/darkforge/Misdeal/tools/dark_forge/unified/run.py mcp,channel=main"
+          Restart=on-failure
+          RestartSec=30s
+          TimeoutStopSec=20s
+          NoNewPrivileges=true
+          PrivateTmp=true
+          PrivateDevices=true
+          ProtectHome=true
+          ProtectSystem=strict
+          ProtectKernelTunables=true
+          ProtectKernelModules=true
+          ProtectKernelLogs=true
+          ProtectControlGroups=true
+          RestrictSUIDSGID=true
+          RestrictNamespaces=true
+          RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+          LockPersonality=true
+          CapabilityBoundingSet=
+          TasksMax=64
+          CPUQuota=50%
+          MemoryMax=512M
+
+          [Install]
+          WantedBy=multi-user.target
+          UNIT
+          cat >"$tmp/darkforge-local.socket" <<'UNIT'
+          [Unit]
+          Description=DARK FORGE Studio local access
+
+          [Socket]
+          ListenStream=/run/darkforge-local/mcp.sock
+          DirectoryMode=0700
+          SocketMode=0600
+          Accept=yes
+          MaxConnections=1
+          RemoveOnStop=yes
+
+          [Install]
+          WantedBy=sockets.target
+          UNIT
+          cat >"$tmp/darkforge-local@.service" <<'UNIT'
+          [Unit]
+          Description=DARK FORGE Studio local session
+          [Service]
+          User=darkforge
+          Group=darkforge
+          WorkingDirectory=/srv/darkforge/Misdeal
+          ExecStart=/srv/darkforge/.dark-forge/studio8-runtime/env/bin/python /srv/darkforge/Misdeal/tools/dark_forge/unified/run.py mcp
+          Environment=HOME=/srv/darkforge PYTHONDONTWRITEBYTECODE=1 GIT_TERMINAL_PROMPT=0
+          StandardInput=socket
+          StandardOutput=socket
+          StandardError=journal
+          RuntimeMaxSec=900
+          UMask=0077
+          NoNewPrivileges=true
+          PrivateTmp=true
+          PrivateDevices=true
+          ProtectHome=true
+          ProtectSystem=strict
+          ProtectKernelTunables=true
+          ProtectKernelModules=true
+          ProtectKernelLogs=true
+          ProtectControlGroups=true
+          RestrictSUIDSGID=true
+          RestrictNamespaces=true
+          RestrictAddressFamilies=AF_UNIX
+          LockPersonality=true
+          CapabilityBoundingSet=
+          TasksMax=32
+          CPUQuota=40%
+          MemoryMax=256M
+          UNIT
+          systemd-analyze verify "$tmp"/darkforge*service "$tmp"/darkforge*socket 2>"$tmp/verify" || { grep 'darkforge' "$tmp/verify"|head -4 || true; exit 22; }
+          installed=yes
+          for u in "${units[@]}"; do install -m 0644 "$tmp/$u" "$unitdir/$u"; done
+          systemctl daemon-reload
+          systemctl enable --now "$service" >/dev/null 2>&1
+          systemctl is-enabled --quiet "$service"
+          systemctl is-active --quiet "$service"
+          phase=socket
+          python3 - /run/darkforge-local/mcp.sock "$revision" <<'DFPROBE'
+          """Read a dashboard over the local Unix socket. Never print project contents."""
+          import json, socket, sys
+
+          def rpc(stream, number, method, params):
+              request = {'jsonrpc':'2.0','method':method,'params':params}
+              if number is not None:
+                  request['id']=number
+              stream.write(json.dumps(request).encode()+b'\n')
+              stream.flush()
+              if number is not None:
+                  response=json.loads(stream.readline(262144))
+                  if response.get('id')!=number or 'result' not in response:
+                      raise RuntimeError('Bad MCP response')
+                  return response['result']
+
+          def check(path,expected):
+              with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+                  s.settimeout(40)
+                  s.connect(path)
+                  with s.makefile('rwb') as f:
+                      rpc(f,1,'initialize',dict(protocolVersion='2025-06-18',capabilities={},
+                          clientInfo=dict(name='studio-local',version='1')))
+                      rpc(f,None,'notifications/initialized',{})
+                      names={t['name'] for t in rpc(f,2,'tools/list',{})['tools']}
+                      if names!={'forge_open','forge_read','forge_ci','forge_references'}:
+                          raise RuntimeError('Unexpected tools')
+                      result=rpc(f,3,'tools/call',dict(name='forge_read',arguments={'action':'dashboard'}))
+                      dashboard=result['structuredContent']['data']
+                      if dashboard['project']!='misdeal' or dashboard['revision']!=expected:
+                          raise RuntimeError('Wrong checkout')
+                      print('PASS local socket, 4 tools, dashboard at',expected)
+
+          if __name__=='__main__':
+              check(*sys.argv[1:])
+          DFPROBE
+          running >"$tmp/after"
+          lost=$(comm -23 "$tmp/before" "$tmp/after"|wc -l)
+          echo "Previously running units absent at final check: $lost"
+          ok=yes
+          echo 'PASS installed on-demand Studio. External tunnel disabled. No TCP listener.'
+          REMOTE_SETUP
+          digest=$(sha256sum release.tgz|cut -d' ' -f1)
+          remote=$(base64 -w0 "$work/setup")
+          timeout 390 ssh -T -o ConnectTimeout=15 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile="$work/host" -o StrictHostKeyChecking=yes -o NumberOfPasswordPrompts=1 -o ForwardAgent=no "$VPS_USER@$VPS_HOST" "export digest=$digest revision=$REV; exec bash -c \"\$(printf %s '$remote' | base64 -d)\"" <release.tgz
