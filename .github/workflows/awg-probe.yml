@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '54a923b5283e4cc94223fde3ef9c739bbe580fb5'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '2014cd9fe77baae3f9753e19feebf5b2b124019d'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check scheduled intake counts and delivery safeguards read only
+      - name: Check owner route and analysis fields for private digest without sending
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -63,50 +63,72 @@ jobs:
             print(n,digest(p.read_bytes()))
            d.close()
           
-          state()
-          for name in []:
-           for i,l in enumerate((base/name).read_text().splitlines(),1):
-            if ('save_shadow(' in l or 'queue_technical' in l or 'def shared_jobs' in l or 'shared_jobs(' in l or (name=='gate.py' and 770<=i<=782) or 'bh3_ai' in l and name=='dispatch.py') and not re.search('(?i)secret|password|api_key|[a-z0-9]{35}',l):print(i,l[:170])
-          d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-          for t,r in d.execute('select slot,counts from union_stats order by slot desc limit 4'):
-           a=json.loads(r)
-           if type(a)==dict:print(t,{k:v for k,v in a.items() if 'technical' in k and type(v)==int})
-          print('age',d.execute("select count(*),sum(stamp>unixepoch()-86400),sum(stamp>unixepoch()-86400+6*3600),sum(stamp>unixepoch()-86400+3*3600) from bh3_ai where status='new'").fetchone())
-          print('bot receipt', (root/'owner-api-activation-20261229.receipt').is_file())
-          print('system',run('systemctl','is-active','bh26-intake.timer','bh26-collector','awg-select','bh-route-telegram','ssh','nginx').split())
+          def report():
+           d=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=3)
+           d.execute('pragma trusted_schema=off')
+           summary=d.execute("select role,count(distinct id) from bh3_ai_refs join bh3_ai using(id) where status='ok' and result is not null group by role").fetchall()
+           print('checks',summary)
+           ck(set(dict(summary))=={'l','n'})
+           ck(d.execute("select count(*) from bh3_api_gate").fetchone()==(0,))
+           ck(d.execute("select count(*) from bh3_ai where status='ok' and result is not null and updated>1798490990").fetchone()[0]>=1)
+           ck(d.execute("select count(*) from bh3_ai where status like 'http%' or status in ('transient','working')").fetchone()==(0,))
+           ck(d.execute("select complete,n,l from delivery_gate order by slot desc limit 1").fetchone()==(0,0,0))
+           ck("work['cards']=[]  # No queued or live publications" in (base/'gate.py').read_text())
+           pins=root/'verified-sources-v1'
+           ck(pins.is_file() and not pins.is_symlink() and pins.stat().st_uid==0 and not pins.stat().st_mode&0o077)
+           approved=json.loads(pins.read_bytes())[2]
+           owner=approved['l'][1]
+           ck(type(owner)==int and owner>0 and all(approved[k][0]<0 and approved[k][1]==owner and owner in approved[k][2] for k in 'nl'))
           
-          print('by role',d.execute("select role,status,count(distinct id) from bh3_ai_refs r join bh3_ai a using(id) where r.stamp>unixepoch()-86400 and a.stamp>unixepoch()-86400 group by role,status").fetchall())
-          for k in 'nl':
-           try:
-            db=sqlite3.connect('file:/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite?mode=ro',uri=True,timeout=1)
-            print(k,db.execute("select count(*),min(floor),max(floor),sum(off>0),sum(floor>=(select max(slot) from cycle_v2)) from work_peer").fetchone(),db.execute('select slot,attempts,code from cycle_v2 order by slot desc limit 2').fetchall());db.close()
-           except Exception as e:print(type(e).__name__)
+           print([x[0] for x in d.execute("select name from sqlite_master where type='table'")])
+           for t in ['bh3_ai_refs','bh3_ai']:
+            print(t,[x[1] for x in d.execute('pragma table_info('+t+')')])
+           for role,body,res in d.execute("select distinct role,body,result from bh3_ai join bh3_ai_refs using(id) where status in ('ok','local_verified') and updated<=1798494869"):
+            o=json.loads(body)
+            print(role,o['role'],o['grade'],o['format'],o['rate'],len(o['required']),json.loads(res)['missing'])
+          
+           f=Path('/var/www/zampolit73project/current/.env')
+           token=next(l.partition('=')[2].strip().strip("'\"") for l in f.read_text().splitlines() if l.startswith('TELEGRAM_BOT_TOKEN='))
+           ck(re.fullmatch(r'[0-9]+:[a-zA-Z0-9_-]+',token))
+           class Direct(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self,*a,**kw):return None
+           def bot(method,**params):
+            req=urllib.request.Request("https://api.telegram.org/bot"+token+"/"+method,data=urllib.parse.urlencode(dict(chat_id=owner,**params)).encode())
+            with urllib.request.build_opener(Direct).open(req,timeout=12) as resp:
+             out=json.loads(resp.read(48000))
+             ck(out.get('ok') is True)
+             return out['result']
+           def checked(chat):return chat.get('type')=='private' and chat.get('id')==owner
+           ck(checked(bot('getChat')))
+           print('private verified')
+          try:report()
+          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename=='<stdin>'],getattr(e,'code',0))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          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
+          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
+          vYATcBiSS6uFAkqHIeAq5q72wsoI
           -----END CERTIFICATE-----
           CERT
           gzip -c "$work/result" >"$work/packed"
