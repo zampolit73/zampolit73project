@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '321d19cdb1ae4662db39e2d9291f25043e43219e'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '2c398d7d43b4d6e363444eb038d11b64f3e0ddd3'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,39 +37,64 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          for n in ['dispatch','read3','selection3']:
-           src=open('/opt/bh26-collector/'+n+'.py').read()
-           print(n)
-           for l in src.splitlines():
-            if re.search(r'\b7000|\b7_000|7001|\.extend\(|\b28\b|\[11\]|1000\s*\*|\*\s*1000|\.append\(int\(|\bdiagnostic\b|code\s*=\s*\d{3}',l,re.I) and not re.search(r'https|token|secret|key|password|[0-9]{7}|@|chat_id',l,re.I):print(l.strip()[:155])
-          print('stats',open('/run/awg-select/status').read().strip())
-          print(run('systemctl','show','awg-select','-p','NRestarts,ActiveState,MemoryCurrent'))
-          print(run('date','-u'))
+          import datetime,collections,time,sqlite3,json
+          now=int(time.time())
+          cut=1798466072
+          cut=int(datetime.datetime.fromisoformat('2026-12-28T13:54:32+00:00').timestamp())
+          print('UTC',run('date','-u'))
+          for u in ['zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge','zampolit73project-telegram-bot']:
+           print(u)
+           for start,end in [(cut-1200,cut),(cut,cut+1200),(cut+1200,now)]:
+            if end<=start:continue
+            lines=run('journalctl','-q','-u',u,'--no-pager','--since','@'+str(start),'--until','@'+str(end-1),'-o','cat').lower().splitlines()
+            print(end-start,len(lines),{k:sum(k in x for x in lines) for k in ['tcp_reset','server closed','closed the connection','wrong session','error','timeout','flood','exception','failed','refused','traceback','pool','connection closed','network unreachable','warn','disconnected','success','timed out','retry','connected to','auth_key','duplica'] if any(k in x for x in lines)})
+            if 'bridge' in u:print('DC',collections.Counter(re.findall(r'\bdc[\s=#:_-]?([1-5])\b',' '.join(lines))))
+          print('rules',run('nft','list','table','ip','awg_select').split('counter packets')[-1][:65])
+          print('awg',open('/run/awg-select/status').read().strip())
+          print(run('systemctl','show','awg-select.service','-p','ActiveState,NRestarts,MemoryCurrent'))
+          print('tasks',run('systemctl','is-active','bh26-intake.timer','ssh','nginx'))
+          
+          import glob
+          for f in ('/opt/bh26-collector/read3.py','/var/www/zampolit73project/current/telegram_reader/reader.py'):
+           src=open(f).read()
+           print(f, sorted(set(re.findall('Connection[A-Za-z0-9]+|MTProxy[A-Za-z0-9]*|StringSession|SQLiteSession|MemorySession|[A-Z_]{3,}PROXY[A-Z_]*',src))))
+           print([l.strip()[:120] for l in src.splitlines() if ('status[1]' in l or 'status[5]' in l or 'status[6]' in l or 'snapshot_issue[0]=' in l or 'status[13]' in l or 'cycle_v2(' in l) and not re.search('secret|token|password|phone|https',l,re.I)][:21])
+          print('env names',[l.split('=')[0] for l in open('/etc/zampolit73-telegram-reader.env') if re.match('^[A-Z0-9_]*PROXY[A-Z0-9_]*=',l)])
+          for f in glob.glob('/opt/*venv/lib/python*/site-packages/telethon/network/mtprotoplainsender.py'):
+           print(f)
+          print(run('/opt/zampolit73-telegram-reader-venv/bin/python','-IB','-c','import telethon,inspect; from telethon.network import connection as c; from telethon.network.mtprotoplainsender import MTProtoPlainSender as p;from telethon.tl.functions import ReqPqMultiRequest as r;print(telethon.__version__,inspect.signature(c.ConnectionTcpMTProxyRandomizedIntermediate),inspect.signature(r),inspect.signature(p))'))
+          for k in ['n','l']:
+           p='/var/lib/bh26-reader-'+k+'/bh26-window-v1.sqlite'
+           db=sqlite3.connect('file:'+p+'?mode=ro',uri=True)
+           print(k,[x[1] for x in db.execute('pragma table_info(cycle_v2)')])
+           db.close()
+          print('bridge active peers',collections.Counter(x.split()[3] for x in run('ss','-Hntp','state','established').splitlines() if 'tg-ws-proxy' in x and x.split()[3].startswith(('149.154.','91.108.'))))
+          
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
-          MIID/zCCAmegAwIBAgIUQh5/Xs/dUWmw2ZcJgIUxxP60msUwDQYJKoZIhvcNAQEL
-          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxMzQ5MzZaFw0yNjEyMzAxMzQ5
-          MzZaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
-          AoIBgQDgDgq4qOPQT3ORReJGLLFueznemko54esWJN4UyKA8L3z2iD4Gi30WvEX1
-          bd26ofEN9BxLpz2IselTKYVu2dbOMNpEkUtKIJNoGljBgab1rMMbY0OYHEGrg1aD
-          Gymev0P1cOieXWt1LMl3czjyNu+nYQNTnADQJWFgPqDL0h/jeH/zQZbHP5O9892t
-          zazdYtX0hXP+6rGcHhX0hcRfPrEcbqLZvFKbX8BUtAGBWLUcVzb8UaKpEWFXIrzZ
-          mX/QeT46ZclwjeQVQRN5c60zfS026J0rIJtwq1PMUs+lhJnI5kZaFJ5vNHk3TxEt
-          WCuJMCDOVXhz4eoIrkhAJjQUdZAmEDSQVPVXyq8HqXO6s+B7fpxzna0sdpFY08xl
-          b9bcpnZq+lPz+38f/Z0GnBrWlrXu05oNNYCxtuuQ1b6rZbeHNCHaOCfP19XcBUjq
-          inOLuzdz/f+FzuUVYtgkZABgnlgkgI7B2EFEjcs1I09a9yL0pqyxexMB+WvTuE6P
-          qh4V8c8CAwEAAaNTMFEwHQYDVR0OBBYEFJ4OfI/Bw7S0mz+LFtfIzVqUngbZMB8G
-          A1UdIwQYMBaAFJ4OfI/Bw7S0mz+LFtfIzVqUngbZMA8GA1UdEwEB/wQFMAMBAf8w
-          DQYJKoZIhvcNAQELBQADggGBAFSyXf6s+ZSDkUJHwbC7sGrwsO8EIXlcOG9vNVDi
-          n9z562FGO7gNhv/LvTsXFFL3rKD0F7om7VfUGcM96okwOkgKbUnev739zbhewm57
-          3SU2zc+g7hbUQyp+pVnuWHQ38FwlsU3RRuYPfcJR1dvFMLOTKPSqTic9fRPRSGkK
-          jWK56lP3sw0DBFs3N2PlFRWOovbrzd8qMh8oSl7gr80OfnIBst3/tBf/Rzu0vGMP
-          mNPw1UnaTpv1DdFvMOWIM30+9w+Po54MN6MkbPWc+Wz8sHTHRumehmBatU3wq/kW
-          qBY3w41IJcMEmg/MrVpAaS55Aq8kFds7E1PGb6v+oCm+c+a+w8i9Cq9fB/HgWO9y
-          JLy6TW19mjvPJfx1EK4RDLGsAhu84v0UrslrjtPQKJ1kyRBbLws0nv7UmAxeX+J0
-          U/hWhqhgnx5cq2iU+g0H/CNY7NSoOK1Zc/uGZ6j94i4Z7oEeEPvI7LiGRlpimLRd
-          jplLAqHcz6Xi+AKmJFtWkxjp1w==
+          MIID/zCCAmegAwIBAgIUWIJ2vUI4XycSGI9enQgtjKVyd3gwDQYJKoZIhvcNAQEL
+          BQAwDzENMAsGA1UEAwwEZGlhZzAeFw0yNjEyMjgxNDE2NDhaFw0yNjEyMjkxNDE2
+          NDhaMA8xDTALBgNVBAMMBGRpYWcwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
+          AoIBgQC5Q/u0gdy9RXzg8s7bAhNmrARtjwOSUqsMJmQnasHAAc7i4mw5/NuGHscC
+          5GF5NEObZWTJeDrB9gCM5xT7m7e3M8Vz03ZXm9aITqO1M/9GpwRwiECEDaDCFkhG
+          zhWVZLNnX92ULtUvHgY+MvRZLkobgB9V2wCw3PjacoW6BgTwUH9qeKtYEs7aJQXT
+          ybO4+wH6TuD5NExcOzspvI0v5+0YNcWgiP05X8Q8wfyyIsZuT4crJp6pcIJdp/CZ
+          xJkgWOorE8pqqx9OOTq0mLC/7P/FDhfNdpBAR2iAYqpWlKcV7AUL0SlYzwClQU9N
+          rkeqbxQ4J9YfmaHvNDaSjwl+68AuDt0gA2/HU0tjTbhisU4iGZBN9EfRIjmFxUak
+          kSjyFx9KVGMr3CWoUpalRtXe2ACvcYG4CP50UsPU0COKSAU2h4aFXFKvUL2msWNs
+          bkioODL0/QGHV6lF+tqMiJi8fSSx/rvfewvZTkXbErTmzHF3L06MjV2aYkRLGjEK
+          wBhjSSECAwEAAaNTMFEwHQYDVR0OBBYEFEJZCKPnlBx0+zM0xBGTC9jZupgdMB8G
+          A1UdIwQYMBaAFEJZCKPnlBx0+zM0xBGTC9jZupgdMA8GA1UdEwEB/wQFMAMBAf8w
+          DQYJKoZIhvcNAQELBQADggGBABoGrDTSnAZgM4sdqigFQsTuWc1JPzF+i5IPABTL
+          HSsQAkngmvQ4jEIpBuakfvbf1QyWrqqPGjjdqJklfmJSZVDgbowTot79l9KK5n9F
+          pX3rw+mzOnn0cCQrYI7iT3apyhbWpF31ZfgTUtze8JkDc9SuEM0iIgE9AG5ESpII
+          hxm/GvfBthGVeDgHR/SadWaPPH/x2JiPjqvtDdDwDxVsQcXSAUG2Mg6yzSljl0oP
+          +f+VMfj3NEY6JjY8yE3yM6xcx5gwbY9LY3B4RdW2Kk3lY4cfD2G4gyXPu+hHaVs1
+          38YkdDlXX6UNGszYVBrzq14inyQvEPWuyFYASWmtTYVpmuzlMgtRXra0XVG0cC2W
+          GxSTMGEh4ZCSep65SpTvRs8wifLL64NYShVo6SYdOu5GOHwh7gWUZCRDi2YFGs7l
+          u5OwKGDrAHzwQspR79VXvQ+eYTmc6Nb0ENokGGTDczqZD2n5iQ1j4rSrpwRuSFl1
+          Yt43n83fW/dZafcE/8lZCERG7g==
           -----END CERTIFICATE-----
           CERT
           openssl cms -encrypt -binary -aes256 -outform DER -in "$work/result" -out "$work/sealed" "$work/cert"
