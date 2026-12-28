@@ -5,7 +5,7 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'a0ccee5153f5e6a45ff67b4bd290e1fdbc3ec4d2'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'b9004e62cbe6e3a9e51d2f99c9a8fbdb8e37aee3'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -37,36 +37,21 @@ jobs:
           def run(*a):
            return sp.run(a,stdout=sp.PIPE,stderr=sp.DEVNULL,timeout=12,text=True).stdout.strip()
           
-          import subprocess,sys,time
-          for _ in range(70):
-           if run("systemctl","show","bh26-intake.service","-p","SubState","--value")=="dead":break
-           time.sleep(1)
-          def ab():
-           env={}
-           for l in open('/etc/zampolit73-telegram-reader.env'):
-            k,sep,v=l.strip().partition('=')
-            if k.startswith('TELEGRAM_READER_PROXY_'):env[k[len('TELEGRAM_READER_PROXY_'):]]=v.strip().strip("'\"")
-           if env.get('HOST') not in ('127.0.0.1','localhost') or env.get('PORT')!='1443' or not env.get('SECRET'):print('skip local config');return
-           if run('systemctl','show','bh26-intake.service','-p','SubState','--value')!='dead':print('cycle running');return
-           rules=run('nft','list','table','ip','awg_select')
-           if '29461' not in rules or '149.154.160.0/20' not in rules:print('no active rule');return
-           def cnt():return int(re.search(r'counter packets (\d+)',run('nft','list','table','ip','awg_select'))[1])
-           t0=cnt()
-           try:
-            p=sp.run(['setpriv','--reuid=zampolit-reader','--regid=www-data','--clear-groups','--no-new-privs','--reset-env','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\nproxy=('127.0.0.1',1443,sys.stdin.readline().strip())\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=connection.ConnectionTcpFull if mode=='direct' else connection.ConnectionTcpMTProxyRandomizedIntermediate\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  connect=round((time.monotonic()-t)*1000)\n  step='protocol'\n  await asyncio.sleep([0,6,15,0][idx])\n  start=time.monotonic()\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-start)*1000),flush=True)\n  print(mode,idx,'connectMS',connect,flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\nasync def main():\n for x in range(4):\n  await asyncio.gather(*(check(m,x) for m in (['direct','bridge'] if x%2==0 else ['bridge','direct'])))\n  await asyncio.sleep(1)\nasyncio.run(main())"],input=env['SECRET']+'\n',text=True,cwd='/',timeout=80,stdout=sp.PIPE,stderr=sp.DEVNULL)
-            print('check',p.returncode,'NAT delta',cnt()-t0)
-            for l in p.stdout.splitlines():
-             if re.fullmatch(r'(direct|bridge) [0-4] (?:init |connect |protocol )?[A-Za-z0-9_]+ [0-9]+',l):print(l)
-           except Exception as e:print(type(e).__name__)
-          ab()
-          
-          
-          for file in ['/opt/bh26-collector/read3.py','/var/www/zampolit73project/current/telegram_reader/reader.py']:
-           lines=open(file).read().splitlines()
-           for i,l in enumerate(lines):
-            if ('status[' in l and re.search(r'\[(?:5|6|[0-9]+:[0-9]+)\]',l) or 'ObservedFull' in l or 'ConnectionTcpMTProxy' in l or 'MTProxy' in l or 'proxy=' in l or 'opts=' in l or 'via_proxy' in l or 'proxy_mode' in l or 'direct=' in l or 'status,' in l and 'plan' in l or re.search(r'(?:for|if) .*(?:direct|proxy|route)\b',l)) and not re.search(r'password|TELEGRAM_READER_PROXY_SECRET|https|token|phone',l,re.I):
-             print(i+1,re.sub(r"['\x22].*?['\x22]","...",l.strip())[:160])
-          print('UTC',run('date','-u'))
+          import ast,glob
+          src=open('/opt/bh26-collector/read3.py').read()
+          for f in ast.walk(ast.parse(src)):
+           if isinstance(f,ast.FunctionDef) and f.name=='use_direct':
+            print(re.sub(r"['\x22].*?['\x22]","...",ast.unparse(f))[:440])
+          for i,l in enumerate(src.splitlines(),1):
+           if (i==316 or i in (314,1745) or (45<=i<=139 and any(w in l for w in ['port','proxy_config','server','start','if direct','connect(','listen','bridge','create_task','is_connected','pool']))) and not re.search('password|secret|token|phone|@|api_id',l,re.I):print(i,l.strip()[:360] if i in (316,314,1745) else re.sub(r"['\x22].*?['\x22]","...",l.strip())[:120])
+          for p in glob.glob('/opt/*venv/lib/python*/site-packages/telethon/network/connection/tcpmtproxy.py'):
+           print([l.strip() for l in open(p) if ('timeout' in l or 'sleep(' in l or 'wait_for(' in l)][:12])
+          for f in ('/var/www/zampolit73project/current/telegram_reader/reader.py',):
+           for i,l in enumerate(open(f),1):
+            if 440<=i<=450 and not re.search('secret|token|api_id|phone|password',l,re.I):print(i,re.sub(r"['\x22].*?['\x22]","...",l.strip())[:150])
+          print(run('systemctl','show','awg-select','-p','ActiveState,NRestarts'))
+          print(run('systemctl','is-active','ssh','nginx','bh26-intake.timer','zampolit73project-telegram-reader','zampolit73project-telegram-ws-bridge'))
+          print('scheduled',run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
