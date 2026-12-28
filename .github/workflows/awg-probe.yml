@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '8802d0b5872c6901817c2737426a5866e7f8fd85'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '5f1898ddb099c61e6574339484d0a741662591d0'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Verify and extend sequential BH intake inside scheduled slots only
+      - name: Check intake coverage and schedule without starting clients
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -80,131 +80,41 @@ jobs:
            for i,l in enumerate(b.decode().splitlines(),1):
             if any(lo<=i<=hi for lo,hi in sections) and not re.search(r'(?i)secret|password|api_id|api_hash|access_hash|token|[A-Za-z0-9_]{40}|https?://|(?<!\d)-?\d{11,}',l):print(i,l[:280])
           
-          def selftest(source):
-           import ast,asyncio,types,datetime
-           ns=types.SimpleNamespace
-           class Flood(Exception):pass
-           class RPC(Exception):pass
-           class Msg:
-            def __init__(self,mid,stamp,did=-1):
-             self.id=mid;self.peer_id=did;self.date=datetime.datetime.fromtimestamp(stamp,datetime.timezone.utc);self.message='sample';self.edit_date=None
-           db=sqlite3.connect(':memory:')
-           db.executescript('''CREATE TABLE work_peer(ref INTEGER PRIMARY KEY,did INTEGER,floor INTEGER,ceiling INTEGER,off INTEGER,last INTEGER);
-           CREATE TABLE work_pending(ref INTEGER PRIMARY KEY,started INTEGER,off INTEGER,tries INTEGER DEFAULT 1);
-           CREATE TABLE work_inbox(ref INTEGER,mid INTEGER,version INTEGER,stamp INTEGER,topic INTEGER,body TEXT,UNIQUE(ref,mid,version));
-           CREATE TABLE work_log(slot INTEGER,stage TEXT,requests INTEGER,pages INTEGER,errors INTEGER,added INTEGER,ms INTEGER);
-           CREATE TABLE work_recovery(slot INTEGER PRIMARY KEY,resumed INTEGER);
-           INSERT INTO work_log VALUES(100,'sync',0,0,0,0,0);
-           INSERT INTO work_peer VALUES(1,-1,10,70,0,1);''')
-           seq=[[Msg(8,92),Msg(7,20)],[Msg(6,9)]]
-           async def reply(c,r):
-            x=seq.pop(0)
-            if isinstance(x,Exception):raise x
-            return ns(messages=x)
-           async def wait(s):pass
-           env=dict(asyncio=ns(sleep=wait),get_peer_id=lambda x:x,F=ns(messages=ns(GetHistoryRequest=lambda **kw:kw)),T=ns(Message=Msg,MessageService=Msg),time=ns(monotonic=lambda:1,time=lambda:104),started=0,target=100,ensure=ck,allowed_refs=lambda db:{1},status=[0]*28,datetime=datetime,FloodWaitError=Flood,RPCError=RPC,page_rpc=reply)
-           nodes=[n for n in ast.parse(source).body if getattr(n,'name','') in ('save_input','accept_page','refresh_allowed')]
-           ck(len(nodes)==3)
-           exec(compile(ast.Module(body=nodes,type_ignores=[]),'local-tests','exec'),env)
-           def test():asyncio.run(env['refresh_allowed'](db,None,{1:(None,-1,False)}))
-           test()
-           ck(db.execute('select floor,off from work_peer').fetchone()==(100,0) and db.execute('select count(*) from work_inbox').fetchone()==(2,))
-           db.execute('update work_peer set floor=10,off=0')
-           seq.extend([[Msg(8,92),Msg(5,6)]])
-           test()
-           ck(db.execute('select count(*) from work_inbox').fetchone()==(2,))
-           db.execute('update work_peer set floor=10,off=0')
-           seq.append([Msg(8,92,-2)])
-           test()
-           ck(db.execute('select floor from work_peer').fetchone()==(10,) and db.execute('select count(*) from work_pending').fetchone()==(1,))
-           db.execute('update work_peer set last=1')
-           seq.append(Flood())
-           try:test()
-           except Flood:pass
-           else:raise ValueError()
-           ck(db.execute('select floor from work_peer').fetchone()==(10,))
+          print('clock',run('date','-u'),run('systemctl','show','bh26-intake.timer','-p','NextElapseUSecRealtime'))
+          for k in 'nl':
+           db=reader(k)
+           print(k,'now',query(db,'select slot,network_ms,analysis_ms,ok,attempts,requests,code from cycle_v2 order by slot desc limit 3'))
+           print('range',query(db,'select count(*),min(floor),max(floor),sum(off>0),sum(floor>=(select max(slot) from cycle_v2)),sum(floor>=(select max(slot)-3600 from cycle_v2)) from work_peer'))
+           print('topics',query(db,'select stop,count(*),sum(done) from topic_probe group by stop order by stop desc limit 3'))
+           print('pending',query(db,'select tries,seen,off>0,tid=1,count(*) from topic_probe where done=0 and stop=(select max(stop) from topic_probe) group by 1,2,3,4'))
+           print('other',query(db,'select count(*) from work_pending'),query(db,'select count(*) from delivery_log_v1'),query(db,'select count(*) from work_pause where resume>unixepoch()'))
+           print('history',query(db,'select ts,count(*),sum(done) from progress group by ts order by ts desc limit 2'))
            db.close()
-           print('tested pagination, duplicates, peer mismatch and flood')
+          print('pause','authorization=[]  # Group publication paused by owner' in (base/'gate.py').read_text())
           
-          fresh="async def refresh_allowed(db,client,plan):\n    # One sequential pass over the locked membership. Retain a cursor on every interruption.\n    ensure(set(plan)==allowed_refs(db))\n    status[12]=9\n    hold=set()\n    for turn in range(150):\n        if time.monotonic()-started>212 or time.time()-target>710 or status[3]>=154:break\n        rows=db.execute(\"\"\"SELECT p.ref,p.floor,p.ceiling,p.off,m.off,m.tries,p.last\n              FROM work_peer p LEFT JOIN work_pending m ON m.ref=p.ref\n              WHERE p.floor<? ORDER BY p.last,p.floor,p.ref\"\"\",(target,)).fetchall()\n        row=next((x for x in rows if x[0] not in hold and\n                  (x[4] is None or (x[6]<target and (x[5]<3 or x[6]<=target-1800)))),None)\n        if row is None:break\n        ref,lo,hi,off,pending,tries,last=row\n        peer,did,forum=plan[ref]\n        ensure(0<lo<=hi<=target and (pending is None or pending==off))\n        # First pages can extend the horizon. Never skip a page in flight.\n        if off==0 and pending is None:hi=target\n        ensure(hi>lo)\n        await asyncio.sleep(1.08)\n        with db:\n            db.execute(\"\"\"INSERT INTO work_pending(ref,started,off) VALUES(?,?,?)\n                ON CONFLICT(ref) DO UPDATE SET tries=tries+1\"\"\",(ref,target,off))\n            db.execute('UPDATE work_peer SET last=?,ceiling=? WHERE ref=?',(target,hi,ref))\n            db.execute(\"UPDATE work_log SET requests=requests+1 WHERE slot=? AND stage='sync'\",(target,))\n        status[3]+=1\n        begin=time.monotonic()\n        try:\n            page=await page_rpc(client,F.messages.GetHistoryRequest(peer=peer,offset_id=off,\n                offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50 if pending is None else 16,max_id=0,min_id=0,hash=0))\n            items=getattr(page,'messages',None)\n            if items is None:raise ValueError()\n            accept_page(db,ref,did,lo,hi,off,items,round(1000*(time.monotonic()-begin)))\n        except FloodWaitError:raise\n        except (RPCError,ValueError,RuntimeError,TypeError,AttributeError,AssertionError):\n            hold.add(ref)\n            status[11]+=1\n            with db:db.execute(\"UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage='sync'\",(target,))\n            if len(hold)>=4:break\n    status[12]=3\n"
-          restore="import subprocess as sp,os,shutil,fcntl\nfrom pathlib import Path\nhere=Path(__file__).parent\nwith open('/var/lib/bh26-collector/dispatch.lock','r') as lock:\n fcntl.flock(lock,fcntl.LOCK_EX)\n if (here/'done').exists():raise SystemExit()\n for name in ['read3','gate','dispatch']:\n  p=Path('/opt/bh26-collector')/(name+'.py')\n  tmp=p.with_suffix('.restore-intake')\n  shutil.copy2(here/p.name,tmp)\n  os.replace(tmp,p)\n for u in ('bh26-collector','bh26-intake'):\n  (Path('/etc/systemd/system')/(u+'.service.d')/'91-intake-time.conf').unlink(missing_ok=True)\n sp.run(['systemctl','daemon-reload'],check=True)\n (here/'done').touch()\n"
-          hs={'read3':'93964e71e496afaf31ee86f37a5bb500c1bb406430578ca85d1950e3eb29f80e','gate':'139315a07f7d7f0bdaa83749b72b30218c54b9dbc48c6d42bf9973271832f0eb','dispatch':'58af017210a7c0a9c481c50f5508212994b3223b79cd6438a63177ba20e89014'}
-          stage='validate'
-          def go():
-           global stage
-           src={n:safe(base/(n+'.py'),h) for n,h in hs.items()}
-           ck('authorization=[]  # Group publication paused by owner' in src['gate'] and "work['cards']=[]  # No queued or live publications" in src['gate'])
-           stage='build'
-          
-           r=src['read3']
-           r=unique(r,'async def collect(client,root):',fresh+'\nasync def collect(client,root):')
-           r=unique(r,'        status[27]=int(not db.execute(','''        await refresh_allowed(db,client,plan)
-                  status[27]=int(not db.execute(''')
-           r=unique(r,"left=(31 if slot=='n' else 39)-","left=224-")
-           r=unique(r,'ensure(0<=used<=5)','ensure(0<=used<=154)')
-           r=unique(r,"deadline=(28 if slot=='n' else 35) if idle_history else (28 if status[15] else 25)","deadline=44 if idle_history else (28 if status[15] else 25)")
-           r=unique(r,'limit=1 if status[15] else 4,max_id=0,min_id=0,hash=0))','limit=1 if status[15] else 24,max_id=0,min_id=0,hash=0))')
-           src['read3']=r
-           g=unique(src['gate'],'RuntimeMaxSec=48','RuntimeMaxSec=249')
-           g=unique(g,'timeout=52)','timeout=254)')
-           src['gate']=g
-           d=unique(src['dispatch'],'timeout=112,','timeout=534,')
-           d=unique(d,'started<131:', 'started<562:')
-           d=unique(d,'started<134:', 'started<606:')
-           src['dispatch']=d
-          
-           for n in ['gate','read3']:src['dispatch']=unique(src['dispatch'],hs[n],digest(src[n].encode()))
-           for n,s in src.items():compile(s,n,'exec')
-           compile(restore,'restore','exec')
-           stage='check'
-           selftest(src['read3'])
-           stage='preflight'
-           units={'bh26-intake':665,'bh26-collector':542}
-           files={Path('/etc/systemd/system')/(u+'.service.d')/'91-intake-time.conf':t for u,t in units.items()}
-           ck(not any(p.exists() or p.is_symlink() for p in files))
-           ck(all(active(x) for x in ['bh26-collector','bh26-intake.timer','bh-route-telegram','awg-select']))
-           ck(not any(active(x) for x in ['bh26-intake','bh26-reader-l','bh26-reader-n']))
-           print('UTC',run('date','-u'))
-           ck(135<(time.time()-180)%900<835)
-           back=Path('/var/backups/bh-intake-fresh-v1')
-           back.mkdir(mode=0o700)
-           for n in hs:shutil.copy2(base/(n+'.py'),back/(n+'.py'))
-           put(back/'restore.py',restore.encode(),0o600)
-           timer='bh-intake-fresh-rollback'
-           do('systemd-run','--quiet','--unit='+timer,'--on-active=130s','--timer-property=AccuracySec=1s','/usr/bin/python3','-I','-B',str(back/'restore.py'))
-           ck(active(timer+'.timer'))
-           try:
-            with open(root/'dispatch.lock','r') as guard:
-             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-             stage='service limits'
-             for p,t in files.items():
-              p.parent.mkdir(mode=0o755,exist_ok=True)
-              ck(not p.parent.is_symlink() and p.parent.stat().st_uid==0 and not p.parent.stat().st_mode&0o022)
-              put(p,('[Service]\nTimeoutStartSec='+str(t)+'\n').encode(),0o644)
-             do('systemctl','daemon-reload')
-             for u,t in units.items():
-              v=do('systemctl','show',u,'-p','TimeoutStartUSec','--value')
-              print(u,v)
-              ck(v==str(t//60)+'min '+str(t%60)+'s')
-             stage='write'
-             ck(not active('bh26-intake') and (time.time()-180)%900<865)
-             for n in ('read3','gate','dispatch'):
-              p=base/(n+'.py')
-              safe(p,hs[n])
-              put(p,src[n].encode(),stat.S_IMODE(p.stat().st_mode))
-              safe(p,digest(src[n].encode()))
-             do('/usr/bin/python3','-I','-B',str(base/'gate.py'),'ready')
-             ck(all(active(x) for x in ['bh26-collector','bh26-intake.timer','bh-route-telegram','awg-select']))
-             print('OK',{n:digest(s.encode()) for n,s in src.items()})
-             (back/'done').touch()
-           except BaseException:
-            do('/usr/bin/python3','-I','-B',str(back/'restore.py'),timeout=50)
-            print('restored',all(digest((base/(n+'.py')).read_bytes())==h for n,h in hs.items()))
-            raise
-           finally:
-            if (back/'done').exists():do('systemctl','stop',timer+'.timer')
-          try:go()
-          except Exception as e:err(e)
+          for name in ('bh26-intake','bh26-collector','bh26-reader-n','bh26-reader-l'):
+           print(name,run('systemctl','show',name,'-p','SubState,Result,ExecMainStartTimestamp,ExecMainExitTimestamp,ExecMainStatus').replace('\n',' '))
+          print('services',run('systemctl','is-active','bh-route-telegram','awg-select','zampolit73project-telegram-reader','ssh','nginx','bh26-intake.timer').split())
+          db=sqlite3.connect((root/'runs.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
+          print('send',query(db,'select slot,complete,n,l from delivery_gate order by slot desc limit 3'))
+          for t,r in query(db,'select slot,result from runs order by slot desc limit 3'):
+           obj=json.loads(r or '{}')
+           print(t,[(role,[obj[role][i] for i in [0,1,2,3,4,5,6,11,12,13,15,16,19,20,21,25,27]]) for role in 'nl' if role in obj])
+          db.close()
+          for k,stop in [('n',1798444800),('l',1798182900)]:
+           db=reader(k)
+           print(k,query(db,"select slot,stage,requests,pages,errors,ms,added from work_log where stage in ('heads','sync') order by slot desc limit 6"))
+           print('old',query(db,'select count(*),sum(done),sum(tries>0),sum(done=0 and tries=0) from topic_probe where stop='+str(stop)))
+           print('forums',query(db,'select complete,count(*),sum(total) from topics where stop='+str(stop)+' group by complete'))
+           print('conflict',query(db,'select count(*) from topic_conflict where stop='+str(stop)))
+           print('witness',query(db,'select reported,n,ordering,phase,count(*) from list_witness where stop='+str(stop)+' group by 1,2,3,4'))
+           print('tail',query(db,'select cnt,reported,received,ordering from tail_diagnostic where stop='+str(stop)+' limit 8'))
+           print('gaps',query(db,'select floor,ceiling,off>0,last,count(*) from work_peer where floor<(select max(slot) from work_log) group by 1,2,3,4 order by floor limit 7'))
+           print('pending',query(db,'select tries,count(*) from work_pending group by tries'))
+           print('coverage',query(db,"select count(*),sum(floor>=(select max(slot) from work_log)),sum(floor>=(select max(slot)-900 from work_log)),sum(floor>=(select max(slot)-1800 from work_log)) from work_peer"))
+           print('freshness',query(db,'select floor,count(*) from work_peer group by floor order by floor desc limit 3'))
+           db.close()
+          print('end',run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
