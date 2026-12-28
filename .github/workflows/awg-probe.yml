@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'ee63ddc13160f58490a9f60a34580cc4bd32a7e9'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'd3a4d1ff25ae5fbe4da329d475ff7cc8733c6c4a'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Verify authenticated synthetic request to the pilot endpoint over Amnezia
+      - name: Check pilot with a validated synthetic record using the installed intake client
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -57,7 +57,7 @@ jobs:
            parsed=ast.parse(code)
            clean=[]
            for node in parsed.body:
-            if node.lineno>=129:break
+            if node.lineno>=141:break
             if isinstance(node,(ast.Import,ast.ImportFrom,ast.FunctionDef,ast.ClassDef,ast.Assign,ast.AnnAssign)):clean.append(node)
             else:print('skip',node.lineno,type(node).__name__)
            proxy='http://127.0.0.1:29462'
@@ -70,24 +70,26 @@ jobs:
            ck(origin.scheme=='https')
            print('analyze endpoint',origin.path=='/v1/analyze')
            for i,l in enumerate(code.decode().splitlines(),1):
-            if 129<=i<=140 and len(l)<270 and not re.search('(?i)secret|password|api_key|[a-zA-Z0-9_]{35}',l):print(i,l[:220])
+            if 126<=i<=128 and len(l)<270 and not re.search('(?i)secret|password|api_key|[a-zA-Z0-9_]{35}',l):print(i,l[:220])
            ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
-           data=dict(role='python',grade='middle',format='hybrid',rate=False,required=['fastapi','python'],optional=['redis'],evidence=['python','redis'])
-           env['validate_input'](data)
+           ck(origin.path=='/v1/analyze' and not origin.query)
+           for role,skills in [('python',['python','sql']),('java',['java','spring']),('devops',['docker','linux','terraform']),('qa',['playwright','testing'])]:
+            data=dict(role=role,grade='middle',format='remote',rate=False,required=skills,optional=[],evidence=[skills[0]])
+            try:env['validate_input'](data)
+            except ValueError:continue
+            break
+           else:print('schema_mismatch');return
            print('schema_ok')
-           identity=env['bearer']()
-           ck(isinstance(identity,str) and len(identity)>80)
-           print('identity_ok')
-           request=urllib.request.Request(u.rstrip('/')+'/v1/analyze',data=json.dumps({'data':data,'id':hashlib.sha256(b'bh26-synthetic-route-probe-v1').hexdigest()}).encode('utf-8'),headers={'User-Agent':env['UA'],'Authorization':'Bearer '+identity,'Content-Type':'application/json'})
-           opener=urllib.request.build_opener(urllib.request.ProxyHandler({'https':proxy}),env['Direct'])
-           try:r=opener.open(request,timeout=27)
-           except urllib.error.HTTPError as e:r=e
-           with r:
-            status=r.status
-            print('worker_HTTP',status)
-            info=json.loads(r.read(6000))
+           job=hashlib.sha256(json.dumps(data,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+           print('using proxy',urllib.request.getproxies().get('https')==proxy,not urllib.request.proxy_bypass(origin.hostname))
+           try:
+            result=env['analyze'](data,job)
+            print('review_ok',bool(result))
+           except urllib.error.HTTPError as ex:
+            print('service',('worker' if urllib.parse.urlsplit(ex.url).hostname==origin.hostname else 'identity'),'HTTP',ex.code)
+            with ex:info=json.loads(ex.read(6000))
             tag=info.get('code',info.get('state'))
-            print('result',tag if tag in ('ok','denied','quota','identity','mode','safe_stop','no_key','configuration','disabled','route','budget','invalid_input','invalid','duplicate','test_required','timeout','upstream','rate_limit','expired','pending') else 'other','cached',info.get('cached') is True)
+            print('result',tag if tag in ('ok','denied','quota','identity','mode','safe_stop','no_key','configuration','disabled','route','budget','invalid_input','invalid','duplicate','test_required','timeout','upstream','rate_limit','expired','pending') else 'other')
            print('UTC',run('date','-u'))
           try:attempt()
           except BaseException as e:
