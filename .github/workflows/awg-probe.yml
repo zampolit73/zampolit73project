@@ -5,11 +5,11 @@ on:
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '62b9543a70bdbec10213cb1b130ea045285df81c'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == '3beba2ae37b6d1e06a6e69fd2ff08e31ea0e4afa'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Check model metadata through authenticated Worker without inference
+      - name: Verify local readiness and hold state without executing scheduled actions
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -54,33 +54,14 @@ jobs:
            ck(digest(code)=='c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789' and p.stat().st_uid==0 and not p.is_symlink() and not p.stat().st_mode&0o022)
            ck(active('awg-select') and active('bh26-intake.timer'))
            ck("work['cards']=[]  # No queued or live publications" in Path('/opt/bh26-collector/gate.py').read_text())
-           parsed=ast.parse(code)
-           clean=[]
-           for node in parsed.body:
-            if node.lineno>=141:break
-            if isinstance(node,(ast.Import,ast.ImportFrom,ast.FunctionDef,ast.ClassDef,ast.Assign,ast.AnnAssign)):clean.append(node)
-            else:print('skip',node.lineno,type(node).__name__)
-           proxy='http://127.0.0.1:29462'
-           for name in ('https_proxy','HTTPS_PROXY'):os.environ[name]=proxy
-           for name in ('no_proxy','NO_PROXY'):os.environ[name]=''
-           env={'__name__':'pilot_diagnostic','__file__':str(p)}
-           exec(compile(ast.Module(body=clean,type_ignores=[]),'client','exec'),env)
-           origin=urllib.parse.urlsplit(env['PILOT'])
-           u='https://'+origin.netloc
-           ck(origin.scheme=='https')
-           print('analyze endpoint',origin.path=='/v1/analyze')
-           ck(re.fullmatch(r'https://bh26-pilot\.[a-z0-9-]+\.workers\.dev/?',u) is not None)
-           ck(origin.path=='/v1/analyze' and not origin.query)
-           req=urllib.request.Request(env['PILOT'],data=b'{}',headers={'Authorization':'Bearer '+env['bearer'](),'User-Agent':env['UA'],'Content-Type':'application/json','X-BH3-Preflight':'model'})
-           try:
-            with urllib.request.build_opener(env['Direct']).open(req,timeout=23) as resp:
-             obj=json.loads(resp.read(1024))
-             print('Worker',resp.status,'OpenAI',int(obj['status']),'kind',int(obj['kind']),'model',obj['model'] is True,'scope',obj['scope'] is True)
-           except urllib.error.HTTPError as e:print('worker error',e.code)
-           print(run('date','-u'))
-          try:attempt()
-          except Exception as e:print('stop',type(e).__name__,[f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename in ('<stdin>','client')])
-          
+           for i,l in enumerate(code.decode().splitlines(),1):
+            if 141<=i<=168 and not re.search('(?i)secret|password|api_key|[a-zA-Z0-9_]{35}',l):print(i,l[:210])
+           import sqlite3
+           d=sqlite3.connect('file:/var/lib/bh26-collector/runs.sqlite?mode=ro',uri=True)
+           print('tables',[x[0] for x in d.execute("select name from sqlite_schema where type='table'") if re.search('api|shadow|openai|pilot|queue',x[0]) and re.fullmatch('[a-z0-9_]{1,26}',x[0])])
+           print('send',d.execute('select slot,complete,n,l from delivery_gate order by slot desc limit 2').fetchall())
+           d.close()
+          attempt()
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
           -----BEGIN CERTIFICATE-----
