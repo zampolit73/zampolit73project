@@ -1,15 +1,15 @@
-name: Scoped Telegram transport maintenance
+name: Private routing verification
 on:
   push:
     branches: ['ops/awg-setup-83fa97']
 permissions: {}
 jobs:
   observe:
-    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'fb43239c9baa8aa373b053e9938801dfd82f3f51'
+    if: github.repository_id == '1379256559' && github.actor == 'zampolit73' && github.run_attempt == 1 && github.event.before == 'f07569f7eb0dbda925d27dd85a71a8b3441acf44'
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
-      - name: Validate and apply scoped routing with rollback
+      - name: Read selected service and routing metadata
         shell: bash
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -72,90 +72,45 @@ jobs:
            (back/'done').touch()
            do('systemctl','stop',timer+'.timer')
           
-          stage='pre'
-          parent=Path('/opt/bh26-collector')
-          back=Path('/var/backups/bh-transport-v1')
-          timer='bh-route-revert-v1'
-          unit='bh-route-telegram.service'
-          flags=['--slice=bhroute.slice','--property=Requires='+unit,'--property=After='+unit]
-          def natcount():
-           return int(re.search(r'counter packets (\d+)',do('nft','list','table','ip','bh_via_awg'))[1])
-          def install():
-           global stage
-           ck(95<(time.time()-180)%900<685)
-           ck(all(active(u) for u in ['ssh','nginx','bh26-collector','bh26-intake.timer','awg-select','awg-select-telegram']))
-           ck(not any(active(u) for u in ('bhroute.slice',unit,'bh26-intake','bh26-reader-n','bh26-reader-l')))
-           ck('bh_via_awg' not in do('nft','list','tables'))
-           baseline=critical()
-           stage='pins'
-           hs={'read3.py':'1aa7f2b0eaebd86b8115d56186a4ebef02d706ea6e31e1a336ea55e3108466a8','gate.py':'e023f498a0c5e2a214fb1a0099dfb5bb10e60dfe9115d6c89b2945583b4ae96c','dispatch.py':'df1e05d4584418ee81248af69ef4471c38eccbcbd294fc7e89cca8e18a403f10'}
-           src={n:safe(parent/n,h) for n,h in hs.items()}
-           safe(parent/'selection3.py','c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789')
-           r=src['read3.py']
-           r=unique(r,'    # Direct retries never completed a verified login in the sampled runs.\n    return False','    # Routed TCP first. Only the existing network retry loop may use the bridge.\n    return retry==0')
-           r=unique(r,'if not status[15]:bridge.ws_pool.reset()','if status[15]==1:bridge.ws_pool.reset()')
-           a=r.index('    if status[15] and status[16] in (2,7):',r.index('async def history('))
-           b=r.index('    for ref,offset in tasks:',a)
-           ck(0<b-a<600)
-           r=r[:a]+"""    # Give the least attempted sources a turn. Keep one partial chain moving.
-              # Preserve all cursor, time and per-cycle request bounds.
-              if not status[15]:
-                  partial=next((p for p in tasks if p[1] and p not in attempted_history),None)
-                  if partial:
-                      tasks.remove(partial)
-                      tasks.insert(0,partial)
-          """+r[b:]
-           r=unique(r,'if status[6]<status[5] and (not status[15] or status[16] in (7,8)):','if status[6]<status[5] and (not status[15] or status[16] in (2,7,8)):')
-           r=unique(r,'history(db,client,salt,plan,5+(5-allowance),26 if status[15] else 14)','history(db,client,salt,plan,5+(5-allowance),26 if status[15] else min(20,max(14,time.monotonic()-started+5)))')
-           src['read3.py']=r
-           src['gate.py']=unique(src['gate.py'],"'--collect','--unit='+unit]","'--collect','--unit='+unit]+"+repr(flags))
-           for n in ['gate.py','read3.py']:src['dispatch.py']=unique(src['dispatch.py'],hs[n],digest(src[n].encode()))
-           for n,s in src.items():compile(s,n,'exec')
-           files={Path('/etc/systemd/system/bhroute.slice'):('[Unit]\nDescription=Isolated intake workers\n[Slice]\n',0o644),
-           Path('/etc/systemd/system')/unit:("[Unit]\nDescription=Telegram routing for isolated intake workers\nRequires=bhroute.slice\nAfter=bhroute.slice awg-select.service nftables.service\nWants=awg-select.service\nBefore=bh26-intake.service\nPartOf=bhroute.slice\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/nft -f /opt/bh26-collector/bh-route.nft\nExecStop=-/usr/sbin/nft delete table ip bh_via_awg\n[Install]\nWantedBy=multi-user.target\n",0o644),parent/'bh-route.nft':("table ip bh_via_awg {\n chain outgoing {\n  type nat hook output priority -106; policy accept;\n  ip daddr { 91.108.56.0/22, 91.108.4.0/22, 91.108.8.0/22, 91.108.16.0/22, 91.108.12.0/22, 149.154.160.0/20, 91.105.192.0/23, 91.108.20.0/22, 185.76.151.0/24 } tcp dport { 80, 443, 5222 } socket cgroupv2 level 1 \"bhroute.slice\" counter redirect to :29461\n }\n}\n",0o600)}
-           ck(not any(p.is_symlink() or p.exists() for p in files))
-           stage='save'
-           back.mkdir(mode=0o700)
-           for n in src:shutil.copy2(parent/n,back/n)
-           restore="from pathlib import Path\nimport os,subprocess as sp,shutil,fcntl\nhere=Path(__file__).parent\nif (here/'done').exists():raise SystemExit(0)\nwith open('/var/lib/bh26-collector/dispatch.lock','r') as lock:\n fcntl.flock(lock,fcntl.LOCK_EX)\n if (here/'done').exists():raise SystemExit(0)\n for n in ('read3.py','gate.py','dispatch.py'):\n  dest=Path('/opt/bh26-collector')/n\n  t=dest.with_suffix('.route-revert')\n  shutil.copy2(here/n,t)\n  os.replace(t,dest)\n sp.run(['systemctl','disable','--now','bh-route-telegram.service'])\n sp.run(['systemctl','stop','bhroute.slice'])\n for file in ['/etc/systemd/system/bh-route-telegram.service','/etc/systemd/system/bhroute.slice','/opt/bh26-collector/bh-route.nft']:\n  Path(file).unlink(missing_ok=True)\n sp.run(['systemctl','daemon-reload'])\n (here/'done').touch()\n"
-           compile(restore,'restore.py','exec')
-           put(back/'restore.py',restore.encode(),0o600)
-           arm()
+          import json
+          reader='zampolit73project-telegram-reader.service'
+          def checkreader():
            try:
-            stage='slice'
-            for p,(s,m) in files.items():put(p,s.encode(),m)
-            do('systemctl','daemon-reload')
-            do('systemctl','start','bhroute.slice')
-            do('nft','-c','-f',str(parent/'bh-route.nft'))
-            do('systemctl','enable','--now',unit)
-            stage='probe'
-            ck(natcount()==0)
-            test="import asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\nproxy=None\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=connection.ConnectionTcpFull if mode=='direct' else connection.ConnectionTcpMTProxyRandomizedIntermediate\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  step='protocol'\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-t)*1000),flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\nasyncio.run(check('direct',0))"
-            p=sp.run(['systemd-run','--quiet','--wait','--pipe','--collect','--unit=bh-route-probe',*flags,'-p','DynamicUser=yes','-p','NoNewPrivileges=yes','-p','RestrictAddressFamilies=AF_UNIX AF_INET','-p','IPAddressDeny=any','-p','IPAddressAllow=127.0.0.1/32 149.154.160.0/20','-p','RuntimeMaxSec=25','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',test],timeout=27,capture_output=True,text=True)
-            print('synthetic',p.returncode,natcount(),[l[:85] for l in p.stdout.splitlines() if re.fullmatch('direct 0 [A-Za-z0-9_ ]+',l)])
-            if p.returncode:print('stage', [w for w in ['Requires','After','slice','Invalid','denied','ModuleNotFoundError','permission','timeout','setup'] if w in p.stderr])
-            ck(natcount()==1 and p.returncode==0 and re.fullmatch('direct 0 matched [0-9]+',p.stdout.strip()))
-            stage='apply'
-            with open('/var/lib/bh26-collector/dispatch.lock','r') as guard:
-             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
-             ck(not active('bh26-intake') and 90<(time.time()-180)%900<790)
-             for n,s in src.items():
-              path=parent/n
-              safe(path,hs[n])
-              put(path,s.encode(),stat.S_IMODE(path.stat().st_mode))
-              safe(path,digest(s.encode()))
-             do('/usr/bin/python3','-I','-B',str(parent/'gate.py'),'ready')
-             ck(active(unit) and do('systemctl','is-enabled',unit)=='enabled' and baseline==critical())
-             print('live',[(n,digest(s.encode())[:12]) for n,s in src.items()],run('date','-u'))
-            cancel()
-            print('OK')
-           except BaseException:
-            do('/usr/bin/python3','-I','-B',str(back/'restore.py'),timeout=45)
-            print('rollback',all(digest((parent/n).read_bytes())==h for n,h in hs.items()),baseline==critical())
-            cancel()
-            raise
-          try:install()
-          except Exception as e:err(e)
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as s:
+             s.settimeout(15)
+             s.connect('/run/zampolit73-telegram-reader/reader.sock')
+             s.sendall(b'{"method":"status"}\n')
+             d=json.loads(s.makefile('rb').readline(500000))['result']
+             return [d.get('connected') is True,d.get('authorized') is True, bool(d.get('account')),d.get('sync_running') is True,d.get('transport') if d.get('transport') in ('direct_mtproto','local_wss_bridge','offline') else '?',bool(d.get('last_error'))]
+           except Exception as exc:return [False,type(exc).__name__]
+          
+          import subprocess,sys
+          def ab():
+           env={}
+           for l in open('/etc/zampolit73-telegram-reader.env'):
+            k,sep,v=l.strip().partition('=')
+            if k.startswith('TELEGRAM_READER_PROXY_'):env[k[len('TELEGRAM_READER_PROXY_'):]]=v.strip().strip("'\"")
+           if env.get('HOST') not in ('127.0.0.1','localhost') or env.get('PORT')!='1443' or not env.get('SECRET'):print('skip local config');return
+           if run('systemctl','is-active','bh26-intake.service')=='active':print('cycle running');return
+           rules=run('nft','list','table','ip','awg_select')
+           if '29461' not in rules or '149.154.160.0/20' not in rules:print('no active rule');return
+           def cnt():return int(re.search(r'counter packets (\d+)',run('nft','list','table','ip','awg_select'))[1])
+           t0=cnt()
+           try:
+            p=sp.run(['setpriv','--reuid=zampolit-reader','--regid=www-data','--clear-groups','--no-new-privs','--reset-env','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import asyncio,ipaddress,runpy,time\nfrom telethon import TelegramClient,connection\nfrom pathlib import Path\nSOURCE='/var/www/zampolit73project/current/telegram_reader/reader.py'\nNETWORKS=tuple(map(ipaddress.ip_network,'91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24'.split()))\nBRIDGE=connection.ConnectionTcpMTProxyRandomizedIntermediate\nNATIVE=connection.ConnectionTcpFull\ndef transport(reserve):\n    if reserve[0] not in ('localhost','127.0.0.1') or int(reserve[1])!=1443 or not reserve[2]:\n        raise ValueError('Expected local reserve')\n    hold={}\n    class SinglePath(NATIVE):\n        def __init__(self,ip,port,dc_id,*,loggers,proxy=None,local_addr=None):\n            super().__init__(ip,port,dc_id,loggers=loggers,proxy=None,local_addr=local_addr)\n            self.args=(ip,port,dc_id)\n            self.kw=dict(loggers=loggers,local_addr=local_addr)\n            self.link=None\n            self.mode='offline'\n            self.first=True\n            self.direct=port==443 and any(ipaddress.ip_address(ip) in net for net in NETWORKS)\n        def failed(self):\n            if self.mode=='direct_mtproto':\n                hold[self.args]=time.monotonic()+90\n        async def disconnect(self):\n            c,self.link=self.link,None\n            if c is not None:\n                await c.disconnect()\n        async def connect(self,timeout=None,ssl=None):\n            await self.disconnect()\n            use=self.direct and hold.get(self.args,0)<=time.monotonic()\n            for native in ([True,False] if use else [False]):\n                self.mode='direct_mtproto' if native else 'local_wss_bridge'\n                self.first=True\n                instance=(NATIVE if native else BRIDGE)(*self.args,**self.kw,proxy=None if native else reserve)\n                self.link=instance\n                try:\n                    limit=min(timeout or 8,4 if native else 7)\n                    await asyncio.wait_for(instance.connect(timeout=limit,ssl=ssl),limit+0.3)\n                    return\n                except (OSError,EOFError,asyncio.TimeoutError):\n                    self.failed()\n                    await self.disconnect()\n                    if not native:raise\n                except BaseException:\n                    await self.disconnect()\n                    raise\n        async def send(self,data):\n            c=self.link\n            if c is None:raise ConnectionError('transport closed')\n            try:return await c.send(data)\n            except (OSError,EOFError):\n                if self.link is c:self.failed()\n                raise\n        async def recv(self):\n            c=self.link\n            if c is None:raise ConnectionError('transport closed')\n            try:\n                if not self.first:return await c.recv()\n                data=await asyncio.wait_for(c.recv(),4.5 if self.mode=='direct_mtproto' else 8)\n                self.first=False\n                return data\n            except (OSError,EOFError,asyncio.TimeoutError) as exc:\n                if self.link is c:self.failed()\n                raise ConnectionError('transport unavailable') from exc\n    return SinglePath\n\nclass RoutedClient(TelegramClient):\n    def __init__(self,*args,**kwargs):\n        if kwargs.get('connection') is BRIDGE and kwargs.get('proxy'):\n            kwargs['connection']=transport(kwargs.pop('proxy'))\n        super().__init__(*args,**kwargs)\n\ndef prepare():\n    module=runpy.run_path(SOURCE,run_name='reader_service')\n    entry=module['main']\n    daemon=module['ReaderDaemon']\n    scope=entry.__globals__\n    if scope.get('TelegramClient') is TelegramClient:\n        scope['TelegramClient']=RoutedClient\n        previous=daemon.status\n        async def routed_status(self):\n            result=await previous(self)\n            link=getattr(getattr(self.client,'_sender',None),'_connection',None)\n            result['transport']=getattr(link,'mode',result.get('transport'))\n            return result\n        daemon.status=routed_status\n    return entry\n\nimport asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\nproxy=('127.0.0.1',1443,sys.stdin.readline().strip())\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=transport(proxy)\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  assert c.mode==('direct_mtproto' if mode=='direct' else 'local_wss_bridge')\n  step='protocol'\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-t)*1000),flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\n\nclass Broken(NATIVE):\n async def connect(self,*a,**kw):raise ConnectionRefusedError()\nasync def main():\n global NATIVE\n original=NATIVE\n for x in range(2):\n  NATIVE=original\n  await check('direct',x)\n  NATIVE=Broken\n  await check('bridge',x)\n  await asyncio.sleep(1)\nasyncio.run(main())"],input=env['SECRET']+'\n',text=True,cwd='/',timeout=68,stdout=sp.PIPE,stderr=sp.DEVNULL)
+            print('check',p.returncode,'NAT delta',cnt()-t0)
+            for l in p.stdout.splitlines():
+             if re.fullmatch(r'(direct|bridge) [0-4] (?:init |connect |protocol )?[A-Za-z0-9_]+ [0-9]+',l):print(l)
+           except Exception as e:print(type(e).__name__)
+          ab()
+          
+          print('checkreader',checkreader())
+          def count():
+           return int(re.search(r'counter packets (\d+)',do('nft','list','table','ip','bh_via_awg'))[1])
+          s=count()
+          p=sp.run(['systemd-run','--quiet','--wait','--pipe','--collect','--unit=bh-route-probe','--slice=bhroute.slice','-p','DynamicUser=yes','-p','RestrictAddressFamilies=AF_UNIX AF_INET','-p','IPAddressDeny=any','-p','IPAddressAllow=127.0.0.1/32 91.108.56.0/22 91.108.4.0/22 91.108.8.0/22 91.108.16.0/22 91.108.12.0/22 149.154.160.0/20 91.105.192.0/23 91.108.20.0/22 185.76.151.0/24','-p','RuntimeMaxSec=27','/opt/zampolit73-telegram-reader-venv/bin/python','-I','-B','-c',"import asyncio,collections,logging,secrets,sys,time,os\nfrom telethon.network import connection\nfrom telethon.network.mtprotoplainsender import MTProtoPlainSender\nfrom telethon.tl.functions import ReqPqMultiRequest\nfrom telethon.tl.types import ResPQ\nfrom telethon.client.telegrambaseclient import DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT\nlogging.disable(logging.CRITICAL)\nassert (DEFAULT_DC_ID,DEFAULT_IPV4_IP,DEFAULT_PORT)==(2,'149.154.167.51',443)\nlog=collections.defaultdict(lambda:logging.getLogger(\"check\"))\n\nasync def check(mode,idx):\n c=None\n t=time.monotonic()\n step='init'\n try:\n  cls=connection.ConnectionTcpFull if mode=='direct' else connection.ConnectionTcpMTProxyRandomizedIntermediate\n  c=cls(DEFAULT_IPV4_IP,443,2,loggers=log,proxy=proxy if mode=='bridge' else None)\n  step='connect'\n  await asyncio.wait_for(c.connect(timeout=4),5)\n  step='protocol'\n  sender=MTProtoPlainSender(c,loggers=log)\n  nonce=secrets.randbits(126)\n  a=await asyncio.wait_for(sender.send(ReqPqMultiRequest(nonce=nonce)),5)\n  ok=isinstance(a,ResPQ) and nonce==a.nonce\n  print(mode,idx,'matched' if ok else 'invalid',round((time.monotonic()-t)*1000),flush=True)\n except Exception as e:print(mode,idx,step,type(e).__name__,round((time.monotonic()-t)*1000),flush=True)\n finally:\n  if c:\n   try:await asyncio.wait_for(c.disconnect(),1.5)\n   except Exception:pass\n\nasync def main():\n global proxy\n sys.path.insert(0,'/opt/bh26-collector/transport-1.12.0')\n from proxy import tg_ws_proxy as bridge\n from proxy.config import proxy_config\n proxy_config.fallback_cfproxy=False\n proxy_config.cfproxy_worker_domains=[]\n proxy_config.cfproxy_user_domains=[]\n proxy_config.pool_size=1\n proxy_config.host='127.0.0.1'\n proxy_config.proxy_protocol=False\n bridge.ws_pool.reset()\n bridge.cf_worker_pool.reset()\n secret=os.urandom(16)\n async def handle(r,w):\n  try:await bridge._handle_client(r,w,secret)\n  finally:w.close()\n server=await asyncio.start_server(handle,'127.0.0.1',0,backlog=1)\n async with server:\n  proxy=('127.0.0.1',server.sockets[0].getsockname()[1],secret.hex())\n  await check('bridge',0)\n  await bridge.ws_pool.close()\nasyncio.run(main())"],timeout=32,capture_output=True,text=True)
+          print('bh reserve',p.returncode,count()-s,[l for l in p.stdout.splitlines() if re.fullmatch('bridge 0 [A-Za-z0-9_ ]+',l)], re.findall(r'^([A-Za-z]+Error):',p.stderr,re.M))
+          print('date',run('date','-u'))
           
           DIAGNOSTIC
           cat >"$work/cert" <<'CERT'
