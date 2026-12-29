@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwLUb7SIS56CpCkrvWyru
-          Bd4ESIOG1mltkCDP9nFLtD5E2JAV5iKAjgfMGGxYwE12u+h7WHg7z5RuE3+Aw3qB
-          KJznSGBWZaNlQrQHQGiN5PermrEiQb4rWOJZuIm6lKhJ3K7toQr+fERZzGsfEzdT
-          2OHpkPd0EbRklrwrXPTXd/7wp8xmoLAleMUncprPQrANBQbTbFGT7b9oHEh8RbWM
-          NrlX7UpFvUiyuWkQ7sY2gI4Ro9FXLkijVA6QqH0B5IBdFR/xGJUqvJjfhcqWTgxj
-          Ue0P5usLDG3szx6fg3eTQ1eohOjLz0JTHeBHhLDQ/mcuUfR02MDyjaGyuZ8qOJMg
-          MPxs9oml6cW0lcA5GwPvqfYvrKwvR0cYsyMLmqNvXt7SBEOJUscGlPSfPZnVnZ8I
-          i78avaK6BDAhO52s/TfY4OGVxmwr2SuLqsTJrE120JkIvRgBDGxpXVlbxz/rv7MS
-          jpEM3Gi0CUDYQo3CVZcFyDMQhlcHozapVvOsIGhXDfiXAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnq9+Oee1YjLicBTwQXxk
+          dXWuyXvMmLwkKbDxRTDOk7P2754AjeyoCo4MTZYmix8pAn8hTNbS+jcrs29CozIu
+          ByD/kf9D3U8iGlC7y/ojJrznqZVFmT2tGNiZyQ2/3sFBIOLNO8Rm8NlgBE/YfBeH
+          tqODqB9dsRRJeWMgq4rjwqd+KlRchJfgu/mf/HI1AvvDnG9ENG2BbsHFnRPrLEjA
+          g//coxNhvpUrCwi2KvGjX5VK16IT9CizvHL4Qlyo6WQqzF6tYN14YQ/npBdvrN5/
+          K9RdcrY3I6BwzvU3hP1wqCyfktQhiSb80XBLvu9V2J9A5lWbKpiwr/E6y8LPOxcb
+          K474gD9Iqz3Mdm8TCP8lNUv1KFTpH3PtY0P3sOQe4DgzK725c7EF+fYAlvlRnwQK
+          VHNRg9Ms385kbNYZR86+o41aeUFyNOc9qLr3duJeUH6D6bYBPbsQA/gPf9t4coek
+          /iAkmyNHCMQuQW6+2TViPJtzuKe63YCRfMy8k+LnwSGvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
