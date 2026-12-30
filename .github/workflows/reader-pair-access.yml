@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuApK1Bmf4mFgPXfQSxMa
-          tONDMvmg8vG0GECIj4++iC48CpPoyh/KTTvbS4MgsSbxhZ/LosUM3WarN9H1MQWb
-          +C4Qd98JPYtvq8knMRm7VI85+Muf8lNmTIYM+gHEulJX8323JO7B8gJjgHhpDPBt
-          UxZlApf5X7l8CvCXt6cKUgnxlXD3XNtE8z3DjWsyUEeswFsCt1y/w82OskZqHXy9
-          KPUBzD2LQKLVuLlrhD0wPMQzYpDHjJSWLCgDP+LAKA4I/GQvseJQsMFcoMZdY/V2
-          N59r1mAK7BMmhhfxHTUUac+b+DI2rpB0Cq/Tr6q21Zx2fsaVtQGHmObxOiLaPcmn
-          CTGjm9Vpp/nQLKTs1gI93H04Lub/BWEF0X2KPkccasLum2wKeTXMP6X3pAcW943l
-          5HKC95uAQhO5JGK/7BCD9oV+xsotyKCI5ilHQPwiEZb1KoDlSmlPzed32mQL4owq
-          HDkSXmbudq80RnpEZMzZ8zzbVUjZ9cjLpgKNE1CYR3l3AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1+Cbjcii32rqrTEkBzp9
+          WTISqS0b7rYa/cT6u76hR+v9+N9eDszk7KuO/oI3C6h/67UNbkJwF+8i++Rt9Jk0
+          DIWIyXUaXkgeR1KXXhXVmzqddKHu4bHDucfeRUTZRZMxOriRE2czODxXsw/ehkYx
+          twXyRZ7iZB9B7GWxmAlUahIUZ9lJnH+fCEs5+bvG8h/Bajjj6GDkX6hfb1M7puEf
+          nhUmG7QoC7PfyEvAYWdhi0lGaaOGFDVzSnBWOxG08U7LvzZINjMze/Qos6bVTiAx
+          bgSh977Xpj8v9YyY4ZJ5vBJl8ED95yfNJ8pIDn54ozeizYXJaAVs8It4+GFvhZlY
+          O3te0NJx1VrJ9lE5e71k2ioyiqwDJbkD1vcxXEuhh8OCF1ZWoHgKIOpszhlHHML3
+          ASN7tzVKrvNNIU4L0TZIeWoCfxpEQlJNg/TTQRLREziYvKESKHrTguHxjYbgUQ7E
+          5sSBHpHjOTKYhPtnrpCJsP0G97gJkmW92RP/unTbpuHfAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -82,7 +82,7 @@ jobs:
                   for r in 'nl':
                    d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
                    z.append([r,d.execute('select max(stamp),count(*) from work_inbox where stamp>=1798574400').fetchone(),d.execute('select count(*) from work_pending').fetchone()])
-                  return {'stats':z,'files':{n:Path('/opt/bh26-collector',n).read_text() for n in ['gate.py','dispatch.py','selection3.py']}}
+                  return {'stats':z,'files':{n:Path('/opt/bh26-collector',n).read_text() for n in ['gate.py','dispatch.py']}}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
