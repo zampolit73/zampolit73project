@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA1+Cbjcii32rqrTEkBzp9
-          WTISqS0b7rYa/cT6u76hR+v9+N9eDszk7KuO/oI3C6h/67UNbkJwF+8i++Rt9Jk0
-          DIWIyXUaXkgeR1KXXhXVmzqddKHu4bHDucfeRUTZRZMxOriRE2czODxXsw/ehkYx
-          twXyRZ7iZB9B7GWxmAlUahIUZ9lJnH+fCEs5+bvG8h/Bajjj6GDkX6hfb1M7puEf
-          nhUmG7QoC7PfyEvAYWdhi0lGaaOGFDVzSnBWOxG08U7LvzZINjMze/Qos6bVTiAx
-          bgSh977Xpj8v9YyY4ZJ5vBJl8ED95yfNJ8pIDn54ozeizYXJaAVs8It4+GFvhZlY
-          O3te0NJx1VrJ9lE5e71k2ioyiqwDJbkD1vcxXEuhh8OCF1ZWoHgKIOpszhlHHML3
-          ASN7tzVKrvNNIU4L0TZIeWoCfxpEQlJNg/TTQRLREziYvKESKHrTguHxjYbgUQ7E
-          5sSBHpHjOTKYhPtnrpCJsP0G97gJkmW92RP/unTbpuHfAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAvaGndjcB54r9VslI/MeE
+          Cm4qSdHQ6F8Bdl/2swnE3WKdfCtD1R0lS7tWiwN5je4dRMz0j95arVRZQpXGO1kw
+          VGNF+oNKDc/yo24HbpcleD7nycOus6WmrHlStvQNseK2H0WHxS7YYevhr7ks5N0Q
+          NgjthPcBYOWSBdHKNXFgV+bd2fC/F1EQJF++BhlygdOTIueRPS2WvFOPzQ5OpsgB
+          h9Q/doofS5t7ep1SoYB+XE2QtAwEbalij2qxgw1wqa0rS2zODzYew5OKSPr0/zJ1
+          d/OUU1lYo/2DcSqlGkUByXAh0XPnjNhBmJEfSCgIeaP6Vm7DV71HIVxHnqaIKfpC
+          wns2x7xKCcxKG9CuurDEleuVfCK9oNMs/Yt/AXp0EPsu2FLQvvDnMAx3/dA1g7Ot
+          46KlxZ90BpB82htL3UWWQtd/hcvDGz0O0R5yThQWJr/AABZCLo8fqB7sElAAceZJ
+          wEJx4FayccYypbFom5wXyiKCa4Sj/vtXorelqLubEm9LAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,12 +77,13 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='dbaa1021726b964576aaf7ba671b580e337694f11addc08dfe7cd53f3bde3b4e':return [95]
               try:
+                  import ast
+                  script=Path('/opt/bh26-collector/read3.py').read_text()
+                  names=set('label families levels normalized floor_value quote rate_check attributed valid_project_code corroborated market_fields clue align'.split())
+                  fn=[n for n in ast.parse(script).body if isinstance(n,ast.FunctionDef) and n.name in names or isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs']
+                  fold=json.loads((base/'bh3-index-v1').read_bytes())
                   db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  z=[int(time.time()),db.execute("select * from delivery_gate order by slot desc limit 2").fetchall(),db.execute("select * from union_stats order by slot desc limit 1").fetchone(),db.execute("select status,count(*) from bh3_ai group by status").fetchall()]
-                  for r in 'nl':
-                   d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
-                   z.append([r,d.execute('select max(stamp),count(*) from work_inbox where stamp>=1798574400').fetchone(),d.execute('select count(*) from work_pending').fetchone()])
-                  return {'stats':z,'files':{n:Path('/opt/bh26-collector',n).read_text() for n in ['gate.py','dispatch.py']}}
+                  return {'stats':[len(fn),fold[0],len(fold[1]),db.execute('select slot,profiles from delivery_gate where profiles>0 order by slot desc limit 1').fetchone(),db.execute('select count(*) from bh3_drafts').fetchone()],'script':ast.unparse(ast.Module(fn,[])),'sel':Path('/opt/bh26-collector/selection3.py').read_text()}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
