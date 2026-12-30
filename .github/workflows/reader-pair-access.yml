@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzaTyf7G/I6673Qc+QKYP
-          WfLfgzvq0o6CLQ9UbXQsUA2FRwpYtRDxszm9eJQKgAs9NGgnSUha31g7j16WMkxB
-          p3v8SjuDI/po4Y4vdPNsxqCA18O88b3MyNnAS2lxN9iqeNmdyn55RHJ5B23KICd5
-          DA74HSHPODi7l3h06P+cQ3DjRzgtlOQwjnKq8IWzaFpY5CIPvQzvfMpbzY2sR5x2
-          WaOw0fCpop4TpJB3Cuog9ya7nz4rEMM6nEnP1KFkqebCV1CiiHkgfIUCo6U9Nc8n
-          8Z+38eZkgtK+PODW/xY2B+I43EIYzOzYGitu+RsTxl9H59kp2LJGgudrcDbXp5cG
-          AxbWg5zEJMsF7/HW4XFSSHb2XDDN6xeMmZNlBkseoGcyUJFhDIb0zMa8ExRINGD5
-          cv8vbhPESFdhwTdCAs8LX6zsVicH6BmyYWirFU8+lo9/2+vQok7G4aoDa/19X37B
-          wHWyt4jWqrNQikL/MhmuxmTjnKHenb6V3TFhjFZRRMRRAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuApK1Bmf4mFgPXfQSxMa
+          tONDMvmg8vG0GECIj4++iC48CpPoyh/KTTvbS4MgsSbxhZ/LosUM3WarN9H1MQWb
+          +C4Qd98JPYtvq8knMRm7VI85+Muf8lNmTIYM+gHEulJX8323JO7B8gJjgHhpDPBt
+          UxZlApf5X7l8CvCXt6cKUgnxlXD3XNtE8z3DjWsyUEeswFsCt1y/w82OskZqHXy9
+          KPUBzD2LQKLVuLlrhD0wPMQzYpDHjJSWLCgDP+LAKA4I/GQvseJQsMFcoMZdY/V2
+          N59r1mAK7BMmhhfxHTUUac+b+DI2rpB0Cq/Tr6q21Zx2fsaVtQGHmObxOiLaPcmn
+          CTGjm9Vpp/nQLKTs1gI93H04Lub/BWEF0X2KPkccasLum2wKeTXMP6X3pAcW943l
+          5HKC95uAQhO5JGK/7BCD9oV+xsotyKCI5ilHQPwiEZb1KoDlSmlPzed32mQL4owq
+          HDkSXmbudq80RnpEZMzZ8zzbVUjZ9cjLpgKNE1CYR3l3AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -71,7 +71,21 @@ jobs:
               os.umask(0o077)
               if os.getuid()!=0:return [79]
               import hashlib
-              return [[n,hashlib.sha256(p.read_bytes()).hexdigest(),p.stat().st_size,p.stat().st_mtime,p.stat().st_uid,p.stat().st_mode&0o022] for n in ('gate.py','dispatch.py','read3.py','selection3.py') if (p:=Path('/opt/bh26-collector')/n).is_file() and not p.is_symlink()]
-          print(json.dumps(main()))
+              for name,digest in [('read3.py','574ad29186b602a3969890fde0256a53660b51a7912f189ef90382a52407ff70'),('gate.py','56bca9bd8df0d9a8fb54e5e4f7d7638265529c000e2f9c3932e173fc76e1a7dc'),('selection3.py','c5b4afd28d7693f98ccc50db0c27619bcc0c0829123aa78270e68d5532fbd789')]:
+                  p=Path('/opt/bh26-collector')/name
+                  if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
+              dp=Path('/opt/bh26-collector/dispatch.py')
+              if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='dbaa1021726b964576aaf7ba671b580e337694f11addc08dfe7cd53f3bde3b4e':return [95]
+              try:
+                  db=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  z=[int(time.time()),db.execute("select * from delivery_gate order by slot desc limit 2").fetchall(),db.execute("select * from union_stats order by slot desc limit 1").fetchone(),db.execute("select status,count(*) from bh3_ai group by status").fetchall()]
+                  for r in 'nl':
+                   d=sqlite3.connect('file:/var/lib/private/bh26-reader-'+r+'/bh26-window-v1.sqlite?mode=ro',uri=True)
+                   z.append([r,d.execute('select max(stamp),count(*) from work_inbox where stamp>=1798574400').fetchone(),d.execute('select count(*) from work_pending').fetchone()])
+                  return {'stats':z,'files':{n:Path('/opt/bh26-collector',n).read_text() for n in ['gate.py','dispatch.py','selection3.py']}}
+              except Exception as e:
+                  import traceback
+                  return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
+          print(json.dumps(main(),separators=(',',':')))
           PYTHON
           echo
