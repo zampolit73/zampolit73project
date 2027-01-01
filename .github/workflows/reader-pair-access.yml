@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqDLxtLEzZBqhswbUdwRS
-          ueEeVfSgSiueqpoRVWN7dnMTygyJz4Wo+0P1AWnzQcSmVxcUWgd1VyUEa5xGufYQ
-          SHOLxfpD/8d0zDy9byWWpn0xk88MMqHDBLH3CndMQ6M3Psa+hQaDurJ7xe1Fbw5X
-          SO6t4i9E8BRoHPB8CoPiF1/6mMWjverdNJhtPqFGeiye0AzRPT8qtUHzH2LBgo+o
-          oZAaKvN7d7OOJhl7g7Ba7ih11999Ip5CW/8Iu3qpn5Mg61Jp3uCYW9/HdKLtdyUW
-          5NgZgUI8sFlhjiDnRkePC081PIAC4WvkqLKj8O/U0rB2aU+vF2wdB674b6Nq2l3t
-          bQqaaLbybHOwk5z7VJzbMppqP5n9tOdY0c+z1YWuqZoRDYF6Vv0vImAvspsurUWj
-          GP1U6pOKUyXj4OWN5+Y/GLll2WJa5982i2LpPh19436LxQ8XmhRw1NV+ciVXcoHp
-          1YA5BQIm/eqQ7R51NA8WzSK1noyQ68gU370WUiyFYirzAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0LsR0IK9QcUkaHlJgWaI
+          KUOuw54Nms+aqONIgK/ES0I5UbRHUlW+uHlJijHPHGDfwFznvOt1uTlwQzOFuXlI
+          FemmVXFP3437LfhLhskdIsGO4yid6vDQrt5kdLCHpY7F21RvpCtZxxr9cLJEz8gr
+          yqrFVncIfXGiRyPfbOKTzlejksWFOawGJUmnFSuxBJbvZJ3fk2P4cxdYl4rAFHuQ
+          bY1cJVNGealOmE4KEVb52k5DHKlw6sV4vuXz8JwrhdiiJBGrrvt6iCIvGauEEukL
+          vlT0u/ekKmreYeG2jSyomHt6tFYxaOcExdvkDBTMHHIvWxRZEBupr1RpJnZ+zR3S
+          QCWWKbGJR+ps/fSf4pPhLu26OUu4XxyruBjyCb1A04kH8jRtTso/sc4akZ/Y9cmi
+          VswAvtxrywRA0HWSO1aA8LUGZP6NKBQEbyCmkgIW1sWHUIseV9aRX46d5U5spPqt
+          lusnQuQOCn6wlG0/hBLlPf/bs7ur/U4Cf4QEyNZTB2+xAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -81,24 +81,15 @@ jobs:
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='da140503ae764dea3440a8da0be513f25411dc07d178e6acff6cd91ac630439b':return [95]
               try:
                   import re
-                  code=(dp.parent/'read3.py').read_text().splitlines()
-                  need=set()
-                  for i,l in enumerate(code):
-                      if re.search('1799798400|20270113|2027.01.13|work_pending|bh4_read_fault|ChannelPrivateError|\\btries\\b|\\bJanuary\\b',l):need.update(range(max(0,i-2),min(len(code),i+3)))
-                  snippets={i+1:code[i][:290] for i in sorted(need) if not re.search('password|token|session|api_hash|api_id|phone|secret',code[i],re.I)}
-                  def opened(path):
-                      con=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)
-                      con.execute('pragma trusted_schema=off')
-                      return con
-                  a,b=[opened(Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite') for k in 'nl']
-                  p=b.execute('select did,channel,forum,floor,tries from work_pending w join work_peer p using(ref)').fetchall()
-                  source=[(ch,f,t,n,a.execute('select floor,forum from work_peer where did=?',(d,)).fetchone(),a.execute('select count(*),max(stamp) from work_peer join work_inbox using(ref) where did=? and stamp>=?',(d,t)).fetchone()) for d,ch,f,t,n in p]
-                  db=opened(base/'runs.sqlite')
-                  service={}
-                  for unit in ('bh26-intake.timer','bh26-intake.service','bh26-collector.service'):
-                      s=subprocess.run(['systemctl','cat',unit],capture_output=True,text=True).stdout
-                      service[unit]=[v[:190] for v in s.splitlines() if re.search(r'1799798400|20270113|2027-01-13|OnCalendar|OnUnitActiveSec|RuntimeMaxSec',v) and 'Environment' not in v]
-                  return dict(now=int(time.time()),source=source,recent=db.execute('select * from delivery_gate order by slot desc limit 3').fetchall(),services=service,lines=snippets,total=len(code),tables=[x for x, in b.execute("select sql from sqlite_master where name in ('work_peer','work_pending','bh4_read_fault','bhwindows','topics')")],snaps=[p.name for p in base.glob("pre-bh[45]0-*")])
+                  v=(dp.parent/'read3.py').read_text().splitlines(True)
+                  ranges=[(213,220),(260,275),(349,371),(662,687),(727,817),(1584,1621)]
+                  ok={i+1:s.rstrip('\n') for i,s in enumerate(v) if any(a<=i+1<=b for a,b in ranges) or re.search(r'get_dialogs|GetDialogs|iter_dialogs|access_hash|work_peer SET access|^async def |^def .*?(?:pending|private|dialog|warm)|1799\d{6}|2027|until<|2432[45]',s)}
+                  ok={i:s for i,s in ok.items() if not re.search(r'api_id|api_hash|password|secret|phone|session|authorization_key',s,re.I)}
+                  src=sqlite3.connect((Path('/var/lib/private/bh26-reader-l')/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
+                  row=src.execute('select p.floor,p.last,p.off,m.started,m.tries,f.stamp,f.reason,p.channel,p.forum,(select count(*) from work_inbox i where i.ref=p.ref),(select max(stamp) from work_inbox i where i.ref=p.ref) from work_peer p join work_pending m using(ref) left join bh4_read_fault f using(ref)').fetchall()
+                  d=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  t=d.execute('select count(*),count(distinct customer),count(distinct vendor) from bh4_routes').fetchone()
+                  return {'fault':row,'history':t,'code':ok,'end':v[-1].endswith('\n')}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
