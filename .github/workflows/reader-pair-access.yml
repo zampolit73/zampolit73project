@@ -26,15 +26,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAw28Y2ylKWe2Ej3lbcS1o
-          hZSoIkvJrFGJ33ZkhY2iZ+/7634WA3aO0KEbhTk8TTz/1Tq0IvDEl4f/yDcMjunn
-          NYL/1q2VGNoNoznRe1UDBzSBIaaonGv6heW/r6vEgn1gogGKfuvdL7pHZn631cyp
-          y+y8qyddMsENg/MpiqwM69p/M8F+kuBhQU1NtRHIro8+6QnOrABieEod//nx114+
-          fjBEfkiOId1plpRsxziLcHDmalRlUfaqX+zJlLunzH8peKFc8tMSMRyPv0CQJIUo
-          K7ZODwkq5Qsah7cClw3FgeKFtRt+cXFYeN4YKoNxK7bfM6x5yZo87PkO8+Z7HSiA
-          lnQQ1LcpVvZcISW2eR6SkhkWA6XureSbnidB3xg5SzS6AJ6iVrYE8ccmTEkOkJb+
-          GUSd5uTZAYG80sEmcCBJnSmLTMSj5sXZXXHbOheCAVaGjOAhXcyNRVtmbTO5KKf4
-          skwszwIx7unfiM+/JcKrmtcaemfi4xLHeh3SXwNQ3AQJAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn+1Xzoikbmy/zjupj7Cf
+          Pi8tLQhCafSfMk/z5SghnPSRY9/3yXfq2mhkRWjZjsb6HBZ9uBKrIA+jsNBEpbpR
+          9QjZ5Jcl2/C6iiKRhQwYVl4UQJ37MbwZbSoLSL82IuRoa+KTdHC7g3EwOipSkDr2
+          kzJNLdxdZEPfptEW9LGqD31hQx0dfxpJhRJsR/qx9ICEHfU2D9XI4q5HyJCKXl3w
+          GelN9SSgIRzkMMHrUI+yUCAhZ8d0VuzOlvxWpepcQjcZmSqmjwNVNh5MHjzw6F9n
+          RNNRsHJg1VIQzBcZ6nZFrn0qO1BIS3LVjtoF5M999+unmi06izfpPhILk1NterS9
+          A0xRtkT4D4mDD4KhDGz2HflJyZUvBgKNeqZd8/MWYer5FYohuMHanTu8y3FfIJz7
+          t8wBPWEhL6Fry45gpv3UxUwfhtlrNEvbX5Gguy6AulNUoEWz+cPYm0hT2aV96hBf
+          EsSxhEZgWONjk7AubOzdRGZi1rGCjn+Nx+5BfJ/agzBJAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -51,7 +51,7 @@ jobs:
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
           timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
-            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>/dev/null | tail -1 | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
+            "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>&1 | python3 -c 'import sys,json,re; s=sys.stdin.read().strip().splitlines(); v=s[-1] if s else ""; print(v if re.fullmatch(r"\[[A-Za-z0-9 ,\[\]\x22]+\]",v) else json.dumps([re.findall("[a-zA-Z]+Error",v)[:1],re.findall("line ([0-9]+)",str(s))[-2:]]))' | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
           from pathlib import Path
           slot=int(time.time())//900*900
@@ -212,7 +212,14 @@ jobs:
               if not prior or prior[0]!=slot or not prior[1] or time.time()<=resume:return False
               r=json.loads(prior[1])
               return all(len(r.get(k,[]))==28 and r[k][13] not in (1,6) for k in ('n','l'))
-          print(json.dumps(main()))
+          try:
+
+              import hashlib
+              current={n:hashlib.sha256((Path('/opt/bh26-collector')/n).read_bytes()).hexdigest() for n in ["read3.py","gate.py","selection3.py","dispatch.py"]}
+              print(json.dumps([40]+summary() if current=={"read3.py":"ff669c8faae1222b9cb844314b62c2e3fe74d1d8ab2f7e585522dd5901959b69","gate.py":"5090fb1a9800e28b0faf2f0b407457dce926b30e016cf42b407843adbf922d56","selection3.py":"b9400532fd507c3c47003c05012ac42a2ca9374353748641d2c3d5ed75fda29f","dispatch.py":"482c3e9703eb243986459793edc3bdf7ca6cc72ae2be5eb78b1dac007cdc11e1"} else main()))
+          except BaseException as exc:
+              import traceback
+              print(json.dumps([type(exc).__name__,[t.lineno for t in traceback.extract_tb(exc.__traceback__)[-3:]]]))
           
           
           PYTHON
