@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxCcdbL5fOwf3nfOQwrjT
-          ZtEwqqzAfgvjTRwL+FGuzlIsLrVej2BRZmHPJA3j7b7lAxdmzaWpbWdStKb2T3Ns
-          l0qcnKL7dr4Odk1m2xLCVmVKnBcU55AhFwYnWH2AcSEcrLsDmU1h0AoafY0qVTyz
-          mIl9XgLzwuOd+30F1cBPgkG3Q/aj1jW5tzibnUWZbp7RD6Y1Q4fufNdqb6Fi1RIJ
-          RO2djCgM5IGwtr41LfpFDmin9j7jhnRAhN7iQLsdNgPt/V/FqiqYG2aA1v/M2lNO
-          YvXOoocqcW18z/VeI9FuBxakZ2GC2RvXIXoiaoDi0B9/GpnaEolUi4Y9UYsGCMl0
-          6uhBqYLwzyDmItNVRm/e78CFGq1vLY9oThdH2fM9K85IO3C00n9xUuc5DXdwNr8v
-          Zxg/jmo2YfMqHHOoe9jzadVzHREfvmw0fU7EI9HCLhyfeaDsJ5vXK3vg+IXP16jT
-          fjaTIvV0K2bW1d4dl5TALXd2t8idktlxSCO9HoKFJ4KLAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAkkjpXFn6Oq8WbEQjO3C5
+          cv1OtssePOHodYVbnoUx9AmNy4DQDsxFaS2hzcfRaDaMJqCHjYJ8IbeoMtXUaoo/
+          rbRh91zDIvX73TD/6kkjNl3WQWyuesZeSRbUn6VTjpEVB0/hjCBHmkNZEyUlsxmx
+          ejfYIhCvJi7Q2RfGrNIfLrNUAHwzrOJ+KDkhGByiiAOwctL5k3EqZtgLZnJt0uqz
+          mIt2Ux8plNaPBZg5PMqhfcrv/TdkXdv/TfyFvu8zY0H1jYg8fUareNolbkh9hbeD
+          6FTzrF7Em1MsJ7uEMEi0gB3n9X+kGHIHcmRq3cG0gZuhZ2VtHaqwiJlERrx6UwP6
+          r34fBRbUROOFU2TBtbqezQrk3a5Avt8B85/2G1un7Gb/orkvfKQaf5CUkM4vn12L
+          yVntCfigLU7I6mEOR60FAH3AH69iqlB59ML4CLs5kI0wLVvyTIFK0mcJCVkJio4B
+          OTyppdQoOPJ623SQ2uGBz3KAKA5CwxVwYhc9Kvzy96xpAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -80,32 +80,33 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='3a1c3765598a8c5cddb38fc3e666738887bdabb243e181b4884548398ffd47dc':return [95]
               try:
-                  import ast,shutil
-                  folder=dp.parent
-                  src={n:(folder/n).read_text() for n in ['dispatch.py']}
-                  nodes=ast.parse((folder/'read3.py').read_text()).body
-                  names='label families levels normalized floor_value quote rate_check attributed valid_project_code corroborated market_fields clue align'.split()
-                  src['classifier.py']=ast.unparse(ast.Module([n for n in nodes if isinstance(n,ast.FunctionDef) and n.name in names or isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs'],[]))
-                  def db(p):return sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
-                  def du(path):
-                   return int(subprocess.check_output(['du','-sx','-B1',str(path)]).split()[0])
-                  c=db(base/'runs.sqlite')
-                  sizes={k:du(p) for k,p in [('base',base),('N',Path('/var/lib/private/bh26-reader-n')),('L',Path('/var/lib/private/bh26-reader-l')),('logs',Path('/var/log')),('code',folder)]}
-                  sizes['backups']=sum(du(p) for p in base.glob('pre-*') if p.is_dir() and not p.is_symlink())
-                  out={'df':shutil.disk_usage(base),'sizes':sizes,'snap':[p.name for p in base.glob('pre-bh40-*')],'latest':c.execute("select * from delivery_gate order by slot desc limit 2").fetchall(),'quality':json.loads(c.execute('select counts from union_stats order by slot desc limit 1').fetchone()[0]),'src':src}
-                  out['ai']=[x[0] for x in c.execute("select sql from sqlite_master where name in ('bh3_ai','bh3_api_gate','bh3_research','bh3_review_queue')")]
-                  out['indices']=[[k,len(json.loads((base/k).read_bytes())[1])] for k in ['bh3-index-v1','bh4-index','bh4-replies'] if (base/k).is_file()]
-                  out['runs']=[(n,d) for n,d in c.execute("select status,count(*) from bh3_ai group by status")]
-                  out['top']=sorted([(du(p),p.name) for p in base.glob('*.sqlite*')],reverse=True)[:6]
-                  for k in 'nl':
-                   d=db(Path('/var/lib/private/bh26-reader-'+k)/'bh26-window-v1.sqlite')
-                   out[k]=[d.execute('select count(*),min(stamp),max(stamp),sum(length(cast(body as blob))) from work_inbox').fetchone(),d.execute('select count(*),sum(floor>=1798747200),sum(forum),min(floor) from work_peer').fetchone(),d.execute('select count(*) from work_pending').fetchone(),d.execute("select sql from sqlite_master where name='work_inbox'").fetchone()]
-                  out['log_sizes']=[du(Path('/var/log')/k) if (Path('/var/log')/k).exists() else 0 for k in ['journal','nginx','syslog','auth.log','audit']]
-                  out['copies']=[(p.name.split('-')[1][:14],du(p),int(p.stat().st_mtime)) for p in base.glob('pre-*') if p.is_dir() and not p.is_symlink()]
-                  out['retention']=[x[:160] for x in (folder/'read3.py').read_text().splitlines() if 'delete from work_inbox' in x.lower() or 'delete from delivery' in x.lower() or 'bh4_feedback' in x]
-                  out['budget']=c.execute("select count(*) from bh3_api_gate").fetchone()
-                  out['schema']=[row[0][:220] for row in c.execute("select sql from sqlite_master where name in ('bh4_routes','bh4_evidence','bh4_daily','bh3_drafts','bh3_levels')")]
-                  return out
+                  import hmac,re,ast,collections
+                  snap=base/'pre-bh40-1798785000'
+                  db=sqlite3.connect(':memory:')
+                  src=sqlite3.connect((snap/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  src.backup(db);src.close()
+                  db.execute('pragma trusted_schema=off')
+                  sel={'__name__':'verify'}
+                  exec((dp.parent/'selection3.py').read_text().split('# Separate process')[0],sel)
+                  rs=sel['check']()
+                  aud,sec=sel['private']
+                  ts=1798747200
+                  def compare(code,people):
+                      code=code.replace("f=base/n","f=Path("+repr(str(snap))+" )/(role+'.sqlite')")
+                      env=dict(Path=Path,sqlite3=sqlite3,json=json,time=time,re=re,hmac=hmac,hashlib=hashlib,os=os,subprocess=subprocess,stat=stat)
+                      exec(code[code.index('def shared_jobs'):code.index('audiences,secure={},[]')],env)
+                      preview={}
+                      out,stats=env['shared_jobs'](db,ts,aud,people,preview=preview)
+                      rows=preview['tiers']
+                      mix=collections.Counter(str(v['role'])+str(v['tier']) for v in rows)
+                      why=collections.Counter(v['reason'] for v in rows)
+                      detail=[(o['role'],(o.get('job') or o['sources'][0])['title'],o.get('confidence',''),[q.get('score') for q in o.get('candidates',[])]) for o in preview['records']]
+                      return [stats,mix,why,detail[:20]]
+                  old=(dp.parent/'gate.py').read_text()
+                  subset=[r for i,r in enumerate(sec) if i in (1,2,3,4,5,11,12)]
+                  before=compare(old,subset)
+                  full=compare(old,sec)
+                  return {'before':before,'full':full,'approved':len(rs)}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
