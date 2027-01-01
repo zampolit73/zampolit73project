@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEArrIlP8f/KyWm83p01tOn
-          JJsP7TzLEEgPqbl8TVfPDDQBRNns+EuJahldTMe2hNONmnrzPJlnKCbYmXy10eAe
-          MUc2gvodB7rA9yOhPzPs1ZUchvyDxGqH6JMnY5Lt0Da2KgnlQ+LaYRi45ZdedBHg
-          9fQp0SyWfNN8tOG4dfxJhw2eWq7wfrHzTQs1Kl8xxaAuc5/ofEQa+MWbixtXw/3l
-          oA3BZjovLyMSwJgG/tOyrUQmCp4chfKlM3vSaYrUw0rOjsxKutvzidH1yOAnb3cb
-          seM33hin9dwzKlPOPpYODTEaNUjrY1ZOSttZE0P3IUWu4ntuTnV5jroNofPDsgcK
-          kmjO5Xp2YfBOT4kKydQEt/HZ1zy5GDWmkcWkbQYKnVbpH8IZ1L8sP4pTBg4ZajNM
-          ovQkmnHxOuh6Kspdqyv6XbzllldJeQQMNB4QjSTbox5yZtVSqZfXEJh5SZYbs6fl
-          1lGIcs3sjI+QNUF1Gpt98kL9gVkys/UwftwxWE2XY6prAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuCEVs5BF4UB6h4GmDqwh
+          qdI04+/UodN5KEMU6fWUX8lPtZ59IYLGuGw03+hCZ1fPdqgTKYnGDRJHTMBUznpc
+          2URmF+3Iq9yYPwGRXC4a4AKxQeaYQI3XL2ZEatCRbiQV51Kxgibc+1RPMscCjtIC
+          o3ma+HTLv/ozFF32ZxLx/UI2DNSjywjAP1nDKOHMcajtgbdFiTlNH3Ciar5zrjOC
+          0vmDNgBtrqzSPqMtFA2HyZnBW/VeBBN/WKHUR27csTwidD0DHUpOqssIzA6ExWex
+          yxvelYzGH6/AxPwQSoZDhcEl4cYTzl03KeYAe5jcBKJ653YweCf/Wq8bUW2AxdFv
+          I14vNg4fwJWBr1fnXheAKkKaj4RBkIq1HOnX264T5NhlL8gGxEMCohV9lc0EZZXZ
+          8Rm7DKpuVZ9a3vaFK3egBIvClmgEqyxI1bVfZoYCVCLJSLGCYcbw8mscb36PnPmd
+          iXYoVKGKjj2/8xOVwvvwm0q8NcNpulIuio4SoiPCwNv9AgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -80,16 +80,12 @@ jobs:
                   import ast
                   r=(dp.parent/'read3.py').read_text()
                   nodes=ast.parse(r).body
-                  parts='\n'.join('\n'.join(r.splitlines()[f.lineno-1:f.end_lineno]) for f in nodes if isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name in 'covered select_window prepare inventory save_input history snapshot_ok stage_list sweep_step witness finish_tail'.split())
-                  c=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  res={'src':{'readerparts.py':parts},'runs':[ [x,[json.loads(v).get(k,[])[10:17] for k in 'nl']] for x,v in c.execute('select slot,result from runs where result is not null order by slot desc limit 3')]}
+                  parts='\n'.join('\n'.join(r.splitlines()[f.lineno-1:f.end_lineno]) for f in nodes if isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name in 'check_group assess_group ledger_init save_input sync_work work_batch confirm_quiet'.split())
                   d=sqlite3.connect((Path('/var/lib/private/bh26-reader-l')/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
-                  res['pending']=d.execute("select floor,ceiling,last,started,tries,p.off=0,p.forum from work_peer p join work_pending using(ref)").fetchall()
-                  res['forums']=d.execute("""select a.tries,t.total,t.dated,t.complete,f.result,f.reported,f.actual,f.extra,case when c.ref is null then 0 else 1 end,(select count(*) from topic_probe x where x.stop=a.stop and x.ref=a.ref and done=1) from topic_attempts a left join topics t using(stop,ref) left join forum_audit_v1 f using(stop,ref) left join topic_conflict c using(stop,ref) where a.stop=(select max(stop) from bhwindows)""").fetchall()
-                  res['schema']=[x[0] for x in d.execute("select sql from sqlite_master where name in ('topic_probe','topic_history','topic_index','list_witness','topic_pages','topic_last')")]
-                  res['progress']=d.execute("select done,count(*) from progress where ts=(select max(stop) from bhwindows) group by done").fetchall()
-                  res['flags']=[x for x in r.splitlines() if 'topic_conflict' in x or 'def inventory' in x]
-                  return res
+                  win=d.execute('select max(stop) from bhwindows').fetchone()[0]
+                  info=d.execute("select p.channel,p.forum,m.tries,pr.done,pr.off=0,pr.attempts,pr.cnt,(select count(*) from work_inbox w where w.ref=p.ref and stamp>p.floor) from work_peer p join progress pr using(ref) left join work_pending m using(ref) where pr.ts=? and (pr.done=0 or m.tries>0)",(win,)).fetchall()
+                  sw=d.execute("select t.total,t.dated,a.tries,c.reported,c.tid>0,c.prior is not null,(select count(*) from sweep_item i where i.ref=t.ref and i.stop=t.stop),p.planned from topics t left join topic_attempts a using(stop,ref) left join sweep_cursor c using(stop,ref) left join topic_pages p using(stop,ref) where t.stop=? and not complete",(win,)).fetchall()
+                  return {'info':info,'sweep':sw,'grp':[x[:135] for x in r.splitlines() if 'audience' in x][:15],'src':{'readerparts.py':parts}}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
