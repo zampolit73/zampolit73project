@@ -19,22 +19,22 @@ jobs:
         run: |
           set -euo pipefail
           gap=$(( $(date +%s) % 900 ))
-          if [ "$gap" -gt 715 ]; then sleep $(( 900 - gap + 310 )); elif [ "$gap" -lt 310 ]; then sleep $(( 310 - gap )); fi
+          if [ "$gap" -gt 715 ]; then sleep $(( 900 - gap + 320 )); elif [ "$gap" -lt 320 ]; then sleep $(( 320 - gap )); fi
           umask 077
           cd "$RUNNER_TEMP"
           test -n "$VPS_HOST" && test -n "$VPS_USER" && test -n "$VPS_PWD" || exit 2
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtm1aLQNaT3kB5o75XGBY
-          CvSf14uTCOmGOXsG8Vx23tyAiCc1eB2z7IBjHeQOGOHSSL+MFJQr68er7wBUH5Ef
-          dADuWI/Zke3REpXww8Z52xkCLNed6mad3r5j6qhQ5QnxO/FIB2GU50kgmdfvwjAM
-          fLHdgchOOBq+j/EiXZL/zmLmPs9PkPVwOs1WRWEZb52vUZVd0NJAHW+6ltl55dpp
-          kEN0JE9ObiEyEDABLcVEixmx/0Zkv4poAw5rIYyniRvXGv9L/AJqxslRoakqcXyO
-          FjucH25TgvpXck5aACKjA6l+RRU1ep/DNIs3LItiayzs1CuhA3Y8nuSM0Rj2jVJn
-          FmMkP3L8VCuXxkOEcIWSUINrYa83pTo9+zXk3m/s2Y97yug28SmyyCeE9zbjekd5
-          0EpnK2np5WbpuJ2qsmpvNUE2WkkF9tumDDn3hSQyZkM7bkEQW2Nbj6HRugXxe/lw
-          lFPoM7VPcCgxtTL6cu42ODfqaprVK13n1OcnQCtXvIX5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzANAMZsCEpth0lWi5z6q
+          X2WzV+XKV5eccFEP1Cpc4FdPaGbxwG5+1iY5DM/FD+NFMbF3tO5AaPPw3txFxXqu
+          NQGYxJ4+wLpuFvDj/tk62/bbEdwkXwcXtPLNaimh5EQHHaRpNCxK95nqlBuZtfk6
+          be9Q7jj0z5RKw6hz7tjJi+0GS1ym1iEYH6uzrkcnGGLbEHfll6IbIyEeZGTiGRQY
+          p8ZzBH3GjYAAzvJ5jtOXj+KqY4vRwRK4nCURpb2/eWgmYjMAVuZP3NovZepH4ReZ
+          f7jNro539puElLV3OBsPtfrB48ocFjExQUR6FqNU7iBYvi5H5U5fFUx7IxHDHkWA
+          C1gKM2yf2tV2c3hqpq96SpV5nKAet2FX5mJi4080WmO87s8l8tmfz2qXaHFzHQdx
+          Qca99jVZ3eDesIJ0emBUPcZoDtiG5QY9gfVdjNRLCGi8HOoVGRjDWrVeQzTKFHv0
+          c5V04x2106YusBP5cOrvHKvIblfO4rNRzWIu9fcBPNbZAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -52,7 +52,7 @@ jobs:
           ASKPASS
           chmod 700 prompt.sh
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
-          timeout 500 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+          timeout 485 ssh -T -4 -o ConnectTimeout=25 -o ConnectionAttempts=3 -o ServerAliveInterval=12 -o ServerAliveCountMax=5 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>&1 | python3 -c 'import sys,json,re; s=sys.stdin.read().strip().splitlines(); v=s[-1] if s else ""; print(v if re.fullmatch(r"\[[A-Za-z0-9 ,\[\]\x22]+\]",v) else json.dumps([re.findall("[a-zA-Z]+Error",v)[:1],re.findall("line ([0-9]+)",str(s))[-2:]]))' | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
