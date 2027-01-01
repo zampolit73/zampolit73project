@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzGsgSemnutYradq0TjtO
-          8058Grs6yfHSdORAMJfXnGiXgZCSNvkf/YRrQ9FG4yoWtjopYjL+EOwEFxX54eDT
-          fVTL7ekIMSbXGnkd52MGS1cObBGiAgZihLDV00lGurxgei5nEYubbu2J0gRY2Yg3
-          MVJVpZb+81SsIId8GLz/s9nwZ4sxocBVl+M20YzuibTAKbuhUPkAwYwKIG+N4Hms
-          CJQXL53t5rcEK2R9mqPj1CrVua4oEpirfsqqbyEMf7O1L0RqC8R/+Dox1NqSfmb+
-          6Drc9weLXr/uAmM2IW8Y0wpsmhMefQkn917uvpwKB2Ht5oXsq2EpQaouxx4gCwDS
-          fM99gKumL/CX9B+lfRhW8ojS2IDJkzaFOwZ00FjKA8+x48SEwj8uLQDQ88UHyjNL
-          Ic5hM2YckV0JCxhbQD2yqNiAAERU8BlLnBmFMZG/wAMlzBrvMOpgwCUoZ7edxpoY
-          q2z76nTi4ELYLbgxLH9yJ6vMAVdgnHzr17PXJtRmq5JvAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxQtPqNPGDWD/TEB2JSSt
+          hCA7HiJx6OhNfTXcMmjTvPfM2SeHTmKegKn+emv1ntnrzLtORVmzvOdKpkducYoy
+          hM9AsTXG5lxDkwWvZXfntkjBx0/7tOTOMOzmBU3KG1+ftJuKNesYF17ppCEccfl+
+          1amxxjb2xcNsAGku4Ikoojwjd316IieCRkjEDLDNrV53/gici3tVZojbCkNP+mP/
+          vGYwTYQ6+s3BBo2nCo6koqVgDA22H/ShgZwEhkmxiRvsHzVfpVN0OxlGL87+H2xV
+          p6gSiPpdvKhXnx5uPemU66uacpG2WPypF7HMdO0xm+N2VZGN0fou7Efog+ygfSRH
+          dphEgbAIN8qBNbDyRfcbcD6+Yc/JDtttRtsN8CdEgEpDgjCOKK4OuoRxcRs9w8rM
+          bU8ogp0lgcy2vjmkZqYWqmsOdgQA1vGBNL646SrKA4fcGV3Di68ZIucMITe62MuO
+          aPYUWVHhEDZOuNmuXRvPHQh4RWlSfi/Ot4kmZfecn1VlAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -80,16 +80,12 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='da140503ae764dea3440a8da0be513f25411dc07d178e6acff6cd91ac630439b':return [95]
               try:
-                  import re
-                  v=(dp.parent/'read3.py').read_text().splitlines(True)
-                  ranges=[(599,644),(683,735),(1576,1589),(1612,1648),(325,346)]
-                  ok={i+1:s.rstrip('\n') for i,s in enumerate(v) if any(a<=i+1<=b for a,b in ranges) or re.search(r'get_dialogs|GetDialogs|iter_dialogs|access_hash|work_peer SET access|^async def |^def .*?(?:pending|private|dialog|warm)|work_batch\(|unavailable4\(|await heads|await sync_work|[0-9]{10}.*time.time|2432[45]',s)}
-                  ok={i:s for i,s in ok.items() if not re.search(r'api_id|api_hash|password|secret|phone|session|authorization_key',s,re.I)}
-                  src=sqlite3.connect((Path('/var/lib/private/bh26-reader-l')/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
-                  row=src.execute('select p.floor,p.last,p.off,m.started,m.tries,f.stamp,f.reason,p.channel,p.forum,(select count(*) from work_inbox i where i.ref=p.ref),(select max(stamp) from work_inbox i where i.ref=p.ref) from work_peer p join work_pending m using(ref) left join bh4_read_fault f using(ref)').fetchall()
-                  d=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
-                  t=d.execute('select count(*),count(distinct customer),count(distinct vendor) from bh4_routes').fetchone()
-                  return {'fault':row,'history':t,'code':ok,'end':v[-1].endswith('\n')}
+                  p=(dp.parent/'read3.py').read_text().splitlines(True)
+                  for i,j,t in reversed([[215,216,"ensure(1797969600<target and target%900==0 and target<=time.time())\n"],[628,628,"    # Only the existing authorized account can resume a previously private source.\n    # A missing dialog never advances the history floor or changes membership.\n    held6=unavailable4(db)\n    if held6 and time.monotonic()-started<35 and status[3]<8:\n        with db:\n            db.execute('CREATE TABLE IF NOT EXISTS bh6_probe(ref BLOB PRIMARY KEY,stamp INTEGER,state TEXT)')\n        past=dict(db.execute('SELECT ref,stamp FROM bh6_probe'))\n        for ref in sorted(held6,key=lambda v:(past.get(v,0),v))[:1]:\n            if ref not in plan or target-past.get(ref,0)<86400:continue\n            peer,did,forum=plan[ref]\n            if forum or type(peer)!=T.InputPeerChannel:continue\n            async def current6():\n                async for dialog in client.iter_dialogs(limit=500,ignore_migrated=True):\n                    if dialog.id!=did:continue\n                    e=dialog.entity\n                    if type(e)!=T.Channel or any(getattr(e,k,False) for k in ('left','deactivated','min','forum','kicked')):return None\n                    val=dialog.input_entity\n                    if type(val)==T.InputPeerChannel and get_peer_id(val)==did and peer_ref(salt,did)==ref and val.access_hash:return val\n                return None\n            def verdict6(v):\n                with db:db.execute('INSERT OR REPLACE INTO bh6_probe VALUES(?,?,?)',(ref,target,v))\n            verdict6('pending')\n            try:\n                status[3]+=5\n                fresh6=await asyncio.wait_for(current6(),12)\n                if not fresh6:\n                    verdict6('not_visible')\n                    continue\n                lo,hi,off=db.execute('SELECT p.floor,p.ceiling,p.off FROM work_peer p JOIN work_pending w ON w.ref=p.ref AND w.off=p.off WHERE p.ref=? AND p.did=?',(ref,did)).fetchone()\n                if not 0<lo<hi<=target:\n                    verdict6('cursor')\n                    continue\n                status[3]+=1\n                begin6=time.monotonic()\n                page6=await page_rpc(client,F.messages.GetHistoryRequest(peer=fresh6,offset_id=off,offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=16,max_id=0,min_id=0,hash=0))\n                messages6=getattr(page6,'messages',None)\n                if messages6 is None or not messages6 and not off:\n                    verdict6('empty')\n                    continue\n                accept_page(db,ref,did,lo,hi,off,messages6,round(1000*(time.monotonic()-begin6)))\n                with db:\n                    db.execute('UPDATE work_peer SET access=? WHERE ref=? AND did=?',(fresh6.access_hash,ref,did))\n                    db.execute('DELETE FROM bh4_read_fault WHERE ref=?',(ref,))\n                plan[ref]=(fresh6,did,False)\n                verdict6('recovered')\n            except FloodWaitError:raise\n            except RPCError as exc:verdict6('private' if type(exc).__name__=='ChannelPrivateError' else 'rpc')\n            except (TimeoutError,asyncio.TimeoutError):verdict6('timeout')\n            except (ValueError,TypeError,AssertionError,RuntimeError,AttributeError,OSError,sqlite3.Error):verdict6('invalid')\n"]]):p[i:j]=[t]
+                  s=''.join(p)
+                  compile(s,'read3.py','exec')
+                  assert '1799798400' not in s
+                  return [hashlib.sha256(s.encode()).hexdigest(),sum('target' in x and '1799' in x for x in s.splitlines()),int(time.time()),slot]
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
