@@ -7,7 +7,7 @@ permissions: {}
 jobs:
   access:
     if: github.repository == 'zampolit73/zampolit73project' && github.run_attempt == 1
-    timeout-minutes: 12
+    timeout-minutes: 21
     runs-on: ubuntu-latest
     steps:
       - name: BH26 bounded reconnect and persistent delivery queue
@@ -19,22 +19,22 @@ jobs:
         run: |
           set -euo pipefail
           gap=$(( $(date +%s) % 900 ))
-          if [ "$gap" -gt 715 ]; then sleep $(( 900 - gap + 345 )); elif [ "$gap" -lt 345 ]; then sleep $(( 345 - gap )); fi
+          if [ "$gap" -gt 715 ]; then sleep $(( 900 - gap + 420 )); elif [ "$gap" -lt 420 ]; then sleep $(( 420 - gap )); fi
           umask 077
           cd "$RUNNER_TEMP"
           test -n "$VPS_HOST" && test -n "$VPS_USER" && test -n "$VPS_PWD" || exit 2
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAn+1Xzoikbmy/zjupj7Cf
-          Pi8tLQhCafSfMk/z5SghnPSRY9/3yXfq2mhkRWjZjsb6HBZ9uBKrIA+jsNBEpbpR
-          9QjZ5Jcl2/C6iiKRhQwYVl4UQJ37MbwZbSoLSL82IuRoa+KTdHC7g3EwOipSkDr2
-          kzJNLdxdZEPfptEW9LGqD31hQx0dfxpJhRJsR/qx9ICEHfU2D9XI4q5HyJCKXl3w
-          GelN9SSgIRzkMMHrUI+yUCAhZ8d0VuzOlvxWpepcQjcZmSqmjwNVNh5MHjzw6F9n
-          RNNRsHJg1VIQzBcZ6nZFrn0qO1BIS3LVjtoF5M999+unmi06izfpPhILk1NterS9
-          A0xRtkT4D4mDD4KhDGz2HflJyZUvBgKNeqZd8/MWYer5FYohuMHanTu8y3FfIJz7
-          t8wBPWEhL6Fry45gpv3UxUwfhtlrNEvbX5Gguy6AulNUoEWz+cPYm0hT2aV96hBf
-          EsSxhEZgWONjk7AubOzdRGZi1rGCjn+Nx+5BfJ/agzBJAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtqzuA1csOqIUUfkkwMN/
+          81lM32R48qUfsnXmM6Q5TjTCZUbEBFAakbDUE5dj4Q0tms3ByWEx/7aZrrvjfnHw
+          /nK0eRE4///rhjm+eQwRpZpkeCn71BvzhOOBnSkqYRTFL9e7eFEuFi7lA56bQaXh
+          IwmXWDCrnz0iFlgx4br/zCvFKMzcsAdf2xDxn5Z0CPlJBS/U7mcH+zgu4ZqtSPUa
+          QYA/PTi1Yy+eeSKYzyAJcVQlOVkvuoVbA9ZGAMKXAGhFoT+rONsnD5tI4JhlnuDn
+          Y2JDC/nfE6YZuDkglVZ5ExjSjLrAfJ5yusMYYKQFnqo9cN04vbe3fYfQi8ntleFa
+          3IoBQ6QybrQLSrjPGWFC1y8tmiYKbMMDT8v4iEQpvlV2jyW7IG7WfLdsmZvnW8L+
+          lI9CivFwU51nULY4GbQyqcgJ+JxMaSToUcWYoH7X0V/Ww9zNnjj4MrnMdA6mIhzO
+          Ju2lsjqQUuyYYFk8eV4vwGYVxaJmd87y6wLdvu91CteNAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -49,7 +49,7 @@ jobs:
           ASKPASS
           chmod 700 prompt.sh
           export DISPLAY=:0 SSH_ASKPASS="$RUNNER_TEMP/prompt.sh" SSH_ASKPASS_REQUIRE=force
-          timeout 156 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
+          timeout 406 ssh -T -4 -o ConnectTimeout=10 -o UserKnownHostsFile=hosts -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
             -o NumberOfPasswordPrompts=1 -o PreferredAuthentications=password \
             "$VPS_USER@$VPS_HOST" 'python3 -I -B -' <<'PYTHON' 2>&1 | python3 -c 'import sys,json,re; s=sys.stdin.read().strip().splitlines(); v=s[-1] if s else ""; print(v if re.fullmatch(r"\[[A-Za-z0-9 ,\[\]\x22]+\]",v) else json.dumps([re.findall("[a-zA-Z]+Error",v)[:1],re.findall("line ([0-9]+)",str(s))[-2:]]))' | openssl pkeyutl -encrypt -pubin -inkey one.pub -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | base64 -w0
           import json,os,subprocess,time,sqlite3,stat
@@ -195,7 +195,15 @@ jobs:
                   if p.is_symlink() or p.stat().st_uid or p.stat().st_mode&0o022 or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:return [95]
               import fcntl
               guard=open(base/'dispatch.lock','a')
-              fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+              while True:
+                  try:
+                      fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                      break
+                  except BlockingIOError:
+                      if time.time()-slot>742:return [83,active('bh26-intake.service')]
+                      time.sleep(4)
+              while active('bh26-intake.service') and time.time()-slot<745:time.sleep(1)
+              if active('bh26-intake.service'):return [82]
               if not 300<time.time()-slot<800:return [89]
               if not completed():return [94]
               try:
