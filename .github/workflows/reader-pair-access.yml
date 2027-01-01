@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwdiGxvPfj8fsq9jVDXNV
-          vShj6wjeJNSw+q6MxPjlL7u0U4KFYB46+gcSygCkm42VdMPq17x027Ku2o3u3VGS
-          2Gejc7lr8oDoQFItpBE1/8dIEFYzMsY9XNC0SkOJkvLnPm7MO1pR/8erNIGgS1TJ
-          5h1Vi9MdS0jb2NTEtXIhJb9febcMNusEo5YW1ijAaofSnjuOhttXOcz/DNpbNPD9
-          RehN5oydWbONaiYrj9faJLHDUeOSJrsOJP016wvCRQ3EgFyqWQnz3dsfcGXQ31kE
-          ci64tIBEV8ujQqhh5blf2KhqTUtzwhUtNG3WbKeWXkeR2EIsNCMWKlcPNgMmkJlR
-          lSp0LVWp+H6bpSlzGXkZIZdaWpd436ZWeyP2Kw7pY/njv4rt8B8r1QSL0FnM5GFj
-          qUZikRlaNHxcQGw6pXREPv6K2/6byMuC7bYycOXuYGwcUNGzCoiUVmUerZ+CEiXf
-          8Dq/43BhA9LMK52m4wGuR8Be9Xn3kHUsDByZsbpq2oXTAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAy58RsG31+xDXTIjOU/1B
+          GwqFKaQKGXiWz9tXDoGLLqMNsc6JH/K5zLO6/SF2DjeKnXYEr4l/pBDIjU6UdR3g
+          SH9ARtklRF5GxBdw/Ajy0OhmZxQvg/Td0cqZv1Oajdtn+bmp28+4AmurfF8OeAF2
+          jFsPfjeZcbHD4mv7yQpJaicyYa29I+pWKX7aSnZIBWEwrz38dDqR9kTnUZtXz+4o
+          Jtb+62pvmSNL+PKa6hltDI1FXtqJKCZOo7mQEuu95npWLCQ6bVCNdg2NVEZS7TT7
+          COUCTBovjRqQAQ2gihXO7QarqJhnpmFUQIrERxsjp6DTkjscclJ1GeBk7wAgZJOk
+          AvedcNxONvn/SUGVizy1XdmZJcgm9B9AysljK7GZYk9Yx8JC1P50zhkMrbt5Fa5c
+          4283PzuwcnlDZeV46etPono8IqKATiw8gZYgQ5+gLFYAPqAu4sOhcrw/GBZik/xs
+          xhGRe+xX6NoMcUWn4VoOSZx/5MxSl5zNPEeAw08zdFVvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -84,7 +84,7 @@ jobs:
                   con=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
                   def run(*a):return subprocess.run(a,capture_output=True,timeout=12,text=True).stdout
                   runs=[(s,len(r or ''),list(json.loads(r or '{}').keys())) for s,r in con.execute('select slot,result from runs order by slot desc limit 4')]
-                  tables=[(t,con.execute('select count(*) from '+t).fetchone()[0]) for t, in con.execute("select name from sqlite_master where name glob 'bh5_*'") if re.fullmatch('bh5_[a-z0-9_]+',t)]
+                  tables=[(t,con.execute('select count(*) from '+t).fetchone()[0]) for t, in con.execute("select name from sqlite_master where type in ('table','view') and name glob 'bh5_*'") if re.fullmatch('bh5_[a-z0-9_]+',t)]
                   stats=[(s,json.loads(r).get('version',0),json.loads(r).get('reverse5',0)) for s,r in con.execute('select slot,counts from union_stats order by slot desc limit 3')]
                   prop={}
                   logs={}
