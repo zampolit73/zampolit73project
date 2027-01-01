@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAuCEVs5BF4UB6h4GmDqwh
-          qdI04+/UodN5KEMU6fWUX8lPtZ59IYLGuGw03+hCZ1fPdqgTKYnGDRJHTMBUznpc
-          2URmF+3Iq9yYPwGRXC4a4AKxQeaYQI3XL2ZEatCRbiQV51Kxgibc+1RPMscCjtIC
-          o3ma+HTLv/ozFF32ZxLx/UI2DNSjywjAP1nDKOHMcajtgbdFiTlNH3Ciar5zrjOC
-          0vmDNgBtrqzSPqMtFA2HyZnBW/VeBBN/WKHUR27csTwidD0DHUpOqssIzA6ExWex
-          yxvelYzGH6/AxPwQSoZDhcEl4cYTzl03KeYAe5jcBKJ653YweCf/Wq8bUW2AxdFv
-          I14vNg4fwJWBr1fnXheAKkKaj4RBkIq1HOnX264T5NhlL8gGxEMCohV9lc0EZZXZ
-          8Rm7DKpuVZ9a3vaFK3egBIvClmgEqyxI1bVfZoYCVCLJSLGCYcbw8mscb36PnPmd
-          iXYoVKGKjj2/8xOVwvvwm0q8NcNpulIuio4SoiPCwNv9AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA56A1b9GxQLzns1f5icF3
+          NRAHR0bxNhT5SzNTcgqK2bx41bcTPeii0eyzGsCsWSAAYd+FPGGSOWo5BuKtuPjW
+          CY6bNzjqOzvoj1q0P2hViaJ9kImFu593asBV+rWViBSij180HKSais/tFKOmstpw
+          /IVUSVpCwoG1gN2yHChBfJdnv8UTLwHynU9v50ZCa/vyuiJJLy3RA1qcqKr5TYfS
+          2x8BshzZC01YhFSDEScACPBJ8c1NgESr7hgV91ZjavKJ3Eu0KQ/OpnJlQRAKj8nZ
+          hIhx9rgRcx948INl15dLHHyWfY949XtbGbWbH6tl8Rmchtq4WGzh1mVXrzFhTEuC
+          ffWM5ES49apLCHQUloEUx24xsM1waVeNhVkM8J9TaRjOM1CogXkzAe4wjq4UnL4i
+          iSfCWVNSiJKE2hMcXIiqF4uODfdQccNijT9b0uRqpWSHtpIEftoUa+fgGNLBtVT7
+          i3D/CKls8i4lD7N4Bho+7+Mj0F4IMkV685d6aJRB/otXAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -77,15 +77,65 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='a126645ea5e1c5fc8f4d394987b59a4beea36897831203ca5ed17a5d81db880c':return [95]
               try:
-                  import ast
-                  r=(dp.parent/'read3.py').read_text()
-                  nodes=ast.parse(r).body
-                  parts='\n'.join('\n'.join(r.splitlines()[f.lineno-1:f.end_lineno]) for f in nodes if isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name in 'check_group assess_group ledger_init save_input sync_work work_batch confirm_quiet'.split())
-                  d=sqlite3.connect((Path('/var/lib/private/bh26-reader-l')/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
-                  win=d.execute('select max(stop) from bhwindows').fetchone()[0]
-                  info=d.execute("select p.channel,p.forum,m.tries,pr.done,pr.off=0,pr.attempts,pr.cnt,(select count(*) from work_inbox w where w.ref=p.ref and stamp>p.floor) from work_peer p join progress pr using(ref) left join work_pending m using(ref) where pr.ts=? and (pr.done=0 or m.tries>0)",(win,)).fetchall()
-                  sw=d.execute("select t.total,t.dated,a.tries,c.reported,c.tid>0,c.prior is not null,(select count(*) from sweep_item i where i.ref=t.ref and i.stop=t.stop),p.planned from topics t left join topic_attempts a using(stop,ref) left join sweep_cursor c using(stop,ref) left join topic_pages p using(stop,ref) where t.stop=? and not complete",(win,)).fetchall()
-                  return {'info':info,'sweep':sw,'grp':[x[:135] for x in r.splitlines() if 'audience' in x][:15],'src':{'readerparts.py':parts}}
+                  def patch_reader(r):
+                      def rep(a,b):
+                          nonlocal r
+                          assert r.count(a)==1
+                          r=r.replace(a,b)
+                      rep("def save_input(db,ref,m):",'''def feedback4(db,ref,m):
+                      if not audience or not isinstance(m,T.Message) or not m.message:return
+                      group,owner,expected=audience
+                      if get_peer_id(m.peer_id)!=group or m.sender_id not in set(expected)|{owner}:return
+                      parent=getattr(m.reply_to,'reply_to_msg_id',None)
+                      if not parent or getattr(m,'fwd_from',None):return
+                      s=' '.join(m.message.lower().replace('ё','е').replace(chr(65039),'').split())
+                      codes={'👍':'fit','подходит':'fit','👎':'miss','не подходит':'miss','🎯':'correct','заказчик верный':'correct','❌':'wrong','ошибка в заказчике':'wrong','📤':'sent','кандидат отправлен':'sent','🤝':'interview','интервью':'interview','💰':'placed','выведен':'placed'}
+                      code=codes.get(s)
+                      if not code or not db.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_log_v1'").fetchone():return
+                      items=db.execute("select token from delivery_log_v1 where receipt=? and state='SENT'",(parent,)).fetchall()
+                      if len(items)!=1:return
+                      db.execute("CREATE TABLE IF NOT EXISTS bh4_feedback(mid INTEGER PRIMARY KEY,receipt INTEGER,stamp INTEGER,answer TEXT,category TEXT)")
+                      db.execute("INSERT OR REPLACE INTO bh4_feedback VALUES(?,?,?,?,?)",(m.id,parent,int((m.edit_date or m.date).timestamp()),code,'client' if code in ('wrong','correct') else 'fit' if code in ('fit','miss') else code))
+                  def save_input(db,ref,m):
+                      feedback4(db,ref,m)''')
+                      rep('if idle_history and not status[15]:await audit_forums(db,client,salt,plan)',"""if (idle_history or status[6]>=len(plan)-1) and not status[15] and forum_calls[0]<3:
+                                  await audit_forums(db,client,salt,plan)""")
+                      rep('if sweep:return 3','if sweep:return 18 if role=="l" else 9')
+                      rep('if sweep and not sweep[2] and not interrupted:return 5','if sweep and not sweep[2] and not interrupted:return 16 if role=="l" else 8')
+                      rep("if status[15]==2:page_size=1","if prior and prior[1]>=3:page_size=8\n            if status[15]==2:page_size=1")
+                      rep("offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=page_size","offset_date=None if off or (prior and prior[1]>=3) else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=page_size")
+                      rep("offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50","offset_date=None if off or (tries or 0)>=3 else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50")
+                      rep('offset_date=None if offset else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=1 if status[15] else (3 if slot=="l" else 6)','offset_date=None if offset or db.execute("SELECT 1 FROM work_pending WHERE ref=? AND tries>=3",(ref,)).fetchone() else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=1 if status[15] else (6 if slot=="l" else 6)')
+                      rep('except RPCError:\n            with db:\n                db.execute("UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage=\'sync\'"',"""except RPCError as exc:
+                              with db:
+                                  db.execute("CREATE TABLE IF NOT EXISTS bh4_read_fault(ref BLOB PRIMARY KEY,stamp INTEGER,reason TEXT)")
+                                  db.execute("INSERT OR REPLACE INTO bh4_read_fault VALUES(?,?,?)",(ref,target,type(exc).__name__[:60]))
+                                  db.execute("UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage='sync'\"""")
+                      compile(r,'reader','exec')
+                      return r
+                  r=patch_reader((dp.parent/'read3.py').read_text())
+                  import hmac,re,ast,collections
+                  db=sqlite3.connect(':memory:')
+                  src=sqlite3.connect((base/'runs.sqlite').as_uri()+'?mode=ro',uri=True)
+                  src.backup(db)
+                  src.close()
+                  db.execute('pragma trusted_schema=off')
+                  sel={'__name__':'verify'}
+                  exec((dp.parent/'selection3.py').read_text().split('# Separate process')[0],sel)
+                  rs=sel['check']()
+                  aud,sec=sel['private']
+                  ts=1798747200
+                  def compare(code):
+                   env=dict(Path=Path,sqlite3=sqlite3,json=json,time=time,re=re,hmac=hmac,hashlib=hashlib,os=os,subprocess=subprocess,stat=stat)
+                   exec(code[code.index('def shared_jobs'):code.index('audiences,secure={},[]')],env)
+                   preview={}
+                   out,stats=env['shared_jobs'](db,ts,aud,sec,preview=preview)
+                   rows=preview['tiers']
+                   mix=collections.Counter(str(v['role'])+str(v['tier']) for v in rows)
+                   why=collections.Counter(v['reason'] for v in rows)
+                   detail=[(o['role'],(o.get('job') or o['sources'][0])['title'],o.get('confidence',''),len(o.get('candidates',[])),[q.get('score') for q in o.get('candidates',[])]) for o in preview['records']]
+                   return [stats,mix,why,detail[:20]]
+                  return {'sha':hashlib.sha256(r.encode()).hexdigest(),'baseline':compare((dp.parent/'gate.py').read_text())}
               except Exception as e:
                   import traceback
                   return [type(e).__name__,[x.lineno for x in traceback.extract_tb(e.__traceback__)[-4:]]]
