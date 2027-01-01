@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0LsR0IK9QcUkaHlJgWaI
-          KUOuw54Nms+aqONIgK/ES0I5UbRHUlW+uHlJijHPHGDfwFznvOt1uTlwQzOFuXlI
-          FemmVXFP3437LfhLhskdIsGO4yid6vDQrt5kdLCHpY7F21RvpCtZxxr9cLJEz8gr
-          yqrFVncIfXGiRyPfbOKTzlejksWFOawGJUmnFSuxBJbvZJ3fk2P4cxdYl4rAFHuQ
-          bY1cJVNGealOmE4KEVb52k5DHKlw6sV4vuXz8JwrhdiiJBGrrvt6iCIvGauEEukL
-          vlT0u/ekKmreYeG2jSyomHt6tFYxaOcExdvkDBTMHHIvWxRZEBupr1RpJnZ+zR3S
-          QCWWKbGJR+ps/fSf4pPhLu26OUu4XxyruBjyCb1A04kH8jRtTso/sc4akZ/Y9cmi
-          VswAvtxrywRA0HWSO1aA8LUGZP6NKBQEbyCmkgIW1sWHUIseV9aRX46d5U5spPqt
-          lusnQuQOCn6wlG0/hBLlPf/bs7ur/U4Cf4QEyNZTB2+xAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzGsgSemnutYradq0TjtO
+          8058Grs6yfHSdORAMJfXnGiXgZCSNvkf/YRrQ9FG4yoWtjopYjL+EOwEFxX54eDT
+          fVTL7ekIMSbXGnkd52MGS1cObBGiAgZihLDV00lGurxgei5nEYubbu2J0gRY2Yg3
+          MVJVpZb+81SsIId8GLz/s9nwZ4sxocBVl+M20YzuibTAKbuhUPkAwYwKIG+N4Hms
+          CJQXL53t5rcEK2R9mqPj1CrVua4oEpirfsqqbyEMf7O1L0RqC8R/+Dox1NqSfmb+
+          6Drc9weLXr/uAmM2IW8Y0wpsmhMefQkn917uvpwKB2Ht5oXsq2EpQaouxx4gCwDS
+          fM99gKumL/CX9B+lfRhW8ojS2IDJkzaFOwZ00FjKA8+x48SEwj8uLQDQ88UHyjNL
+          Ic5hM2YckV0JCxhbQD2yqNiAAERU8BlLnBmFMZG/wAMlzBrvMOpgwCUoZ7edxpoY
+          q2z76nTi4ELYLbgxLH9yJ6vMAVdgnHzr17PXJtRmq5JvAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -82,8 +82,8 @@ jobs:
               try:
                   import re
                   v=(dp.parent/'read3.py').read_text().splitlines(True)
-                  ranges=[(213,220),(260,275),(349,371),(662,687),(727,817),(1584,1621)]
-                  ok={i+1:s.rstrip('\n') for i,s in enumerate(v) if any(a<=i+1<=b for a,b in ranges) or re.search(r'get_dialogs|GetDialogs|iter_dialogs|access_hash|work_peer SET access|^async def |^def .*?(?:pending|private|dialog|warm)|1799\d{6}|2027|until<|2432[45]',s)}
+                  ranges=[(599,644),(683,735),(1576,1589),(1612,1648),(325,346)]
+                  ok={i+1:s.rstrip('\n') for i,s in enumerate(v) if any(a<=i+1<=b for a,b in ranges) or re.search(r'get_dialogs|GetDialogs|iter_dialogs|access_hash|work_peer SET access|^async def |^def .*?(?:pending|private|dialog|warm)|work_batch\(|unavailable4\(|await heads|await sync_work|[0-9]{10}.*time.time|2432[45]',s)}
                   ok={i:s for i,s in ok.items() if not re.search(r'api_id|api_hash|password|secret|phone|session|authorization_key',s,re.I)}
                   src=sqlite3.connect((Path('/var/lib/private/bh26-reader-l')/'bh26-window-v1.sqlite').as_uri()+'?mode=ro',uri=True)
                   row=src.execute('select p.floor,p.last,p.off,m.started,m.tries,f.stamp,f.reason,p.channel,p.forum,(select count(*) from work_inbox i where i.ref=p.ref),(select max(stamp) from work_inbox i where i.ref=p.ref) from work_peer p join work_pending m using(ref) left join bh4_read_fault f using(ref)').fetchall()
