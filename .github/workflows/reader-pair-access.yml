@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAhWYzYVqetGV9BY4EtYX6
-          JPJAx2G7FZZLWUpg7bJDNezvNAttd+ocEaBHnJNcWQI++sszH5uu9H45E1dwnx3w
-          DoEws9qxi9urjS5/ieAPKBuRXbZVGiE1WdmzyvuBmlJDJbyarad3WUy1lUkZVsyj
-          zwt6AxCp3k+JxTAvd7UaIV5vGVglW8mSA/ao1hd0Pm09EPI/5zexd1DRql2VIYlj
-          r+EfWBjI9jpYDiTlCCcyuZjlDg1viLiVeji5V98PsQkttRavtHtirnHNQ3e+7nIv
-          HVoqyfgQTKETP8sqLURBkTjpA8pC55jbp1KvMUfTAcWMDAv2WrK2ZWcFMFNtwk+B
-          +x0wpLa2u2bQa8lmJWSeTJo1NmSoawgvAcZhsJtKEywDwz4RwKzhYxY1NZ3HHROf
-          PIDP4BhDhBO3c+lD2y5bC696eYynueo+yKCfagOLWiMqSQ2kwg3+i3vOarK61iVM
-          UOn6FAB4uoZNIYiQJjyNOmPCQ/ixmgmTcCqAzd+lV7a5AgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA49PYGBEOp1iIl6ob6bfg
+          poMQtsP19KCi+1tpspcA4cmG963LAdzLFmM4/9okM9Sc70B+fWfz4VnH9iXw9SoQ
+          KqqX+YJmJafEm7i7xE0BgP9LCXM09jVdvbhgqA05pkmoCfNLoRoMdAVYfue38LkU
+          jUHsvO6ihN40tERAGySfFxwazMBszQNgB/2rTfA5fHc0AHbd/8xw/zrzBs+Rid4f
+          xGgxmmVikgxeFVGLSQ3fQ3rb8Y/r0MLYfwtbWiyI2AyyCnqDK6GW8Pv6mYShhpjX
+          pP5ADrKAHLs4cq0T8huR6Bo9SCmtLH0w89T4PYqzrALWpenyEK3gN4RHn3dwYHa7
+          RrYFM4lxyxFD9ZDzULkPVMOJ7zXV9OfMZecu1yJ6dRbmHJh83J0TfPCnB7K5CBZU
+          0rF8digOZOTpfl7MekYpqE9vMVQqkFkKRMMB3ywLXMk+Lhpo55+p8PlAfL5I+kdS
+          d9v3sVySQWNxdYMr/VpecWizM80Iu+alVYuVpch3GBWLAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -82,10 +82,10 @@ jobs:
               try:
                   import ast,shutil
                   folder=dp.parent
-                  src={n:(folder/n).read_text() for n in ['gate.py','selection3.py','dispatch.py']}
+                  src={n:(folder/n).read_text() for n in ['gate.py','selection3.py']}
                   nodes=ast.parse((folder/'read3.py').read_text()).body
                   names='label families levels normalized floor_value quote rate_check attributed valid_project_code corroborated market_fields clue align'.split()
-                  src['classifier.py']=ast.unparse(ast.Module([n for n in nodes if isinstance(n,ast.FunctionDef) and n.name in names or isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs'],[]))
+                  classifier=ast.unparse(ast.Module([n for n in nodes if isinstance(n,ast.FunctionDef) and n.name in names or isinstance(n,ast.Assign) and getattr(n.targets[0],'id','')=='techs'],[]))
                   def db(p):return sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)
                   def du(path):
                    return int(subprocess.check_output(['du','-sx','-B1',str(path)]).split()[0])
