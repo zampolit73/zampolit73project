@@ -24,15 +24,15 @@ jobs:
           trap 'rm -f prompt.sh hosts' EXIT
           cat >one.pub <<'PUBLIC'
           -----BEGIN PUBLIC KEY-----
-          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA56A1b9GxQLzns1f5icF3
-          NRAHR0bxNhT5SzNTcgqK2bx41bcTPeii0eyzGsCsWSAAYd+FPGGSOWo5BuKtuPjW
-          CY6bNzjqOzvoj1q0P2hViaJ9kImFu593asBV+rWViBSij180HKSais/tFKOmstpw
-          /IVUSVpCwoG1gN2yHChBfJdnv8UTLwHynU9v50ZCa/vyuiJJLy3RA1qcqKr5TYfS
-          2x8BshzZC01YhFSDEScACPBJ8c1NgESr7hgV91ZjavKJ3Eu0KQ/OpnJlQRAKj8nZ
-          hIhx9rgRcx948INl15dLHHyWfY949XtbGbWbH6tl8Rmchtq4WGzh1mVXrzFhTEuC
-          ffWM5ES49apLCHQUloEUx24xsM1waVeNhVkM8J9TaRjOM1CogXkzAe4wjq4UnL4i
-          iSfCWVNSiJKE2hMcXIiqF4uODfdQccNijT9b0uRqpWSHtpIEftoUa+fgGNLBtVT7
-          i3D/CKls8i4lD7N4Bho+7+Mj0F4IMkV685d6aJRB/otXAgMBAAE=
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAoimF6kicXl/2Co4nE6Zc
+          yI36WxtwdCZZiZZMP0odxAamX6lUVLxxh3c7bJvMMqKz/nmqYpMz5JIW+GWZ9HPX
+          u+19QkiFY4xPYiR2lA49IY26xNpYEKdD0vV9c5jng0JYgprmlaSl3xtMu6MnHEXX
+          qt6AjJAla/nq2soz0tNRBpvJfMVG92kXXqY4SmY7nYg5KrUBAkRZElJ5NZTPGqaK
+          GM+zpnPo1ZEO/6liaGstBefTP1H+K+/PcIptmFyxAPZMbmLm5acUl8Q0S3AFM+3x
+          8FlsZyLm2eJCfWp26qI5+v5yJzi+2cpLydfOoR7/DCdzSaPdruc4BlaaMRzkDE3U
+          fLHetHUfF4A7DY4OfDFWbZNPIoVH1yzStvjtW/N1rEOq8EsQxmHjHyNEIOP4VurL
+          bY641O014BNAampwCBLp98Gia/YCipcqo1k+ooflxQgG1lwqQSA/aIiupWe8w1/v
+          ZddwLhMDrt40+r/QXqD919bemWkEDaRrfZwMRFsvZoZRAgMBAAE=
           -----END PUBLIC KEY-----
           PUBLIC
           pin='SHA256:iIaypzJqSVahEe3CMwpxIa9Id/Gpo7sFAXdzoSxC0nQ'
@@ -67,6 +67,42 @@ jobs:
               row=db.execute('SELECT result FROM runs WHERE slot=?',(slot,)).fetchone()
               db.close()
               return None if not row else json.loads(row[0] or '{}')
+          def patch_reader(r):
+              def rep(a,b):
+                  nonlocal r
+                  assert r.count(a)==1
+                  r=r.replace(a,b)
+              rep("def save_input(db,ref,m):",'''def feedback4(db,ref,m):
+              if not audience or not isinstance(m,T.Message) or not m.message:return
+              group,owner,expected=audience
+              if get_peer_id(m.peer_id)!=group or m.sender_id not in set(expected)|{owner}:return
+              parent=getattr(m.reply_to,'reply_to_msg_id',None)
+              if not parent or getattr(m,'fwd_from',None):return
+              s=' '.join(m.message.lower().replace('ё','е').replace(chr(65039),'').split())
+              codes={'👍':'fit','подходит':'fit','👎':'miss','не подходит':'miss','🎯':'correct','заказчик верный':'correct','❌':'wrong','ошибка в заказчике':'wrong','📤':'sent','кандидат отправлен':'sent','🤝':'interview','интервью':'interview','💰':'placed','выведен':'placed'}
+              code=codes.get(s)
+              if not code or not db.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_log_v1'").fetchone():return
+              items=db.execute("select token from delivery_log_v1 where receipt=? and state='SENT'",(parent,)).fetchall()
+              if len(items)!=1:return
+              db.execute("CREATE TABLE IF NOT EXISTS bh4_feedback(mid INTEGER PRIMARY KEY,receipt INTEGER,stamp INTEGER,answer TEXT,category TEXT)")
+              db.execute("INSERT OR REPLACE INTO bh4_feedback VALUES(?,?,?,?,?)",(m.id,parent,int((m.edit_date or m.date).timestamp()),code,'client' if code in ('wrong','correct') else 'fit' if code in ('fit','miss') else code))
+          def save_input(db,ref,m):
+              feedback4(db,ref,m)''')
+              rep('if idle_history and not status[15]:await audit_forums(db,client,salt,plan)',"""if (idle_history or status[6]>=len(plan)-1) and not status[15] and forum_calls[0]<3:
+                          await audit_forums(db,client,salt,plan)""")
+              rep('if sweep:return 3','if sweep:return 18 if role=="l" else 9')
+              rep('if sweep and not sweep[2] and not interrupted:return 5','if sweep and not sweep[2] and not interrupted:return 16 if role=="l" else 8')
+              rep("if status[15]==2:page_size=1","if prior and prior[1]>=3:page_size=8\n            if status[15]==2:page_size=1")
+              rep("offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=page_size","offset_date=None if off or (prior and prior[1]>=3) else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=page_size")
+              rep("offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50","offset_date=None if off or (tries or 0)>=3 else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50")
+              rep('offset_date=None if offset else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=1 if status[15] else (3 if slot=="l" else 6)','offset_date=None if offset or db.execute("SELECT 1 FROM work_pending WHERE ref=? AND tries>=3",(ref,)).fetchone() else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=1 if status[15] else (6 if slot=="l" else 6)')
+              rep('except RPCError:\n            with db:\n                db.execute("UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage=\'sync\'"',"""except RPCError as exc:
+                      with db:
+                          db.execute("CREATE TABLE IF NOT EXISTS bh4_read_fault(ref BLOB PRIMARY KEY,stamp INTEGER,reason TEXT)")
+                          db.execute("INSERT OR REPLACE INTO bh4_read_fault VALUES(?,?,?)",(ref,target,type(exc).__name__[:60]))
+                          db.execute("UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage='sync'\"""")
+              compile(r,'reader','exec')
+              return r
           def main():
               os.umask(0o077)
               if os.getuid()!=0:return [79]
@@ -77,42 +113,6 @@ jobs:
               dp=Path('/opt/bh26-collector/dispatch.py')
               if dp.is_symlink() or dp.stat().st_uid or dp.stat().st_mode&0o022 or hashlib.sha256(dp.read_bytes()).hexdigest()!='a126645ea5e1c5fc8f4d394987b59a4beea36897831203ca5ed17a5d81db880c':return [95]
               try:
-                  def patch_reader(r):
-                      def rep(a,b):
-                          nonlocal r
-                          assert r.count(a)==1
-                          r=r.replace(a,b)
-                      rep("def save_input(db,ref,m):",'''def feedback4(db,ref,m):
-                      if not audience or not isinstance(m,T.Message) or not m.message:return
-                      group,owner,expected=audience
-                      if get_peer_id(m.peer_id)!=group or m.sender_id not in set(expected)|{owner}:return
-                      parent=getattr(m.reply_to,'reply_to_msg_id',None)
-                      if not parent or getattr(m,'fwd_from',None):return
-                      s=' '.join(m.message.lower().replace('ё','е').replace(chr(65039),'').split())
-                      codes={'👍':'fit','подходит':'fit','👎':'miss','не подходит':'miss','🎯':'correct','заказчик верный':'correct','❌':'wrong','ошибка в заказчике':'wrong','📤':'sent','кандидат отправлен':'sent','🤝':'interview','интервью':'interview','💰':'placed','выведен':'placed'}
-                      code=codes.get(s)
-                      if not code or not db.execute("SELECT 1 FROM sqlite_master WHERE name='delivery_log_v1'").fetchone():return
-                      items=db.execute("select token from delivery_log_v1 where receipt=? and state='SENT'",(parent,)).fetchall()
-                      if len(items)!=1:return
-                      db.execute("CREATE TABLE IF NOT EXISTS bh4_feedback(mid INTEGER PRIMARY KEY,receipt INTEGER,stamp INTEGER,answer TEXT,category TEXT)")
-                      db.execute("INSERT OR REPLACE INTO bh4_feedback VALUES(?,?,?,?,?)",(m.id,parent,int((m.edit_date or m.date).timestamp()),code,'client' if code in ('wrong','correct') else 'fit' if code in ('fit','miss') else code))
-                  def save_input(db,ref,m):
-                      feedback4(db,ref,m)''')
-                      rep('if idle_history and not status[15]:await audit_forums(db,client,salt,plan)',"""if (idle_history or status[6]>=len(plan)-1) and not status[15] and forum_calls[0]<3:
-                                  await audit_forums(db,client,salt,plan)""")
-                      rep('if sweep:return 3','if sweep:return 18 if role=="l" else 9')
-                      rep('if sweep and not sweep[2] and not interrupted:return 5','if sweep and not sweep[2] and not interrupted:return 16 if role=="l" else 8')
-                      rep("if status[15]==2:page_size=1","if prior and prior[1]>=3:page_size=8\n            if status[15]==2:page_size=1")
-                      rep("offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=page_size","offset_date=None if off or (prior and prior[1]>=3) else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),add_offset=0,limit=page_size")
-                      rep("offset_date=None if off else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50","offset_date=None if off or (tries or 0)>=3 else datetime.datetime.fromtimestamp(hi,datetime.timezone.utc),\n                add_offset=0,limit=50")
-                      rep('offset_date=None if offset else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=1 if status[15] else (3 if slot=="l" else 6)','offset_date=None if offset or db.execute("SELECT 1 FROM work_pending WHERE ref=? AND tries>=3",(ref,)).fetchone() else datetime.datetime.fromtimestamp(until,datetime.timezone.utc),add_offset=0,limit=1 if status[15] else (6 if slot=="l" else 6)')
-                      rep('except RPCError:\n            with db:\n                db.execute("UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage=\'sync\'"',"""except RPCError as exc:
-                              with db:
-                                  db.execute("CREATE TABLE IF NOT EXISTS bh4_read_fault(ref BLOB PRIMARY KEY,stamp INTEGER,reason TEXT)")
-                                  db.execute("INSERT OR REPLACE INTO bh4_read_fault VALUES(?,?,?)",(ref,target,type(exc).__name__[:60]))
-                                  db.execute("UPDATE work_log SET errors=errors+1 WHERE slot=? AND stage='sync'\"""")
-                      compile(r,'reader','exec')
-                      return r
                   r=patch_reader((dp.parent/'read3.py').read_text())
                   import hmac,re,ast,collections
                   db=sqlite3.connect(':memory:')
